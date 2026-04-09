@@ -113,7 +113,6 @@ jobs:
         run: |
           mkdir -p release/YataiDON-Windows
           cp build/bin/YataiDON.exe release/YataiDON-Windows/
-          # Copy FFmpeg DLLs (placed here by CMake POST_BUILD command)
           cp build/bin/*.dll release/YataiDON-Windows/ 2>/dev/null || true
           cp -r Skins release/YataiDON-Windows/
           cp -r shader release/YataiDON-Windows/
@@ -159,7 +158,7 @@ jobs:
       - name: Repackage artifacts
         run: |
           zip -r YataiDON-Linux.zip YataiDON Skins shader config.toml
-          zip -r YataiDON-Windows.zip YataiDON.exe Skins shader config.toml
+          zip -r YataiDON-Windows.zip YataiDON.exe Skins shader config.toml *.dll
 
       - name: Upload Release
         uses: softprops/action-gh-release@v2
