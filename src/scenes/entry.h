@@ -120,6 +120,7 @@ private:
     int name_slot_ = 0;
     int name_pending_ = -1; // slot of a new account whose name is asked once its side is chosen
     std::function<void()> name_then_;
+    void complete_login(int slot, const PlayerData& pd, bool fresh, std::function<void()> then);
     void begin_name_entry(int slot, std::function<void()> then);
     void end_name_entry();
     void on_card_login();

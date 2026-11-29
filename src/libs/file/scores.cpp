@@ -1379,6 +1379,20 @@ bool ScoresManager::first_visit(const std::string& player_id, const char* seen_c
     return first;
 }
 
+bool ScoresManager::has_scores(const std::string& player_id) {
+    sqlite3_stmt* stmt;
+    const char* query = "SELECT 1 FROM scores WHERE player_id = ?1"
+                        " UNION ALL SELECT 1 FROM dan_scores WHERE player_id = ?1 LIMIT 1;";
+    if (sqlite3_prepare_v2(db_fsd, query, -1, &stmt, nullptr) != SQLITE_OK) {
+        spdlog::error("has_scores: failed to prepare: {}", sqlite3_errmsg(db_fsd));
+        return true;
+    }
+    sqlite3_bind_text(stmt, 1, player_id.c_str(), -1, SQLITE_TRANSIENT);
+    const bool found = sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    return found;
+}
+
 void ScoresManager::migrate_player_id(const std::string& old_id, const std::string& new_id) {
     if (old_id == new_id) {
         return;
