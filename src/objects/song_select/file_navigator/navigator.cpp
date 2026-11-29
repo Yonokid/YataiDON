@@ -1074,6 +1074,18 @@ void Navigator::load_current_directory(const fs::path path) {
     request_directory(path);
 }
 
+bool Navigator::close_folder() {
+    if (is_inline) {
+        exit_inline();
+        return true;
+    }
+    if (!items.empty() && dynamic_cast<BackBox*>(items.front().get())) {
+        load_current_directory(items.front()->path);
+        return true;
+    }
+    return false;
+}
+
 bool Navigator::jump_to_song(const std::string& hash) {
     auto song_path_opt = scores_manager.get_path_by_diff_hash(hash);
     if (!song_path_opt) {

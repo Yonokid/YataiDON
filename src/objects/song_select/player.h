@@ -18,6 +18,8 @@ public:
     Difficulty prev_diff;
     std::vector<Difficulty> curr_diffs;
     double last_moved;
+    double last_l_kat_ms = -1000.0;
+    double last_r_kat_ms = -1000.0;
     double hold_start = 0, next_repeat = 0;
     int hold_dir = 0;
     double pending_select_ms = -1; // a don pressed while the wheel still scrolls, taken once it settles

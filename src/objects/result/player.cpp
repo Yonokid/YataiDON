@@ -197,25 +197,17 @@ void ResultPlayer::update(double current_ms, bool fade_in_finished, bool is_skip
             if (rd.cleared && rd.bad == 0) {
                 chara->set_anim(AnimIndex::DON_RESULT_FULL_LOOP);
                 chara->set_anim(AnimIndex::DON_RESULT_FULL);
-                chara_koshibai = AnimIndex::DON_RESULT_FULL_KOSHIBAI;
             } else if (rd.cleared) {
                 chara->set_anim(AnimIndex::DON_RESULT_CLEAR_LOOP);
                 chara->set_anim(AnimIndex::DON_RESULT_CLEAR);
-                chara_koshibai = AnimIndex::DON_RESULT_CLEAR_KOSHIBAI;
             } else if (rd.gauge_length >= 87.0f / 2.0f) {
                 chara->set_anim(AnimIndex::DON_RESULT_PERCIOUS_LOOP);
                 chara->set_anim(AnimIndex::DON_RESULT_PERCIOUS);
-                chara_koshibai = AnimIndex::DON_RESULT_PERCIOUS_KOSHIBAI;
             } else {
                 chara->set_anim(is_2p ? AnimIndex::DON_RESULT2P_FAILURE_LOOP : AnimIndex::DON_RESULT_FAILURE_LOOP);
                 chara->set_anim(is_2p ? AnimIndex::DON_RESULT2P_FAILURE : AnimIndex::DON_RESULT_FAILURE);
-                chara_koshibai = AnimIndex::DON_RESULT_FAILURE_KOSHIBAI;
             }
         }
-    }
-    if (chara_koshibai && reveal_end_ms() > 0 && current_ms >= reveal_end_ms() + 500 * 1000.0 / 120.0) {
-        chara->set_anim(*chara_koshibai);
-        chara_koshibai.reset();
     }
     call(fn_update, "ResultPlayer:update", current_ms, fade_in_finished, score, good, ok, bad, max_combo,
          total_drumroll, is_skipped);
