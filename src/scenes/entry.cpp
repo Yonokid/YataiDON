@@ -194,7 +194,7 @@ bool EntryScreen::login_slot(const std::string& card_hex, std::function<void()> 
         RemoteLogin r;
         r.code = code;
         if (!card_hex.empty()) {
-            std::string new_code = network.register_user("Player " + card_hex.substr(0, 8), card_hex);
+            std::string new_code = network.register_user("Player", card_hex);
             if (new_code.empty()) {
                 return r;
             }
