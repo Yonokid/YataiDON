@@ -30,17 +30,15 @@ ScoreHistory::ScoreHistory(const std::array<std::optional<Score>, 5>& scores, co
 
     bool is_shinuchi = global_data.config->general.score_method == ScoreMethod::SHINUCHI;
 
-    for (int i : {4, 3, 2, 1, 0}) {
+    // a board per played difficulty; an unplayed song shows its hardest non-Ura one
+    for (int i = 0; i < 5; i++) {
         if (scores[i].has_value() && !hashes[i].empty()) {
-            rank_hash = hashes[i];
-            rank_diff = i;
-            break;
+            rank_queue.emplace_back(i, hashes[i]);
         }
     }
     for (int i : {3, 2, 1, 0, 4}) {
-        if (rank_hash.empty() && !hashes[i].empty()) {
-            rank_hash = hashes[i];
-            rank_diff = i;
+        if (rank_queue.empty() && !hashes[i].empty()) {
+            rank_queue.emplace_back(i, hashes[i]);
         }
     }
 
@@ -53,16 +51,17 @@ ScoreHistory::ScoreHistory(const std::array<std::optional<Score>, 5>& scores, co
 }
 
 void ScoreHistory::update(double current_ms) {
-    if (!rank_hash.empty() && fn_set_ranking.valid()) {
-        if (auto board = network.song_leaderboard(rank_hash)) {
-            rank_hash.clear();
+    if (!rank_queue.empty() && fn_set_ranking.valid()) {
+        const auto& [diff, hash] = rank_queue.front();
+        if (auto board = network.song_leaderboard(hash)) {
             sol::state& lua = *script_manager.lua;
             sol::table entries = lua.create_table();
             for (int i = 0; i < std::min<int>(3, std::ssize(*board)); i++) {
                 entries[i + 1] = lua.create_table_with("name", (*board)[i].username, "score", (*board)[i].score);
             }
-            call(fn_set_ranking, "ScoreHistory:set_ranking",
-                 lua.create_table_with("diff", rank_diff, "entries", entries), current_ms);
+            call(fn_set_ranking, "ScoreHistory:set_ranking", lua.create_table_with("diff", diff, "entries", entries),
+                 current_ms);
+            rank_queue.erase(rank_queue.begin());
         }
     }
     call(fn_update, "ScoreHistory:update", current_ms);
