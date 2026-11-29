@@ -1091,8 +1091,10 @@ void Chara3D::update(double current_ms) {
                 ms_per_beat *= 4;
             } else if (base == static_cast<int>(AnimIndex::DON_NORM_LOOP)) {
                 ms_per_beat *= 2;
-            } else if (base == static_cast<int>(AnimIndex::DON_SABI)) || (base == static_cast<int>(AnimIndex::DON_SABI_START)) {
-                ms_per_beat *= 8;
+            } else if (base == static_cast<int>(AnimIndex::DON_SABI)) {
+                || (base == static_cast<int>(AnimIndex::DON_SABI_START)) {
+                    ms_per_beat *= 8;
+                }
             }
             if (base == static_cast<int>(AnimIndex::DON_BALLOON_LOOP)) {
                 ms_per_beat /= 2;
