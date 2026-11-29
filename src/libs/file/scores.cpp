@@ -178,7 +178,6 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
             if (sqlite3_prepare_v2(db_fsd, select_query, -1, &stmt, nullptr) == SQLITE_OK) {
                 while (sqlite3_step(stmt) == SQLITE_ROW) {
                     const char* old_id_text = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
-                    const char* username = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
 
                     // Use strtoll with overflow checking instead of atoi
                     long long old_id = 0;
@@ -202,8 +201,7 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
                         new_id = std::to_string(old_id);
                     }
 
-                    spdlog::info("Migrating player {} (username: {}) to access code {}", old_id,
-                                 username ? username : "unknown", new_id);
+                    spdlog::info("Migrating player {} to an access code", old_id);
 
                     // Check if new_id already exists
                     sqlite3_stmt* check_stmt;
