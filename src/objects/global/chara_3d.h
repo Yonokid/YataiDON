@@ -321,6 +321,8 @@ public:
     void update(double current_ms);
 
     void draw(float x, float y, float scale_mul = 1.0f);
+
+    AnimIndex get_animindex();
 };
 
 struct PlayerData;
