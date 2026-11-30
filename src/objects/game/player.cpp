@@ -14,6 +14,7 @@
 #include "../../libs/file/scores.h"
 #include "../../libs/gfx/text.h"
 #include "../../libs/input/input.h"
+#include "objects/global/chara_3d.h"
 
 Player::Player(std::optional<SongParser>& parser_ref, PlayerNum player_num_param, int difficulty_param,
                bool is_2p_param, const Modifiers& modifiers_param, std::string score_method_param)
@@ -215,8 +216,10 @@ void Player::on_miss() {
     if (!is_gogo_time && miss_streak <= MISS_STREAK_TINT) {
         if (miss_streak == MISS_STREAK_TINT) {
             chara->set_anim(AnimIndex::DON_MISS6);
-        } else if (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL) {
-            chara->set_anim(AnimIndex::DON_MISS);
+        } else if (miss_streak > 0) {
+            if (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL) {
+                chara->set_anim(AnimIndex::DON_MISS);
+            }
             if (miss_streak == 1) {
                 chara->set_anim(AnimIndex::DON_MISS_NORMAL);
             }
@@ -1137,9 +1140,11 @@ void Player::on_judgment(const Note& note, Judgments judgment, std::optional<Dru
 }
 
 void Player::on_note_correct(const Note& note, double current_ms) {
-    miss_streak = 0;
+    if (chara->get_animindex() != AnimIndex::DON_COMBO) {
+        chara->set_anim(rest_anim());
+    }
     if (note.type < NoteType::BALLOON_HEAD) {
-        if (combo % 10 == 0 && !is_gogo_time) {
+        if ((miss_streak > 0 || combo % 10 == 0) && !is_gogo_time) {
             chara->set_anim(AnimIndex::DON_COMBO);
         }
         if (combo % 100 == 0) {
@@ -1162,6 +1167,7 @@ void Player::on_note_correct(const Note& note, double current_ms) {
     if (it != draw_note_buffer.end() && *it == note) {
         draw_note_buffer.erase(it);
     }
+    miss_streak = 0;
 }
 
 void Player::on_score_popup(int amount, bool tick) {
