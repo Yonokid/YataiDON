@@ -245,6 +245,7 @@ private:
     int miss_streak = 0;
     double last_balloon_hit_ms = 0;
     bool balloon_idle = false;
+    bool chara_at_balloon() const;
     bool kusu_anim = false;
     void end_kusu_anim();
     AnimIndex rest_anim() const;

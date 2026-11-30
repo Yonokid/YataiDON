@@ -171,6 +171,7 @@ public:
     void save_player_data(const PlayerData& player);
     void clear_guests(); // credit over (title)
     void migrate_player_id(const std::string& old_id, const std::string& new_id);
+    bool has_scores(const std::string& player_id);
     // true once per player and column (`practice_help_seen`, `reward_info_seen`, `ai_intro_seen`): the first call marks
     // it as seen
     bool first_visit(const std::string& player_id, const char* seen_column);

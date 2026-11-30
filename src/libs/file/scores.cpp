@@ -178,7 +178,6 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
             if (sqlite3_prepare_v2(db_fsd, select_query, -1, &stmt, nullptr) == SQLITE_OK) {
                 while (sqlite3_step(stmt) == SQLITE_ROW) {
                     const char* old_id_text = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
-                    const char* username = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
 
                     // Use strtoll with overflow checking instead of atoi
                     long long old_id = 0;
@@ -202,8 +201,7 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
                         new_id = std::to_string(old_id);
                     }
 
-                    spdlog::info("Migrating player {} (username: {}) to access code {}", old_id,
-                                 username ? username : "unknown", new_id);
+                    spdlog::info("Migrating player {} to an access code", old_id);
 
                     // Check if new_id already exists
                     sqlite3_stmt* check_stmt;
@@ -1379,6 +1377,20 @@ bool ScoresManager::first_visit(const std::string& player_id, const char* seen_c
     const bool first = sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db_fsd) == 1;
     sqlite3_finalize(stmt);
     return first;
+}
+
+bool ScoresManager::has_scores(const std::string& player_id) {
+    sqlite3_stmt* stmt;
+    const char* query = "SELECT 1 FROM scores WHERE player_id = ?1"
+                        " UNION ALL SELECT 1 FROM dan_scores WHERE player_id = ?1 LIMIT 1;";
+    if (sqlite3_prepare_v2(db_fsd, query, -1, &stmt, nullptr) != SQLITE_OK) {
+        spdlog::error("has_scores: failed to prepare: {}", sqlite3_errmsg(db_fsd));
+        return true;
+    }
+    sqlite3_bind_text(stmt, 1, player_id.c_str(), -1, SQLITE_TRANSIENT);
+    const bool found = sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    return found;
 }
 
 void ScoresManager::migrate_player_id(const std::string& old_id, const std::string& new_id) {

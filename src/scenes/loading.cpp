@@ -8,7 +8,7 @@
 #include "../libs/global_data.h"
 #include "../libs/input/input.h"
 #include "../libs/network/online_songs.h"
-#include "../libs/network/skin_updater.h"
+#include "../libs/network/updater.h"
 #include "../libs/parsers/song_parser.h"
 #include "../libs/song_library.h"
 #include "../libs/song_library_loader.h"

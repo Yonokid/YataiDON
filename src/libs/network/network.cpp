@@ -27,13 +27,6 @@
 #include "../parsers/tja.h"
 #include "android_ca.h"
 
-#if defined(NETWORK_ENABLED) && defined(__ANDROID__)
-#include <jni.h>
-#include <vector>
-
-#include "../gfx/sdl_compat.h"
-#endif
-
 #ifdef GetObject
 #undef GetObject
 #endif
@@ -166,29 +159,6 @@ namespace {
 
 #if defined(__ANDROID__)
 #define NETWORK_CA_OPT , android_ca()
-
-    void install_apk(const std::string& path) {
-        JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-        jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
-        if (!env || !activity) {
-            spdlog::error("Update: could not get JNI env/activity");
-            return;
-        }
-        jclass clazz = env->GetObjectClass(activity);
-        jmethodID mid = env->GetMethodID(clazz, "installApk", "(Ljava/lang/String;)V");
-        if (!mid) {
-            spdlog::error("Update: YataiDONActivity.installApk(String) not found");
-            env->ExceptionClear();
-            env->DeleteLocalRef(clazz);
-            env->DeleteLocalRef(activity);
-            return;
-        }
-        jstring jpath = env->NewStringUTF(path.c_str());
-        env->CallVoidMethod(activity, mid, jpath);
-        env->DeleteLocalRef(jpath);
-        env->DeleteLocalRef(clazz);
-        env->DeleteLocalRef(activity);
-    }
 #else
 #define NETWORK_CA_OPT
 #endif
@@ -571,74 +541,6 @@ std::optional<RemoteUser> NetworkClient::fetch_user(const std::string& access_co
         doc.HasMember("import_requested") && doc["import_requested"].IsBool() && doc["import_requested"].GetBool();
     return user;
 }
-
-namespace {
-    [[maybe_unused]] std::optional<std::string> sha256_of_file(const fs::path& path) {
-        std::ifstream in(path, std::ios::binary);
-        if (!in) {
-            return std::nullopt;
-        }
-        crypto::Sha256 hasher;
-        std::vector<char> buf(1 << 16);
-        while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
-            hasher.update(reinterpret_cast<const uint8_t*>(buf.data()), static_cast<std::size_t>(in.gcount()));
-        }
-        return crypto::to_hex(hasher.finalize());
-    }
-} // namespace
-
-#if defined(__ANDROID__)
-namespace {
-    constexpr char kUpdateChecksumUrl[] =
-        "https://github.com/yonokid/YataiDON/releases/download/updater/checksums-android.sha256";
-    constexpr char kUpdateApkUrl[] =
-        "https://github.com/yonokid/YataiDON/releases/download/updater/YataiDON-Android-Update.apk";
-    constexpr char kUpdateMarkerPath[] = "update_apk.sha256";
-    constexpr char kUpdateApkPath[] = "/sdcard/YataiDON/update.apk";
-    constexpr char kUpdateApkTmpPath[] = "/sdcard/YataiDON/update.apk.part";
-
-} // namespace
-
-void NetworkClient::check_for_client_update() {
-    if (android_update_checked) {
-        return;
-    }
-    android_update_checked = true;
-    pending_update_checksum = cpr::GetAsync(cpr::Url{kUpdateChecksumUrl}, cpr::Timeout{5000} NETWORK_CA_OPT);
-}
-#elif defined(YATAIDON_UPDATE_CHECKSUMS)
-namespace {
-    bool desktop_update_available() {
-        cpr::Response response = cpr::Get(
-            cpr::Url{"https://github.com/yonokid/YataiDON/releases/download/updater/" YATAIDON_UPDATE_CHECKSUMS},
-            cpr::Timeout{5000});
-        if (response.status_code != 200) {
-            spdlog::warn("Update check: could not fetch {} (HTTP {})", YATAIDON_UPDATE_CHECKSUMS, response.status_code);
-            return false;
-        }
-        std::istringstream lines(response.text);
-        std::string expected_sha256;
-        std::string path;
-        while (lines >> expected_sha256 >> path) {
-            if (path == YATAIDON_UPDATE_BINARY || path == "*" YATAIDON_UPDATE_BINARY) {
-                std::optional<std::string> installed_sha256 = sha256_of_file(YATAIDON_UPDATE_BINARY);
-                spdlog::info("Update check: {}", installed_sha256 == expected_sha256 ? "up to date" : "newer build");
-                return installed_sha256 && *installed_sha256 != expected_sha256;
-            }
-        }
-        spdlog::warn("Update check: {} has no {} entry", YATAIDON_UPDATE_CHECKSUMS, YATAIDON_UPDATE_BINARY);
-        return false;
-    }
-} // namespace
-
-void NetworkClient::check_for_client_update() {
-    if (!pending_desktop_update.valid()) {
-        pending_desktop_update = std::async(std::launch::async, desktop_update_available);
-    }
-}
-#else
-void NetworkClient::check_for_client_update() {}
-#endif
 
 void NetworkClient::update_costume(const std::string& access_code, int head_index, int body_index, int cos_index,
                                    bool is_costume) {
@@ -1465,73 +1367,6 @@ std::optional<int> NetworkClient::take_replay_jump_result() {
 }
 
 void NetworkClient::update(double current_ms) {
-#if defined(__ANDROID__)
-    if (pending_update_checksum.has_value() &&
-        pending_update_checksum->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        cpr::Response response = pending_update_checksum->get();
-        pending_update_checksum.reset();
-
-        if (response.status_code != 200) {
-            spdlog::warn("Update check: could not fetch checksums-android.sha256 (HTTP {})", response.status_code);
-        } else {
-            std::string expected_sha256;
-            std::istringstream(response.text) >> expected_sha256;
-
-            std::string installed_sha256;
-            if (std::ifstream marker(kUpdateMarkerPath); marker) {
-                std::getline(marker, installed_sha256);
-            }
-
-            if (installed_sha256 == expected_sha256) {
-                spdlog::info("Update check: APK up to date");
-            } else {
-                spdlog::info("Update check: newer APK available, downloading");
-                notify("Update available, downloading");
-                pending_update_expected_sha256 = expected_sha256;
-                std::error_code mkdir_ec;
-                fs::create_directories(fs::path(kUpdateApkTmpPath).parent_path(), mkdir_ec);
-                pending_update_apk = cpr::DownloadAsync(fs::path(kUpdateApkTmpPath), cpr::Url{kUpdateApkUrl},
-                                                        cpr::Timeout{600000}, cpr::ConnectTimeout{5000} NETWORK_CA_OPT);
-            }
-        }
-    }
-
-    if (pending_update_apk.has_value() &&
-        pending_update_apk->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        cpr::Response response = pending_update_apk->get();
-        pending_update_apk.reset();
-
-        std::optional<std::string> actual_sha256 =
-            response.status_code == 200 ? sha256_of_file(kUpdateApkTmpPath) : std::nullopt;
-
-        if (response.status_code != 200) {
-            spdlog::error("Update: APK download failed (HTTP {})", response.status_code);
-            std::error_code ec;
-            fs::remove(kUpdateApkTmpPath, ec);
-        } else if (!actual_sha256 || *actual_sha256 != pending_update_expected_sha256) {
-            spdlog::error("Update: downloaded APK sha256 mismatch, discarding");
-            std::error_code ec;
-            fs::remove(kUpdateApkTmpPath, ec);
-        } else {
-            std::error_code ec;
-            fs::rename(kUpdateApkTmpPath, kUpdateApkPath, ec);
-            if (ec) {
-                spdlog::error("Update: failed to move {} to {}: {}", kUpdateApkTmpPath, kUpdateApkPath, ec.message());
-            } else {
-                std::ofstream(kUpdateMarkerPath, std::ios::trunc) << pending_update_expected_sha256;
-                install_apk(kUpdateApkPath);
-            }
-        }
-    }
-#endif
-
-    if (pending_desktop_update.valid() &&
-        pending_desktop_update.wait_for(std::chrono::seconds(0)) == std::future_status::ready &&
-        pending_desktop_update.get() && !outdated_notified) {
-        outdated_notified = true;
-        notify("Update available");
-    }
-
     if (!network_enabled()) {
         online = false;
         probing_ = false;
@@ -1918,7 +1753,8 @@ void NetworkClient::update(double current_ms) {
                 for (const auto& row : doc["ranking"].GetArray()) {
                     if (row.IsObject() && row.HasMember("username") && row["username"].IsString() &&
                         row.HasMember("score") && row["score"].IsInt()) {
-                        entries.push_back({row["username"].GetString(), row["score"].GetInt()});
+                        const int crown = row.HasMember("crown") && row["crown"].IsInt() ? row["crown"].GetInt() : 0;
+                        entries.push_back({row["username"].GetString(), row["score"].GetInt(), crown});
                     }
                 }
             }
@@ -2061,16 +1897,6 @@ void NetworkClient::shutdown() {
             pending->reset();
         }
     }
-#if defined(__ANDROID__)
-    if (pending_update_checksum.has_value()) {
-        pending_update_checksum->wait();
-        pending_update_checksum.reset();
-    }
-    if (pending_update_apk.has_value()) {
-        pending_update_apk->wait();
-        pending_update_apk.reset();
-    }
-#endif
     if (pending_score_submit.has_value()) {
         cpr::Response response = pending_score_submit->get();
         pending_score_submit.reset();
@@ -2119,7 +1945,6 @@ bool NetworkClient::fetch_costume(const std::string&, int&, int&, int&, bool&) {
 std::optional<RemoteUser> NetworkClient::fetch_user(const std::string&) {
     return std::nullopt;
 }
-void NetworkClient::check_for_client_update() {}
 void NetworkClient::update_costume(const std::string&, int, int, int, bool) {}
 std::vector<RemoteScore> NetworkClient::fetch_scores(const std::string&) {
     return {};

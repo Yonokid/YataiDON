@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(YataiDON VERSION 1.1.0 LANGUAGES C CXX)
+project(YataiDON VERSION 1.1.1 LANGUAGES C CXX)
 
 cmake_policy(SET CMP0002 NEW)  # Logical target names must be globally unique
 cmake_policy(SET CMP0079 NEW)  # Allow target_link_libraries() everywhere
@@ -354,7 +354,7 @@ if(NETWORK_ENABLED)
   )
 endif()
 
-option(YATAIDON_UPDATE_CHECK "Toast when the updater release's checksum differs from this binary (release CI only)" OFF)
+option(YATAIDON_UPDATE_CHECK "Update the game from the updater release at startup; overwrites this build (release CI only)" OFF)
 if(YATAIDON_UPDATE_CHECK AND NETWORK_ENABLED)
   if(WIN32)
     set(YATAIDON_UPDATE_OS windows)

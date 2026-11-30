@@ -298,6 +298,20 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
         notify("Song list refreshed");
     }
 
+    constexpr double BIG_KAT_MS = 30.0;
+    if (l_kat) {
+        last_l_kat_ms = current_ms;
+    }
+    if (r_kat) {
+        last_r_kat_ms = current_ms;
+    }
+    if ((l_kat || r_kat) && std::abs(last_l_kat_ms - last_r_kat_ms) <= BIG_KAT_MS && navigator.close_folder()) {
+        last_l_kat_ms = last_r_kat_ms = -1000.0;
+        hold_dir = 0;
+        pending_select_ms = -1;
+        return SongSelectState::BROWSING;
+    }
+
     bool navigated = false;
     if (key_pressed(SDL_SCANCODE_LCTRL) || (l_kat && current_ms <= last_moved + 50)) {
         audio.play_player_sound("skip", player_num, VolumePreset::SOUND);

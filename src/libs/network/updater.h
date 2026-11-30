@@ -2,12 +2,15 @@
 
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
-class SkinUpdater {
+// Brings local files up to date with a published sha256 manifest. One instance per kind of target, so
+// waiting on skins never waits on a game download.
+class Updater {
 public:
     struct Status {
         bool running = false;            // a pass is currently in progress
@@ -32,7 +35,11 @@ public:
 
     void download(std::vector<Request> requests);
 
+    // Every installed skin that has a .skin-repo
     void start();
+
+    // The game itself; a no-op on builds without an update channel
+    void start_game();
 
     bool in_progress();
 
@@ -47,8 +54,23 @@ public:
     void shutdown();
 
 private:
+    struct Target {
+        std::string name;
+        std::filesystem::path root;
+        std::filesystem::path tmp;   // staging folder under root
+        std::filesystem::path cache; // hash cache file
+        std::string manifest_url;
+        std::vector<std::string> file_urls; // per-file bases, tried in order
+        std::string archive_url;            // or one zip holding every file
+        // nothing is replaced unless every file arrived; replaced files are moved aside, not overwritten
+        bool all_or_nothing = false;
+    };
+
+    void run(std::function<void()> pass);
     void scan_skins();
-    bool update_one_skin(const std::filesystem::path& skin_dir, const std::string& repo_url, const std::string& branch);
+    bool update(const Target& target);
+    bool update_skin(const std::filesystem::path& skin_dir, const std::string& repo_url, const std::string& branch);
+    void update_game();
     void set_current_skin(const std::string& name);
     void set_current_file(const std::string& file);
     void set_files_total(int total);
@@ -57,6 +79,7 @@ private:
     std::atomic<bool> started_{false};
     std::atomic<bool> running_{false};
     std::atomic<bool> any_updated_{false};
+    std::atomic<bool> stop_{false};
 
     std::mutex status_mutex_;
     std::string current_skin_;
@@ -69,4 +92,5 @@ private:
     std::thread thread_;
 };
 
-extern SkinUpdater skin_updater;
+extern Updater skin_updater;
+extern Updater game_updater;
