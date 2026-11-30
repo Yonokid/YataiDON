@@ -825,8 +825,11 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
     if (is_gogo_time) {
         gogo_time = GogoTime();
         fireworks = Fireworks();
-        chara->set_anim(AnimIndex::DON_SABI);
-        chara->set_anim(AnimIndex::DON_SABI_START);
+        if (chara->get_animindex() != AnimIndex::DON_BALLOON_FAILURE ||
+                chara->get_animindex() != AnimIndex::DON_BALLOON_SUCCESS) {
+            chara->set_anim(AnimIndex::DON_SABI);
+            chara->set_anim(AnimIndex::DON_SABI_START);
+        }
     } else {
         gogo_time.reset();
         if (0 < miss_streak && miss_streak < MISS_STREAK_TINT) {
@@ -1317,7 +1320,7 @@ void Player::balloon_counter_manager(double current_ms) {
             }
             balloon_counter.reset();
         }
-        if (!balloon_popped && balloon_counter->has_popped()) {
+        if (!balloon_popped && balloon_counter.has_value() && balloon_counter->has_popped()) {
             balloon_popped = true;
             chara->set_anim(rest_anim());
             chara->set_anim(AnimIndex::DON_BALLOON_SUCCESS);
