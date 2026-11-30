@@ -57,7 +57,8 @@ void ScoreHistory::update(double current_ms) {
             sol::state& lua = *script_manager.lua;
             sol::table entries = lua.create_table();
             for (int i = 0; i < std::min<int>(3, std::ssize(*board)); i++) {
-                entries[i + 1] = lua.create_table_with("name", (*board)[i].username, "score", (*board)[i].score);
+                const RankingEntry& e = (*board)[i];
+                entries[i + 1] = lua.create_table_with("name", e.username, "score", e.score, "crown", e.crown);
             }
             call(fn_set_ranking, "ScoreHistory:set_ranking", lua.create_table_with("diff", diff, "entries", entries),
                  current_ms);
