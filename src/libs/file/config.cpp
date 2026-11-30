@@ -216,12 +216,39 @@ static constexpr bool kDefaultVsync = true;
 static constexpr bool kDefaultVsync = false;
 #endif
 
-static std::vector<int> parseKeyArrayOrDefault(const toml::table& t, const char* section, const char* key,
-                                               std::vector<int> def) {
-    if (auto arr = t[section][key].as_array()) {
-        return parseKeyArray(*arr);
+struct BindingField {
+    const char* name;
+    std::vector<int> DrumBindings::* member;
+};
+
+static constexpr BindingField binding_fields[] = {
+    {"left_kat", &DrumBindings::left_kat},
+    {"left_don", &DrumBindings::left_don},
+    {"right_don", &DrumBindings::right_don},
+    {"right_kat", &DrumBindings::right_kat},
+};
+
+static DrumBindings load_bindings(const toml::table* section, DrumBindings defaults, auto parse) {
+    if (section) {
+        for (const auto& [name, member] : binding_fields) {
+            if (const auto* array = (*section)[name].as_array()) {
+                defaults.*member = parse(*array);
+            }
+        }
     }
-    return def;
+    return defaults;
+}
+
+static toml::table save_bindings(const DrumBindings& bindings, auto convert) {
+    toml::table section;
+    for (const auto& [name, member] : binding_fields) {
+        toml::array array;
+        for (int value : bindings.*member) {
+            array.push_back(convert(value));
+        }
+        section.insert(name, std::move(array));
+    }
+    return section;
 }
 
 static std::vector<int> parseIntArrayOrDefault(const toml::table* section, const char* key, std::vector<int> def) {
@@ -387,34 +414,18 @@ Config get_config() {
     config.keys.restart_key = getKeyCodeOrDefault(config_file["keys"]["restart_key"].value_or("f1"), "f1");
     config.keys.gamepad_menu_layout = config_file["keys"]["gamepad_menu_layout"].value_or(false);
 
-    // Parse keys_1p
-    config.keys_1p.left_kat = parseKeyArrayOrDefault(config_file, "keys_1p", "left_kat", {SDL_SCANCODE_D});
-    config.keys_1p.left_don = parseKeyArrayOrDefault(config_file, "keys_1p", "left_don", {SDL_SCANCODE_F});
-    config.keys_1p.right_don = parseKeyArrayOrDefault(config_file, "keys_1p", "right_don", {SDL_SCANCODE_J});
-    config.keys_1p.right_kat = parseKeyArrayOrDefault(config_file, "keys_1p", "right_kat", {SDL_SCANCODE_K});
-
-    // Parse keys_2p
-    config.keys_2p.left_kat = parseKeyArrayOrDefault(config_file, "keys_2p", "left_kat", {});
-    config.keys_2p.left_don = parseKeyArrayOrDefault(config_file, "keys_2p", "left_don", {});
-    config.keys_2p.right_don = parseKeyArrayOrDefault(config_file, "keys_2p", "right_don", {});
-    config.keys_2p.right_kat = parseKeyArrayOrDefault(config_file, "keys_2p", "right_kat", {});
+    config.keys_1p =
+        load_bindings(config_file["keys_1p"].as_table(),
+                      {{SDL_SCANCODE_D}, {SDL_SCANCODE_F}, {SDL_SCANCODE_J}, {SDL_SCANCODE_K}}, parseKeyArray);
+    config.keys_2p = load_bindings(config_file["keys_2p"].as_table(), {}, parseKeyArray);
 
     // Parse gamepad_1p (fallback to legacy [gamepad] if missing)
     const toml::table* gamepad_1p_node = config_file["gamepad_1p"].as_table();
     if (!gamepad_1p_node) {
         gamepad_1p_node = config_file["gamepad"].as_table();
     }
-    config.gamepad_1p.left_kat = parseIntArrayOrDefault(gamepad_1p_node, "left_kat", {10});
-    config.gamepad_1p.left_don = parseIntArrayOrDefault(gamepad_1p_node, "left_don", {16});
-    config.gamepad_1p.right_don = parseIntArrayOrDefault(gamepad_1p_node, "right_don", {17});
-    config.gamepad_1p.right_kat = parseIntArrayOrDefault(gamepad_1p_node, "right_kat", {12});
-
-    // Parse gamepad_2p
-    const toml::table* gamepad_2p_node = config_file["gamepad_2p"].as_table();
-    config.gamepad_2p.left_kat = parseIntArrayOrDefault(gamepad_2p_node, "left_kat", {});
-    config.gamepad_2p.left_don = parseIntArrayOrDefault(gamepad_2p_node, "left_don", {});
-    config.gamepad_2p.right_don = parseIntArrayOrDefault(gamepad_2p_node, "right_don", {});
-    config.gamepad_2p.right_kat = parseIntArrayOrDefault(gamepad_2p_node, "right_kat", {});
+    config.gamepad_1p = load_bindings(gamepad_1p_node, {{10}, {16}, {17}, {12}}, parseIntArray);
+    config.gamepad_2p = load_bindings(config_file["gamepad_2p"].as_table(), {}, parseIntArray);
 
     const toml::table* midi_node = config_file["midi"].as_table();
     config.midi.device = midi_node ? (*midi_node)["device"].value_or("") : "";
@@ -531,83 +542,10 @@ void save_config(const Config& config) {
                                             {"restart_key", getKeyStringSafe(config.keys.restart_key)},
                                             {"gamepad_menu_layout", config.keys.gamepad_menu_layout}});
 
-    // Keys 1P
-    toml::array left_kat_1p, left_don_1p, right_don_1p, right_kat_1p;
-    for (int key : config.keys_1p.left_kat) {
-        left_kat_1p.push_back(getKeyStringSafe(key));
-    }
-    for (int key : config.keys_1p.left_don) {
-        left_don_1p.push_back(getKeyStringSafe(key));
-    }
-    for (int key : config.keys_1p.right_don) {
-        right_don_1p.push_back(getKeyStringSafe(key));
-    }
-    for (int key : config.keys_1p.right_kat) {
-        right_kat_1p.push_back(getKeyStringSafe(key));
-    }
-
-    config_table.insert("keys_1p", toml::table{{"left_kat", left_kat_1p},
-                                               {"left_don", left_don_1p},
-                                               {"right_don", right_don_1p},
-                                               {"right_kat", right_kat_1p}});
-
-    // Keys 2P
-    toml::array left_kat_2p, left_don_2p, right_don_2p, right_kat_2p;
-    for (int key : config.keys_2p.left_kat) {
-        left_kat_2p.push_back(getKeyStringSafe(key));
-    }
-    for (int key : config.keys_2p.left_don) {
-        left_don_2p.push_back(getKeyStringSafe(key));
-    }
-    for (int key : config.keys_2p.right_don) {
-        right_don_2p.push_back(getKeyStringSafe(key));
-    }
-    for (int key : config.keys_2p.right_kat) {
-        right_kat_2p.push_back(getKeyStringSafe(key));
-    }
-
-    config_table.insert("keys_2p", toml::table{{"left_kat", left_kat_2p},
-                                               {"left_don", left_don_2p},
-                                               {"right_don", right_don_2p},
-                                               {"right_kat", right_kat_2p}});
-
-    toml::array gp1_left_kat, gp1_left_don, gp1_right_don, gp1_right_kat;
-    for (int btn : config.gamepad_1p.left_kat) {
-        gp1_left_kat.push_back(btn);
-    }
-    for (int btn : config.gamepad_1p.left_don) {
-        gp1_left_don.push_back(btn);
-    }
-    for (int btn : config.gamepad_1p.right_don) {
-        gp1_right_don.push_back(btn);
-    }
-    for (int btn : config.gamepad_1p.right_kat) {
-        gp1_right_kat.push_back(btn);
-    }
-
-    config_table.insert("gamepad_1p", toml::table{{"left_kat", gp1_left_kat},
-                                                  {"left_don", gp1_left_don},
-                                                  {"right_don", gp1_right_don},
-                                                  {"right_kat", gp1_right_kat}});
-
-    toml::array gp2_left_kat, gp2_left_don, gp2_right_don, gp2_right_kat;
-    for (int btn : config.gamepad_2p.left_kat) {
-        gp2_left_kat.push_back(btn);
-    }
-    for (int btn : config.gamepad_2p.left_don) {
-        gp2_left_don.push_back(btn);
-    }
-    for (int btn : config.gamepad_2p.right_don) {
-        gp2_right_don.push_back(btn);
-    }
-    for (int btn : config.gamepad_2p.right_kat) {
-        gp2_right_kat.push_back(btn);
-    }
-
-    config_table.insert("gamepad_2p", toml::table{{"left_kat", gp2_left_kat},
-                                                  {"left_don", gp2_left_don},
-                                                  {"right_don", gp2_right_don},
-                                                  {"right_kat", gp2_right_kat}});
+    config_table.insert("keys_1p", save_bindings(config.keys_1p, getKeyStringSafe));
+    config_table.insert("keys_2p", save_bindings(config.keys_2p, getKeyStringSafe));
+    config_table.insert("gamepad_1p", save_bindings(config.gamepad_1p, [](int value) { return value; }));
+    config_table.insert("gamepad_2p", save_bindings(config.gamepad_2p, [](int value) { return value; }));
 
     toml::array midi_notes, midi_buttons;
     for (int note : config.midi.notes) {
