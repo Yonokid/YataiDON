@@ -32,6 +32,7 @@ struct GeneralConfig {
     bool touch_input = false;
     float touch_drum_size = 1.0f;
     bool skin_updater = true;
+    bool auto_update = true;
     bool fast_transitions = false;
     bool ignore_account_appearance = true;
 };

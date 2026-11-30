@@ -7,7 +7,7 @@
 #include "../libs/global_data.h"
 #include "../libs/input/input.h"
 #include "../libs/network/network.h"
-#include "../libs/network/skin_updater.h"
+#include "../libs/network/updater.h"
 
 #ifdef CARD_READER_ENABLED
 #include "../libs/optional/card_reader.h"

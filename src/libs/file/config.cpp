@@ -295,6 +295,7 @@ Config get_config() {
     config.general.touch_input = config_file["general"]["touch_input"].value_or(kDefaultTouchInput);
     config.general.touch_drum_size = config_file["general"]["touch_drum_size"].value_or(1.0f);
     config.general.skin_updater = config_file["general"]["skin_updater"].value_or(true);
+    config.general.auto_update = config_file["general"]["auto_update"].value_or(true);
     config.general.fast_transitions = config_file["general"]["fast_transitions"].value_or(false);
     config.general.ignore_account_appearance = config_file["general"]["ignore_account_appearance"].value_or(true);
 
@@ -486,6 +487,7 @@ void save_config(const Config& config) {
                                     {"touch_input", config.general.touch_input},
                                     {"touch_drum_size", config.general.touch_drum_size},
                                     {"skin_updater", config.general.skin_updater},
+                                    {"auto_update", config.general.auto_update},
                                     {"fast_transitions", config.general.fast_transitions},
                                     {"ignore_account_appearance", config.general.ignore_account_appearance}});
 
