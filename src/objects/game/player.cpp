@@ -213,7 +213,14 @@ AnimIndex Player::rest_anim() const {
 void Player::on_miss() {
     miss_streak++;
     if (!is_gogo_time && miss_streak <= MISS_STREAK_TINT) {
-        chara->set_anim(miss_streak == MISS_STREAK_TINT ? AnimIndex::DON_MISS6 : AnimIndex::DON_MISS_NORMAL);
+        if (miss_streak == MISS_STREAK_TINT) {
+            chara->set_anim(AnimIndex::DON_MISS6);
+        } else if (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL) {
+            chara->set_anim(AnimIndex::DON_MISS);
+            if (miss_streak == 1) {
+                chara->set_anim(AnimIndex::DON_MISS_NORMAL);
+            }
+        }
     }
 }
 
