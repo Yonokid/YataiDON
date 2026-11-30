@@ -50,6 +50,7 @@ struct RemoteDan {
 struct RankingEntry {
     std::string username;
     int score = 0;
+    int crown = 0;
 };
 
 struct RemoteUser {

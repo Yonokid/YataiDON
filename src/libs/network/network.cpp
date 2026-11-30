@@ -1753,7 +1753,8 @@ void NetworkClient::update(double current_ms) {
                 for (const auto& row : doc["ranking"].GetArray()) {
                     if (row.IsObject() && row.HasMember("username") && row["username"].IsString() &&
                         row.HasMember("score") && row["score"].IsInt()) {
-                        entries.push_back({row["username"].GetString(), row["score"].GetInt()});
+                        const int crown = row.HasMember("crown") && row["crown"].IsInt() ? row["crown"].GetInt() : 0;
+                        entries.push_back({row["username"].GetString(), row["score"].GetInt(), crown});
                     }
                 }
             }
