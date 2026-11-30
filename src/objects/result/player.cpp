@@ -31,12 +31,12 @@ ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p)
     medal_serial = sd.result_data.submitted ? network.medal_seat(static_cast<int>(player_num) - 1).submitted : 0;
     nameplate = Nameplate(pd ? pd->username : "", pd ? pd->title : "", player_num, pd ? pd->dan : -1,
                           pd ? pd->gold : false, pd ? pd->rainbow : false, pd ? pd->title_bg : 0);
-    update_list = {{"good", sd.result_data.good},
+    update_list = {{"score", sd.result_data.score},
+                   {"good", sd.result_data.good},
                    {"ok", sd.result_data.ok},
                    {"bad", sd.result_data.bad},
                    {"total_drumroll", sd.result_data.total_drumroll},
-                   {"max_combo", sd.result_data.max_combo},
-                   {"score", sd.result_data.score}};
+                   {"max_combo", sd.result_data.max_combo}};
     score_animator = ScoreAnimator(std::get<1>(update_list[0]));
 
     CrownType crown_type;
