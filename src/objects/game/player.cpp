@@ -1198,6 +1198,7 @@ void Player::on_drumroll_hit(DrumType drum_type, double current_ms) {
 
 void Player::on_balloon_start() {
     balloon_idle = true; // should not set animation DON_BALLOON_NOBEAT here
+    balloon_popped = false;
 }
 
 void Player::on_balloon_hit(const Note& balloon, double current_ms, bool popped) {
@@ -1315,6 +1316,9 @@ void Player::balloon_counter_manager(double current_ms) {
                 score_counter.add_popup(5000);
             }
             balloon_counter.reset();
+        }
+        if (!balloon_popped && balloon_counter->has_popped()) {
+            balloon_popped = true;
             chara->set_anim(rest_anim());
             chara->set_anim(AnimIndex::DON_BALLOON_SUCCESS);
         }

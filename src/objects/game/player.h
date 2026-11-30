@@ -252,6 +252,7 @@ private:
     void on_miss();
     Side autoplay_hit_side{Side::LEFT};
     int last_subdivision{-1};
+    bool balloon_popped = false;
 
     std::deque<Note> barlines;
 
