@@ -49,6 +49,7 @@ SongSelectPlayer::SongSelectPlayer(PlayerNum player_num) : player_num(player_num
                               {249, 240, 225, 255});
     }
     chara->set_anim(AnimIndex::DON_SELECT_LOOP);
+    chara->set_anim(AnimIndex::DON_SELECT1P_GIN);
 
     diff_selector_move_1 = dynamic_cast<MoveAnimation*>(tex.get_animation(26, true));
     diff_selector_move_2 = dynamic_cast<MoveAnimation*>(tex.get_animation(27, true));
