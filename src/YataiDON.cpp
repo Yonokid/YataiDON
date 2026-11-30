@@ -17,7 +17,7 @@
 #include "libs/input/input.h"
 #include "libs/math/animation.h"
 #include "libs/network/network.h"
-#include "libs/network/skin_updater.h"
+#include "libs/network/updater.h"
 #include "libs/parsers/song_parser.h"
 #include "libs/profiler.h"
 #include "libs/screen.h"
@@ -79,7 +79,7 @@ void draw_outer_border(int screen_width, int screen_height, Color last_color) {
 }
 
 static void draw_skin_update_status() {
-    const SkinUpdater::Status st = skin_updater.snapshot();
+    const Updater::Status st = skin_updater.snapshot();
     if (!st.running) {
         return;
     }
@@ -105,7 +105,7 @@ static void draw_skin_update_status() {
 
 static void notify_skin_update_finished() {
     static bool was_running = false;
-    const SkinUpdater::Status st = skin_updater.snapshot();
+    const Updater::Status st = skin_updater.snapshot();
     if (was_running && !st.running && st.any_updated && st.failed.empty()) {
         notify("Skin updates installed");
     }
@@ -704,7 +704,9 @@ static int game_main(int argc, char* argv[]) {
         scores_manager.player_2_data = *pd;
     }
 
-    network.check_for_client_update();
+    if (global_data.config->general.auto_update) {
+        game_updater.start_game();
+    }
     if (global_data.config->general.skin_updater) {
         skin_updater.start();
     }
@@ -772,6 +774,7 @@ static int game_main(int argc, char* argv[]) {
     }
     network.shutdown();
     skin_updater.shutdown();
+    game_updater.shutdown();
     shutdown_sdl_joysticks();
     delete g_loop;
     g_loop = nullptr;

@@ -354,7 +354,7 @@ if(NETWORK_ENABLED)
   )
 endif()
 
-option(YATAIDON_UPDATE_CHECK "Toast when the updater release's checksum differs from this binary (release CI only)" OFF)
+option(YATAIDON_UPDATE_CHECK "Update the game from the updater release at startup; overwrites this build (release CI only)" OFF)
 if(YATAIDON_UPDATE_CHECK AND NETWORK_ENABLED)
   if(WIN32)
     set(YATAIDON_UPDATE_OS windows)

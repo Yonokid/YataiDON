@@ -284,8 +284,6 @@ public:
     // One GET /user for the whole profile. Blocking; safe to call from a worker thread
     std::optional<RemoteUser> fetch_user(const std::string& access_code);
 
-    void check_for_client_update();
-
     bool probe_online();
     // Non-blocking probe_online: sends a heartbeat now; is_online() updates when it lands
     void start_probe();
@@ -442,13 +440,6 @@ private:
     std::optional<std::vector<PopularSong>> new_song_list;
     void start_leaderboard_fetch(const std::string& hash);
 
-    std::future<bool> pending_desktop_update;
-#if defined(__ANDROID__)
-    std::optional<cpr::AsyncResponse> pending_update_checksum;
-    std::optional<cpr::AsyncResponse> pending_update_apk;
-    std::string pending_update_expected_sha256;
-    bool android_update_checked = false;
-#endif
 #endif
 };
 
