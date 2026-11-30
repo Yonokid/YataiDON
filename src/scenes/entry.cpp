@@ -146,6 +146,10 @@ void EntryScreen::resume_from_campaign() {
     start_timer(MODE_SECONDS);
 }
 
+static bool is_placeholder_code(const std::string& code) {
+    return code == "0" || code == "1";
+}
+
 bool EntryScreen::login_slot(const std::string& card_hex, std::function<void()> then) {
     if (login_pending()) {
         return false;
@@ -167,7 +171,7 @@ bool EntryScreen::login_slot(const std::string& card_hex, std::function<void()> 
         return true;
     }
 
-    if (cfg.online_play && local_login_ && code != "0" && code != "1") {
+    if (cfg.online_play && local_login_ && !is_placeholder_code(code)) {
         if (!global_data.card.overridden[slot]) {
             global_data.card.prev_code[slot] = code;
         }
@@ -181,12 +185,11 @@ bool EntryScreen::login_slot(const std::string& card_hex, std::function<void()> 
         }
         PlayerData pd = scores_manager.get_player_data(code).value_or(PlayerData{});
         pd.player_id = code;
-        finish_slot(slot, pd);
-        then();
+        complete_login(slot, pd, is_placeholder_code(code), std::move(then));
         return true;
     }
 
-    const bool placeholder = card_hex.empty() && (code.empty() || code == "0" || code == "1");
+    const bool placeholder = card_hex.empty() && (code.empty() || is_placeholder_code(code));
     const std::string name = sm_data.username.empty() ? "Player" : sm_data.username;
     pending_login_slot_ = slot;
     after_login_ = std::move(then);
@@ -194,7 +197,7 @@ bool EntryScreen::login_slot(const std::string& card_hex, std::function<void()> 
         RemoteLogin r;
         r.code = code;
         if (!card_hex.empty()) {
-            std::string new_code = network.register_user("Player " + card_hex.substr(0, 8), card_hex);
+            std::string new_code = network.register_user("Player", card_hex);
             if (new_code.empty()) {
                 return r;
             }
@@ -352,8 +355,15 @@ void EntryScreen::finish_login(RemoteLogin remote) {
         }
     }
 
-    const bool fresh = remote.card || !remote.replaced_code.empty();
-    const bool needs_name = fresh && pd.username.starts_with("Player") || pd.username.starts_with("Don-chan");
+    const bool fresh = remote.card || !remote.replaced_code.empty() || is_placeholder_code(code);
+    complete_login(slot, pd, fresh, std::move(then));
+}
+
+// A new account picks a name; one that already has a name or plays (migrated, returning) does not.
+void EntryScreen::complete_login(int slot, const PlayerData& pd, bool fresh, std::function<void()> then) {
+    const bool default_name =
+        pd.username.starts_with("Player") || pd.username.starts_with("Don-chan") || pd.username.starts_with("Kat-chan");
+    const bool needs_name = fresh && default_name && !scores_manager.has_scores(pd.player_id);
 
     finish_slot(slot, pd);
     if (needs_name) {
@@ -400,7 +410,9 @@ void EntryScreen::end_name_entry() {
         finish_slot(name_slot_, pd);
         const std::string& code =
             name_slot_ == 0 ? global_data.config->network.access_code_1 : global_data.config->network.access_code_2;
-        std::thread([code, name] { network.update_username(code, name); }).detach();
+        if (!is_placeholder_code(code) && !is_guest_id(code)) {
+            std::thread([code, name] { network.update_username(code, name); }).detach();
+        }
         if (players[name_slot_]) {
             const PlayerNum seat = players[name_slot_]->player_num;
             audio.play_player_sound("name_fixed_" + std::to_string(static_cast<int>(seat)) + "p", seat,

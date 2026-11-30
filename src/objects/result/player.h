@@ -23,7 +23,6 @@ class ResultPlayer : public LuaScript {
     std::optional<ScoreAnimator> score_animator;
     bool high_score_sound_played = false;
     bool chara_revealed = false;
-    std::optional<AnimIndex> chara_koshibai;
     bool count_up_instant = false;
     double rows_done_ms = 0;
     double count_up_row_ms = 416.667;

@@ -2,6 +2,9 @@
 
 #include <array>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "../../../libs/file/scores.h"
 #include "../../../libs/file/script.h"
@@ -16,6 +19,5 @@ public:
 
 private:
     sol::protected_function fn_update, fn_draw, fn_set_ranking;
-    std::string rank_hash;
-    int rank_diff = 0;
+    std::vector<std::pair<int, std::string>> rank_queue; // (difficulty, hash) still to fetch
 };

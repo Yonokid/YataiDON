@@ -1848,9 +1848,7 @@ void Player::draw_stage_chara(float scale) {
     if (stage_chara) {
         // one model serves both places and the balloon's Don is never mirrored: while it shows, the stage's AI is
         // turned the other way instead, so it still faces the player
-        const bool balloon_here =
-            is_balloon ? (!balloon_idle || balloon_counter.has_value()) : chara->is_balloon_result();
-        const bool at_balloon = is_2p && balloon_here;
+        const bool at_balloon = is_2p && chara_at_balloon();
         const Chara3DConfig pose{};
         chara->set_mirror(is_2p && !at_balloon);
         chara->set_rotation(pose.rot_x, at_balloon ? -pose.rot_y : pose.rot_y, pose.rot_z);
@@ -1868,9 +1866,13 @@ void Player::draw_arcs() {
     }
 }
 
+// a popped counter outlives is_balloon while it fades, before the success anim starts
+bool Player::chara_at_balloon() const {
+    return balloon_counter.has_value() || chara->is_balloon_result() || (is_balloon && !balloon_idle);
+}
+
 void Player::draw_lane_cover(float y) {
-    if (!stage_chara && !chara->is_balloon_result() &&
-        (!is_balloon || (balloon_idle && !balloon_counter.has_value()))) {
+    if (!stage_chara && !chara_at_balloon()) {
         if (is_2p) {
             auto [cx, cy] = tex.chara_xy("game_p2");
             chara->draw(cx, y + cy, 1.0f);
@@ -1956,21 +1958,19 @@ void Player::draw_overlays(float y) {
             nameplate.draw(nx, y + ny);
         }
     }
-    if (is_balloon || chara->is_balloon_result()) {
+    if (chara_at_balloon()) {
         float rig_2p_y = 0.0f;
-        if (is_2p && (balloon_counter.has_value() || chara->is_balloon_result())) {
+        if (is_2p) {
             if (const SkinInfo* p2 = tex.get_skin_config(SC::GAME_BALLOON_COUNTER_2P_OFFSET)) {
                 rig_2p_y = p2->y;
             }
         }
-        if (!balloon_idle || balloon_counter.has_value() || chara->is_balloon_result()) {
-            auto [cx, cy] = tex.chara_xy("game_balloon");
-            if (stage_chara) { // back from the stage's facing
-                const Chara3DConfig& cfg = tex.chara_3d_config;
-                chara->set_rotation(cfg.rot_x, cfg.rot_y, cfg.rot_z);
-            }
-            chara->draw(cx, y + cy + rig_2p_y, 1.0f);
+        auto [cx, cy] = tex.chara_xy("game_balloon");
+        if (stage_chara) { // back from the stage's facing
+            const Chara3DConfig& cfg = tex.chara_3d_config;
+            chara->set_rotation(cfg.rot_x, cfg.rot_y, cfg.rot_z);
         }
+        chara->draw(cx, y + cy + rig_2p_y, 1.0f);
     }
 
     if (drumroll_counter.has_value()) {
