@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "../../libs/file/scripted_animation.h"
 #include "../../libs/gfx/text.h"
 #include "../../libs/judge.h"
 #include "../../libs/network/network.h"
@@ -15,13 +16,10 @@
 #include "background.h"
 #include "balloon_counter.h"
 #include "branch_indicator.h"
-#include "clear_animation.h"
 #include "combo.h"
 #include "combo_announce.h"
 #include "drum_hit_effect.h"
 #include "drumroll_counter.h"
-#include "fail_animation.h"
-#include "fc_animation.h"
 #include "fireworks.h"
 #include "gauge.h"
 #include "gauge_hit_effect.h"
@@ -31,7 +29,6 @@
 #include "kusudama_counter.h"
 #include "lane_hit_effect.h"
 #include "note_arc.h"
-#include "papamama.h"
 #include "score_counter.h"
 
 namespace JudgePos {
@@ -319,9 +316,9 @@ private:
     TempoMap tempo_map;
     std::optional<double> audio_end_ms;
     std::optional<ComboAnnounce> combo_announce;
-    std::optional<PapamamaPopup> papamama_popup;
+    std::optional<ScriptedAnimation> papamama_popup;
     std::optional<BranchIndicator> branch_indicator;
-    std::optional<std::variant<FailAnimation, ClearAnimation, FCAnimation>> ending_anim;
+    std::optional<ScriptedAnimation> ending_anim;
 
     void reset_chart();
     bool unplayable(const Note& note) const;
