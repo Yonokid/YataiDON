@@ -826,7 +826,7 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
         gogo_time = GogoTime();
         fireworks = Fireworks();
         if (chara->get_animindex() != AnimIndex::DON_BALLOON_FAILURE ||
-                chara->get_animindex() != AnimIndex::DON_BALLOON_SUCCESS) {
+            chara->get_animindex() != AnimIndex::DON_BALLOON_SUCCESS) {
             chara->set_anim(AnimIndex::DON_SABI);
             chara->set_anim(AnimIndex::DON_SABI_START);
         }
