@@ -138,3 +138,7 @@ bool platform_touch_back_button();
 void* platform_second_screen(int& w, int& h);
 
 bool platform_hold_second_screen(void* window);
+
+// Seeds platform-specific defaults before reading ordinary config fields.
+struct Config;
+void platform_config_defaults(Config& config);

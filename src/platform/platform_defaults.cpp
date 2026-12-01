@@ -116,3 +116,15 @@ bool platform_offers_setting(std::string_view, std::string_view) {
 void platform_load_config(Config&, const toml::table&) {}
 
 void platform_save_config(const Config&, toml::table&) {}
+
+void platform_config_defaults(Config& config) {
+#if defined(PLATFORM_ANDROID) || defined(YATAIDON_PLATFORM_IOS)
+    config.general.touch_input = true;
+#endif
+#ifdef PLATFORM_ANDROID
+    config.audio.buffer_size = 256;
+#endif
+#ifdef YATAIDON_PLATFORM_IOS
+    config.video.vsync = true;
+#endif
+}
