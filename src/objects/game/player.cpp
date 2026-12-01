@@ -240,14 +240,14 @@ void Player::spawn_ending_anim(Background* background) {
     bool is_clear = dan_gauge ? dan_gauge->get_is_clear() : gauge->get_is_clear();
     const char* kind;
     if (!is_clear) {
-        ending_anim = FailAnimation(is_2p);
+        ending_anim.emplace("FailAnimation", "fail_animation", is_2p);
         kind = "fail";
     } else if (bad_count == 0) {
-        ending_anim = FCAnimation(is_2p, ok_count == 0, kusudama_partner != nullptr);
+        ending_anim.emplace("FCAnimation", "fc_animation", is_2p, ok_count == 0, kusudama_partner != nullptr);
         kind = (ok_count == 0) ? "donderful" : "full_combo";
         chara->set_anim(AnimIndex::DON_FULL_COMBO);
     } else {
-        ending_anim = ClearAnimation(is_2p);
+        ending_anim.emplace("ClearAnimation", "clear_animation", is_2p);
         kind = "clear";
     }
     if (ending_background && ending_background->wants_handle_ending()) {
@@ -545,7 +545,7 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
         branch_indicator->update(current_ms);
     }
     if (ending_anim.has_value()) {
-        std::visit([&current_ms](auto& anim) { anim.update(current_ms); }, ending_anim.value());
+        ending_anim->update(current_ms);
     }
 
     end_frame(ms_from_start);
@@ -826,7 +826,7 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
         gogo_time = GogoTime();
         fireworks = Fireworks();
         if (chara->get_animindex() != AnimIndex::DON_BALLOON_FAILURE ||
-                chara->get_animindex() != AnimIndex::DON_BALLOON_SUCCESS) {
+            chara->get_animindex() != AnimIndex::DON_BALLOON_SUCCESS) {
             chara->set_anim(AnimIndex::DON_SABI);
             chara->set_anim(AnimIndex::DON_SABI_START);
         }
@@ -1394,7 +1394,7 @@ void Player::allow_papamama() {
     auto it = courses.find(difficulty);
     if (it != courses.end() && it->second.papamama) {
         input_player = PlayerNum::ALL;
-        papamama_popup.emplace();
+        papamama_popup.emplace("Papamama", "papamama");
     }
 }
 
@@ -1927,7 +1927,7 @@ void Player::draw_overlays(float y) {
         if (ending_background && ending_background->wants_draw_ending()) {
             ending_background->draw_ending(player_num);
         } else {
-            std::visit([](auto& anim) { anim.draw(); }, ending_anim.value());
+            ending_anim->draw();
         }
     }
 
