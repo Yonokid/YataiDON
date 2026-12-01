@@ -964,8 +964,7 @@ void Chara3D::set_anim(AnimIndex idx) {
             base == static_cast<int>(AnimIndex::DON_BALLOON_NOBEAT) || base == static_cast<int>(AnimIndex::DON_MISS6) ||
             base == static_cast<int>(AnimIndex::DON_KUSU1P_NOBEAT) ||
             base == static_cast<int>(AnimIndex::DON_KUSU2P_NOBEAT) ||
-            base == static_cast<int>(AnimIndex::DON_FUKKATU_FACE01) ||
-            base == static_cast<int>(AnimIndex::DON_MISS) ||
+            base == static_cast<int>(AnimIndex::DON_FUKKATU_FACE01) || base == static_cast<int>(AnimIndex::DON_MISS) ||
             (get_anim_name(i).contains("loop") && !is_kusu_pump(base))) {
             is_looping = true;
         } else {
@@ -1092,7 +1091,7 @@ void Chara3D::update(double current_ms) {
                 ms_per_beat *= 4;
             } else if (base == static_cast<int>(AnimIndex::DON_NORM_LOOP)) {
                 ms_per_beat *= 2;
-            } else if (base == static_cast<int>(AnimIndex::DON_SABI))  {
+            } else if (base == static_cast<int>(AnimIndex::DON_SABI)) {
                 ms_per_beat *= 8;
             }
             if (base == static_cast<int>(AnimIndex::DON_ENTRY_LOOP)) {
