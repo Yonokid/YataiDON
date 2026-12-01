@@ -208,82 +208,64 @@ const SkinInfo& DanGameScreen::dan_exam_info() {
     return *tex.get_skin_config(SC::DAN_SELECT_EXAM_INFO);
 }
 
-int DanGameScreen::get_exam_progress(const Exam& exam) {
-    Player* p = players[0].get();
-
+int DanGameScreen::exam_value(const Exam& exam, const SongStats& stats, int gauge) {
     if (exam.type == "gauge") {
-        return dan_gauge ? dan_gauge->get_percent() : 0;
+        return gauge;
     }
     if (exam.type == "judgeperfect") {
-        return p->get_good();
+        return stats.good;
     }
     if (exam.type == "judgegood") {
-        return p->get_ok();
+        return stats.ok;
     }
     if (exam.type == "judgebad") {
-        return p->get_bad();
+        return stats.bad;
     }
     if (exam.type == "hit") {
-        return p->get_good() + p->get_ok() + p->get_total_drumroll();
+        return stats.good + stats.ok + stats.drumroll;
     }
     if (exam.type == "score") {
-        return p->get_score();
+        return stats.score;
     }
     if (exam.type == "combo") {
-        return p->get_max_combo();
+        return stats.max_combo;
     }
     if (exam.type == "renda") {
-        return p->get_total_drumroll();
+        return stats.drumroll;
     }
     return 0;
 }
 
+DanGameScreen::SongStats DanGameScreen::current_song_stats() const {
+    const Player& p = *players[0];
+    return {.good = p.get_good() - prev_good,
+            .ok = p.get_ok() - prev_ok,
+            .bad = p.get_bad() - prev_bad,
+            .drumroll = p.get_total_drumroll() - prev_drumroll,
+            .score = p.get_score() - prev_score,
+            .max_combo = song_max_combo};
+}
+
+int DanGameScreen::get_exam_progress(const Exam& exam) {
+    const Player& p = *players[0];
+    return exam_value(exam,
+                      {.good = p.get_good(),
+                       .ok = p.get_ok(),
+                       .bad = p.get_bad(),
+                       .drumroll = p.get_total_drumroll(),
+                       .score = p.get_score(),
+                       .max_combo = p.get_max_combo()},
+                      dan_gauge ? dan_gauge->get_percent() : 0);
+}
+
 int DanGameScreen::get_exam_progress_song(const Exam& exam, int song_idx) {
-    Player* p = players[0].get();
-    int good, ok, bad, drum, score;
-    if (song_idx < std::ssize(song_stats)) {
-        good = song_stats[song_idx].good;
-        ok = song_stats[song_idx].ok;
-        bad = song_stats[song_idx].bad;
-        drum = song_stats[song_idx].drumroll;
-        score = song_stats[song_idx].score;
-    } else if (song_idx == song_index) {
-        good = p->get_good() - prev_good;
-        ok = p->get_ok() - prev_ok;
-        bad = p->get_bad() - prev_bad;
-        drum = p->get_total_drumroll() - prev_drumroll;
-        score = p->get_score() - prev_score;
-    } else {
-        return 0; // not played yet
+    if (song_idx >= 0 && song_idx < std::ssize(song_stats)) {
+        return exam_value(exam, song_stats[song_idx], dan_gauge ? dan_gauge->get_percent() : 0);
     }
-    if (exam.type == "judgeperfect") {
-        return good;
+    if (song_idx == song_index) {
+        return exam_value(exam, current_song_stats(), dan_gauge ? dan_gauge->get_percent() : 0);
     }
-    if (exam.type == "judgegood") {
-        return ok;
-    }
-    if (exam.type == "judgebad") {
-        return bad;
-    }
-    if (exam.type == "hit") {
-        return good + ok + drum;
-    }
-    if (exam.type == "score") {
-        return score;
-    }
-    if (exam.type == "renda") {
-        return drum;
-    }
-    if (exam.type == "combo") {
-        if (song_idx < std::ssize(song_stats)) {
-            return song_stats[song_idx].max_combo;
-        }
-        if (song_idx == song_index) {
-            return song_max_combo;
-        }
-        return 0;
-    }
-    return get_exam_progress(exam); // gauge (course-wide by nature)
+    return 0; // not played yet
 }
 
 Exam DanGameScreen::exam_for(const Exam& exam, int song_idx) const {
@@ -693,15 +675,8 @@ std::optional<Screens> DanGameScreen::update() {
                 audio.play_sound("dan_transition", VolumePreset::VOICE);
             }
         } else {
-            SongStats st;
-            st.good = players[0]->get_good() - prev_good;
-            st.ok = players[0]->get_ok() - prev_ok;
-            st.bad = players[0]->get_bad() - prev_bad;
-            st.drumroll = players[0]->get_total_drumroll() - prev_drumroll;
-            st.score = players[0]->get_score() - prev_score;
-            st.max_combo = song_max_combo;
             if (std::ssize(song_stats) <= song_index) {
-                song_stats.push_back(st);
+                song_stats.push_back(current_song_stats());
             }
 
             // The cabinet lets the song's audio play out before the next one starts; the
