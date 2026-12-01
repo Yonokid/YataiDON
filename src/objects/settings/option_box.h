@@ -39,7 +39,7 @@ public:
     void show(const std::vector<std::string>& texts, int current, Rect button);
     // Row under the point, or nullopt outside the list.
     std::optional<int> pick(Vec2 world) const;
-    void scroll_by(float dy);
+    bool scroll_by(float dy);
     void reveal(int index);
     void draw(int current) const;
 };
@@ -57,6 +57,7 @@ protected:
     TextureObject* t_button_off = nullptr;
 
     void draw_base() const;
+    void draw_value_button(OutlinedText& label, double highlight_fade) const;
     Rect button_rect(int index) const {
         return {static_cast<float>(t_button_on->x[index]), static_cast<float>(t_button_on->y[index]),
                 static_cast<float>(t_button_on->x2[index]), static_cast<float>(t_button_on->y2[index])};
