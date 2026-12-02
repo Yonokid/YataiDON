@@ -46,10 +46,7 @@ void SongSelectScreen::on_screen_start() {
     drag_start_x.reset();
     fling_velocity = 0.0f;
 
-    diff_fade_out = dynamic_cast<FadeAnimation*>(tex.get_animation(2));
-    if (!diff_fade_out) {
-        throw std::runtime_error("SongSelectScreen: animation 2 is not a FadeAnimation");
-    }
+    diff_fade_out = tex.require_animation<FadeAnimation>(2);
     script = std::make_unique<SongSelectScript>();
     t_song_num_bg = tex.get_texture("global/song_num_bg");
     navigator.script = script.get();

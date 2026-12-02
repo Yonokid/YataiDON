@@ -1,16 +1,10 @@
 #include "result_transition.h"
 
-#include <stdexcept>
-
 #include "../../libs/gfx/texture.h"
 
 ResultTransition::ResultTransition(PlayerNum player_num) {
 
-    move = dynamic_cast<MoveAnimation*>(global_tex.get_animation(5));
-    if (!move) {
-        spdlog::error("ResultTransition: animation 5 is not a MoveAnimation");
-        throw std::runtime_error("ResultTransition: animation 5 is not a MoveAnimation");
-    }
+    move = global_tex.require_animation<MoveAnimation>(5);
     move->reset();
 
     if (!load("ResultTransition", "result_transition", static_cast<int>(player_num))) {

@@ -12,11 +12,7 @@ BoxManager::BoxManager(bool two_player) : is_2p(two_player) {
         throw std::runtime_error("BoxManager: global_data.config not initialized");
     }
 
-    fade_out = dynamic_cast<FadeAnimation*>(tex.get_animation(ENTRY_FADE_OUT_ANIM_ID));
-    if (!fade_out) {
-        throw std::runtime_error("BoxManager: animation " + std::to_string(ENTRY_FADE_OUT_ANIM_ID) +
-                                 " is not a FadeAnimation");
-    }
+    fade_out = tex.require_animation<FadeAnimation>(ENTRY_FADE_OUT_ANIM_ID);
 
     if (!tex.options[SCO::DISABLE_WAIWAI]) {
         waiwai_label = font_manager.get_text_label("entry_waiwai");

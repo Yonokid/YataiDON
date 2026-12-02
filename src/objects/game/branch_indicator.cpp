@@ -1,7 +1,6 @@
 #include "branch_indicator.h"
 
 #include <algorithm>
-#include <stdexcept>
 
 namespace {
     constexpr int BRANCH_ANIM_DIFF_DOWN = 41;
@@ -9,15 +8,6 @@ namespace {
     constexpr int BRANCH_ANIM_DIFF_FADE = 43;
     constexpr int BRANCH_ANIM_LEVEL_FADE = 44;
     constexpr int BRANCH_ANIM_LEVEL_SCALE = 45;
-
-    template<class T>
-    T* require_anim(int id) {
-        auto* a = dynamic_cast<T*>(tex.get_animation(id));
-        if (!a) {
-            throw std::runtime_error("animation " + std::to_string(id) + " has unexpected type");
-        }
-        return a;
-    }
 
     std::unique_ptr<OutlinedText> make_caption(const char* key, float* dx, float* dy) {
         const SkinInfo* cfg = font_manager.get_text_info(key);
@@ -34,11 +24,11 @@ namespace {
 
 BranchIndicator::BranchIndicator() {
 
-    diff_down = require_anim<MoveAnimation>(BRANCH_ANIM_DIFF_DOWN);
-    diff_up = require_anim<MoveAnimation>(BRANCH_ANIM_DIFF_UP);
-    diff_fade = require_anim<FadeAnimation>(BRANCH_ANIM_DIFF_FADE);
-    level_fade = require_anim<FadeAnimation>(BRANCH_ANIM_LEVEL_FADE);
-    level_scale = require_anim<TextureResizeAnimation>(BRANCH_ANIM_LEVEL_SCALE);
+    diff_down = tex.require_animation<MoveAnimation>(BRANCH_ANIM_DIFF_DOWN);
+    diff_up = tex.require_animation<MoveAnimation>(BRANCH_ANIM_DIFF_UP);
+    diff_fade = tex.require_animation<FadeAnimation>(BRANCH_ANIM_DIFF_FADE);
+    level_fade = tex.require_animation<FadeAnimation>(BRANCH_ANIM_LEVEL_FADE);
+    level_scale = tex.require_animation<TextureResizeAnimation>(BRANCH_ANIM_LEVEL_SCALE);
 
     t_expert_bg = tex.get_texture("branch/expert_bg");
     t_master_bg = tex.get_texture("branch/master_bg");

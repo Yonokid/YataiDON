@@ -111,11 +111,8 @@ SettingsBox::SettingsBox(std::string name, const std::string& label_text, const 
       ,
       target_position(std::numeric_limits<float>::infinity()) {
     move_anim = tex.get_animation(0, true);
-    blue_arrow_fade = dynamic_cast<FadeAnimation*>(tex.get_animation(1, true));
-    blue_arrow_move = dynamic_cast<MoveAnimation*>(tex.get_animation(2, true));
-    if (!blue_arrow_fade || !blue_arrow_move) {
-        throw std::runtime_error("SettingsBox: animation 1/2 has an unexpected type");
-    }
+    blue_arrow_fade = tex.require_animation<FadeAnimation>(1, true);
+    blue_arrow_move = tex.require_animation<MoveAnimation>(2, true);
 
     t_box = tex.get_texture("box/box");
     t_box_highlight = tex.get_texture("box/box_highlight");

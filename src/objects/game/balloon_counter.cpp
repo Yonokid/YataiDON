@@ -3,14 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <stdexcept>
 
 BalloonCounter::BalloonCounter(int count, bool is_2p) : balloon_total(count), is_2p(is_2p) {
-    fade = dynamic_cast<FadeAnimation*>(tex.get_animation(7, true));
-    stretch = dynamic_cast<TextStretchAnimation*>(tex.get_animation(6, true));
-    if (!fade || !stretch) {
-        throw std::runtime_error("balloon counter animation missing or of unexpected type");
-    }
+    fade = tex.require_animation<FadeAnimation>(7, true);
+    stretch = tex.require_animation<TextStretchAnimation>(6, true);
     fade->reset();
     stretch->reset();
     t_pop = tex.get_texture("balloon/pop");
