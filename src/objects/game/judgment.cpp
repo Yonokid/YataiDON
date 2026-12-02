@@ -1,7 +1,5 @@
 #include "judgment.h"
 
-#include <stdexcept>
-
 #include "../../libs/global_data.h"
 
 namespace {
@@ -16,18 +14,15 @@ namespace {
 Judgment::Judgment(Judgments type, bool big) : type(type) {
 
     big_outer = big && type != Judgments::BAD && tex.has_animation(68) && tex.has_animation(69);
-    fade_animation_1 = dynamic_cast<FadeAnimation*>(tex.get_animation(big_outer ? 69 : 27, true));
-    fade_animation_2 = dynamic_cast<FadeAnimation*>(tex.get_animation(28, true));
+    fade_animation_1 = tex.require_animation<FadeAnimation>(big_outer ? 69 : 27, true);
+    fade_animation_2 = tex.require_animation<FadeAnimation>(28, true);
     // 77 (the hit effect's own fade) is newer than many skins' game/animation.json; without it the
     // effect fades with the text (28) as it did before
     if (tex.has_animation(77)) {
         fade_animation_3 = dynamic_cast<FadeAnimation*>(tex.get_animation(77, true));
     }
-    move_animation = dynamic_cast<MoveAnimation*>(tex.get_animation(29, true));
-    texture_animation = dynamic_cast<TextureChangeAnimation*>(tex.get_animation(big_outer ? 68 : 30, true));
-    if (!fade_animation_1 || !fade_animation_2 || !move_animation || !texture_animation) {
-        throw std::runtime_error("Judgment: animation 27/28/29/30 has an unexpected type");
-    }
+    move_animation = tex.require_animation<MoveAnimation>(29, true);
+    texture_animation = tex.require_animation<TextureChangeAnimation>(big_outer ? 68 : 30, true);
 
     move_animation->start();
     fade_animation_2->start();

@@ -6,11 +6,7 @@
 static constexpr int GOGO_EXPLOSION_ANIM_ID = 23;
 
 Fireworks::Fireworks() {
-    explosion_anim = dynamic_cast<TextureChangeAnimation*>(tex.get_animation(GOGO_EXPLOSION_ANIM_ID, true));
-    if (!explosion_anim) {
-        throw std::runtime_error("Animation " + std::to_string(GOGO_EXPLOSION_ANIM_ID) +
-                                 " is not a TextureChangeAnimation");
-    }
+    explosion_anim = tex.require_animation<TextureChangeAnimation>(GOGO_EXPLOSION_ANIM_ID, true);
 
     explosion_anim->start();
     t_explosion = tex.get_texture("gogo_time/explosion");

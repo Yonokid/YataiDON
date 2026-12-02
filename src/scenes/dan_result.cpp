@@ -57,11 +57,8 @@ void DanResultScreen::on_screen_start() {
     audio.play_sound("announce", VolumePreset::VOICE);
     audio.play_sound("partial_intro", VolumePreset::SOUND);
 
-    fade_out = dynamic_cast<FadeAnimation*>(tex.get_animation(0));
-    page2_fade = dynamic_cast<FadeAnimation*>(tex.get_animation(1));
-    if (!fade_out || !page2_fade) {
-        throw std::runtime_error("DanResultScreen: animation 0/1 is not a FadeAnimation");
-    }
+    fade_out = tex.require_animation<FadeAnimation>(0);
+    page2_fade = tex.require_animation<FadeAnimation>(1);
     is_page2 = false;
     page_start_ms = get_current_ms();
     page1_start_ms = page_start_ms;

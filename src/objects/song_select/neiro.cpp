@@ -54,13 +54,13 @@ NeiroSelector::NeiroSelector(PlayerNum player_num, PlayerData* player) : player_
     audio.play_player_sound("voice_hitsound_select_" + std::to_string(static_cast<int>(player_num)) + "p", player_num,
                             VolumePreset::VOICE);
 
-    move = dynamic_cast<MoveAnimation*>(tex.get_animation(28, true));
+    move = tex.require_animation<MoveAnimation>(28, true);
     move_out = tex.has_animation(43) ? dynamic_cast<MoveAnimation*>(tex.get_animation(43, true)) : nullptr;
     move->start();
-    blue_arrow_fade = dynamic_cast<FadeAnimation*>(tex.get_animation(29, true));
-    blue_arrow_move = dynamic_cast<MoveAnimation*>(tex.get_animation(30, true));
-    move_sideways = dynamic_cast<MoveAnimation*>(tex.get_animation(31, true));
-    fade_sideways = dynamic_cast<FadeAnimation*>(tex.get_animation(32, true));
+    blue_arrow_fade = tex.require_animation<FadeAnimation>(29, true);
+    blue_arrow_move = tex.require_animation<MoveAnimation>(30, true);
+    move_sideways = tex.require_animation<MoveAnimation>(31, true);
+    fade_sideways = tex.require_animation<FadeAnimation>(32, true);
 }
 
 void NeiroSelector::load_sound() {
