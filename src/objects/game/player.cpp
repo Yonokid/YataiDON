@@ -220,9 +220,6 @@ void Player::on_miss() {
             if (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL) {
                 chara->set_anim(AnimIndex::DON_MISS);
             }
-            if (miss_streak == 1) {
-                chara->set_anim(AnimIndex::DON_MISS_NORMAL);
-            }
         }
     }
 }
@@ -836,7 +833,7 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
             chara->set_anim(AnimIndex::DON_MISS);
         } else if (0 < miss_streak) {
             chara->set_anim(AnimIndex::DON_MISS6);
-        } else {
+        } else if (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL) {
             chara->set_anim(rest_anim());
         }
     }
@@ -1143,11 +1140,12 @@ void Player::on_judgment(const Note& note, Judgments judgment, std::optional<Dru
 }
 
 void Player::on_note_correct(const Note& note, double current_ms) {
-    if (chara->get_animindex() != AnimIndex::DON_COMBO) {
+    if (chara->get_animindex() != AnimIndex::DON_COMBO && chara->get_animindex() != AnimIndex::DON_MISS_NORMAL &&
+        chara->get_animindex() != AnimIndex::DON_SABI_START) {
         chara->set_anim(rest_anim());
     }
     if (note.type < NoteType::BALLOON_HEAD) {
-        if ((miss_streak > 0 || combo % 10 == 0) && !is_gogo_time) {
+        if ((miss_streak > 0 && combo % 10 == 0) && !is_gogo_time) {
             chara->set_anim(AnimIndex::DON_COMBO);
         }
         if (combo % 100 == 0) {
