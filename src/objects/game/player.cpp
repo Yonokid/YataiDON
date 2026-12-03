@@ -53,7 +53,7 @@ Player::Player(std::optional<SongParser>& parser_ref, PlayerNum player_num_param
         chara->set_don_colors(chara_default_color_1(player_num), chara_default_color_2(player_num),
                               {249, 240, 225, 255});
     }
-    chara->set_anim(AnimIndex::DON_NORMAL);
+    apply_anim(AnimIndex::DON_NORMAL);
     if (global_data.config->general.judge_counter && !is_2p) {
         judge_counter = JudgeCounter();
     }
@@ -64,14 +64,14 @@ void Player::apply_replay_appearance(const PlayerData& pd) {
     chara = make_chara_from_player_data(&pd, false, true);
     chara->set_don_colors(pd.chara_color_1, pd.chara_color_2, pd.chara_color_3);
     chara->apply_face(pd.chara_face_index);
-    chara->set_anim(AnimIndex::DON_NORMAL);
+    apply_anim(AnimIndex::DON_NORMAL);
 }
 
 void Player::use_costume(int cos_index) {
     PlayerData pd;
     pd.chara_cos_index = cos_index;
     chara = make_chara_from_player_data(&pd, false, true);
-    chara->set_anim(AnimIndex::DON_NORMAL);
+    apply_anim(AnimIndex::DON_NORMAL);
 }
 
 void Player::draw_lane_course_name(int frame, int index, float y) {
@@ -211,14 +211,74 @@ AnimIndex Player::rest_anim() const {
     return was_gauge_clear ? AnimIndex::DON_NORM_LOOP : AnimIndex::DON_NORMAL;
 }
 
+// Animation priority table: index = priority (1-3), each row lists animations at that priority
+// Priority 1 = DEFAULT state, Priority 2-3 = ON_DEMAND state
+static constexpr AnimIndex ANIM_PRIORITY_TABLE[][8] = {
+    // Priority 1 (DEFAULT): idle/miss animations
+    {AnimIndex::DON_MISS, AnimIndex::DON_MISS6, AnimIndex::DON_NORMAL, AnimIndex::DON_SABI, AnimIndex::DON_NORM_LOOP},
+    // Priority 2 (ON_DEMAND): combo/gauge animations
+    {AnimIndex::DON_COMBO, AnimIndex::DON_FULL_COMBO, AnimIndex::DON_FULL_GAGE, AnimIndex::DON_SABI_START,
+     AnimIndex::DON_MISS_NORMAL, AnimIndex::DON_NORM_UP, AnimIndex::DON_NORM_DOWN},
+    // Priority 3 (ON_DEMAND): balloon/kusudama animations (loop)
+    {AnimIndex::DON_BALLOON_FAILURE, AnimIndex::DON_BALLOON_LOOP, AnimIndex::DON_BALLOON_NOBEAT,
+     AnimIndex::DON_BALLOON_SUCCESS, AnimIndex::DON_KUSU1P_FAILURE, AnimIndex::DON_KUSU1P_IN,
+     AnimIndex::DON_KUSU1P_LOOP, AnimIndex::DON_KUSU1P_NOBEAT},
+};
+
+static constexpr int ANIM_PRIORITY_COUNT = 3;
+static constexpr int ANIM_PRIORITY_ROW_SIZE[] = {5, 7, 8};
+
+std::pair<Player::AnimState, int> Player::lookup_anim_priority(AnimIndex idx) {
+    for (int priority = 0; priority < ANIM_PRIORITY_COUNT; ++priority) {
+        for (int i = 0; i < ANIM_PRIORITY_ROW_SIZE[priority]; ++i) {
+            if (ANIM_PRIORITY_TABLE[priority][i] == idx) {
+                return {priority == 0 ? AnimState::DEFAULT : AnimState::ON_DEMAND, priority + 1};
+            }
+        }
+    }
+    // Fallback: treat unknown animations as DEFAULT priority 1
+    return {AnimState::DEFAULT, 1};
+}
+
+void Player::apply_anim(AnimIndex idx) {
+    auto [state, priority] = lookup_anim_priority(idx);
+    if (state == AnimState::DEFAULT) {
+        default_state_anim = AnimationEntry{idx, state, priority};
+    } else {
+        on_demand_state_anim = AnimationEntry{idx, state, priority};
+    }
+    update_resolved_animation();
+}
+
+AnimIndex Player::get_resolved_animation() const {
+    // If on-demand animation is set and finishing is not flagged, use it
+    if (on_demand_state_anim.has_value() && !on_demand_finishing) {
+        return on_demand_state_anim->index;
+    }
+    // Otherwise use default animation if available
+    if (default_state_anim.has_value()) {
+        return default_state_anim->index;
+    }
+    // Fallback to DON_NORMAL if nothing is set
+    return AnimIndex::DON_NORMAL;
+}
+
+void Player::update_resolved_animation() {
+    chara->set_anim(get_resolved_animation());
+}
+
+void Player::on_demand_anim_finished() {
+    on_demand_state_anim.reset();
+}
+
 void Player::on_miss() {
     miss_streak++;
     if (!is_gogo_time && miss_streak <= MISS_STREAK_TINT) {
         if (miss_streak == MISS_STREAK_TINT) {
-            chara->set_anim(AnimIndex::DON_MISS6);
+            apply_anim(AnimIndex::DON_MISS6);
         } else if (miss_streak > 0) {
             if (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL) {
-                chara->set_anim(AnimIndex::DON_MISS);
+                apply_anim(AnimIndex::DON_MISS);
             }
         }
     }
@@ -242,7 +302,7 @@ void Player::spawn_ending_anim(Background* background) {
     } else if (bad_count == 0) {
         ending_anim.emplace("FCAnimation", "fc_animation", is_2p, ok_count == 0, kusudama_partner != nullptr);
         kind = (ok_count == 0) ? "donderful" : "full_combo";
-        chara->set_anim(AnimIndex::DON_FULL_COMBO);
+        apply_anim(AnimIndex::DON_FULL_COMBO);
     } else {
         ending_anim.emplace("ClearAnimation", "clear_animation", is_2p);
         kind = "clear";
@@ -501,14 +561,14 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
         }
         bool gauge_full_now = gauge->get_is_rainbow();
         if (gauge_full_now && !was_gauge_full) {
-            chara->set_anim(rest_anim());
-            chara->set_anim(AnimIndex::DON_FULL_GAGE);
+            apply_anim(rest_anim());
+            apply_anim(AnimIndex::DON_FULL_GAGE);
         }
         was_gauge_full = gauge_full_now;
         const bool streak_now = miss_streak >= MISS_STREAK_TINT;
         if (streak_now != tinted_miss_streak || gauge_full_now != tinted_rainbow) {
             if (tinted_miss_streak && !streak_now) {
-                chara->set_anim(rest_anim());
+                apply_anim(rest_anim());
             }
             tinted_miss_streak = streak_now;
             tinted_rainbow = gauge_full_now;
@@ -526,13 +586,13 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
         const bool gauge_clear_now = gauge->get_is_clear();
         if (gauge_clear_now != was_gauge_clear) {
             was_gauge_clear = gauge_clear_now;
-            chara->set_anim(rest_anim());
-            chara->set_anim(gauge_clear_now ? AnimIndex::DON_NORM_UP : AnimIndex::DON_NORM_DOWN);
+            apply_anim(rest_anim());
+            apply_anim(gauge_clear_now ? AnimIndex::DON_NORM_UP : AnimIndex::DON_NORM_DOWN);
         }
         // balloon being hit vs. waiting for a hit
         if (is_balloon && !balloon_idle && current_ms - last_balloon_hit_ms > 400.0) {
             balloon_idle = true;
-            chara->set_anim(AnimIndex::DON_BALLOON_NOBEAT);
+            apply_anim(AnimIndex::DON_BALLOON_NOBEAT);
         }
     }
     if (judge_counter.has_value()) {
@@ -824,17 +884,17 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
         fireworks = Fireworks();
         if (chara->get_animindex() != AnimIndex::DON_BALLOON_FAILURE ||
             chara->get_animindex() != AnimIndex::DON_BALLOON_SUCCESS) {
-            chara->set_anim(AnimIndex::DON_SABI);
-            chara->set_anim(AnimIndex::DON_SABI_START);
+            apply_anim(AnimIndex::DON_SABI);
+            apply_anim(AnimIndex::DON_SABI_START);
         }
     } else {
         gogo_time.reset();
         if (0 < miss_streak && miss_streak < MISS_STREAK_TINT) {
-            chara->set_anim(AnimIndex::DON_MISS);
+            apply_anim(AnimIndex::DON_MISS);
         } else if (0 < miss_streak) {
-            chara->set_anim(AnimIndex::DON_MISS6);
+            apply_anim(AnimIndex::DON_MISS6);
         } else if (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL) {
-            chara->set_anim(rest_anim());
+            apply_anim(rest_anim());
         }
     }
 
@@ -1142,11 +1202,11 @@ void Player::on_judgment(const Note& note, Judgments judgment, std::optional<Dru
 void Player::on_note_correct(const Note& note, double current_ms) {
     if (chara->get_animindex() != AnimIndex::DON_COMBO && chara->get_animindex() != AnimIndex::DON_MISS_NORMAL &&
         chara->get_animindex() != AnimIndex::DON_SABI_START) {
-        chara->set_anim(rest_anim());
+        apply_anim(rest_anim());
     }
     if (note.type < NoteType::BALLOON_HEAD) {
-        if ((miss_streak > 0 && combo % 10 == 0) && !is_gogo_time) {
-            chara->set_anim(AnimIndex::DON_COMBO);
+        if ((miss_streak > 0 || combo % 10 == 0) && !is_gogo_time) {
+            apply_anim(AnimIndex::DON_COMBO);
         }
         if (combo % 100 == 0) {
             combo_announce = ComboAnnounce(combo, current_ms, player_num);
@@ -1208,7 +1268,7 @@ void Player::on_balloon_hit(const Note& balloon, double current_ms, bool popped)
     }
     if (balloon_idle) {
         balloon_idle = false;
-        chara->set_anim(AnimIndex::DON_BALLOON_LOOP);
+        apply_anim(AnimIndex::DON_BALLOON_LOOP);
     }
     last_balloon_hit_ms = current_ms;
     if (bg_hook) {
@@ -1240,10 +1300,10 @@ void Player::on_kusudama_hit(JudgeCore* owner_judge, const Note& balloon, double
     owner->kusudama_counter->update(current_ms, owner->kusudama_shared_hits);
     if (!kusu_anim) {
         kusu_anim = true;
-        chara->set_anim(AnimIndex::DON_KUSU1P_NOBEAT);
-        chara->set_anim(AnimIndex::DON_KUSU1P_IN);
+        apply_anim(AnimIndex::DON_KUSU1P_NOBEAT);
+        apply_anim(AnimIndex::DON_KUSU1P_IN);
     } else {
-        chara->set_anim(AnimIndex::DON_KUSU1P_LOOP);
+        apply_anim(AnimIndex::DON_KUSU1P_LOOP);
     }
     if (popped) {
         audio.play_player_sound("kusudama_pop", PlayerNum::ALL, VolumePreset::HITSOUND);
@@ -1255,8 +1315,8 @@ void Player::end_kusu_anim() {
     for (Player* p : {this, kusudama_partner}) {
         if (p && p->kusu_anim) {
             p->kusu_anim = false;
-            p->chara->set_anim(p->rest_anim());
-            p->chara->set_anim(AnimIndex::DON_KUSU1P_FAILURE);
+            p->apply_anim(p->rest_anim());
+            p->apply_anim(AnimIndex::DON_KUSU1P_FAILURE);
         }
     }
 }
@@ -1302,12 +1362,12 @@ void Player::drumroll_counter_manager(double current_ms) {
 void Player::balloon_counter_manager(double current_ms) {
     if (!is_balloon && balloon_idle && !balloon_counter.has_value()) { // never hit
         balloon_idle = false;
-        chara->set_anim(rest_anim());
+        apply_anim(rest_anim());
     }
     if (!is_balloon && balloon_counter.has_value() && !balloon_counter->has_popped()) {
         balloon_counter.reset();
-        chara->set_anim(rest_anim());
-        chara->set_anim(AnimIndex::DON_BALLOON_FAILURE);
+        apply_anim(rest_anim());
+        apply_anim(AnimIndex::DON_BALLOON_FAILURE);
     }
     if (balloon_counter.has_value()) {
         balloon_counter->update(current_ms, curr_balloon_count);
@@ -1320,8 +1380,8 @@ void Player::balloon_counter_manager(double current_ms) {
         }
         if (!balloon_popped && balloon_counter.has_value() && balloon_counter->has_popped()) {
             balloon_popped = true;
-            chara->set_anim(rest_anim());
-            chara->set_anim(AnimIndex::DON_BALLOON_SUCCESS);
+            apply_anim(rest_anim());
+            apply_anim(AnimIndex::DON_BALLOON_SUCCESS);
         }
     }
 }
