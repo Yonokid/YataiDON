@@ -74,6 +74,12 @@ public:
         return note.partner && kusudama_partner && kusudama_partner->partner_times.contains(std::llround(note.hit_ms));
     }
 
+    // Priority-based animation system
+    enum class AnimState {
+        DEFAULT,  // Priority 1: DON_MISS, DON_MISS6, DON_NORMAL, DON_SABI
+        ON_DEMAND // Priority 2-3: Combo, gauge, balloon, etc.
+    };
+
     struct SynchroArt {
         TextureObject* glow;
         TextureObject* arm[3];
@@ -215,21 +221,15 @@ protected:
     bool show_lane_badges = true;       // player icon (1P/2P) / modifier badges
     bool ai_lane = false;               // use_ai_lane
 
-    // Priority-based animation system
-    enum class AnimState {
-        DEFAULT,   // Priority 1: DON_MISS, DON_MISS6, DON_NORMAL, DON_SABI
-        ON_DEMAND  // Priority 2-3: Combo, gauge, balloon, etc.
-    };
-
     struct AnimationEntry {
         AnimIndex index;
         AnimState state;
-        int priority;  // higher = more important
+        int priority; // higher = more important
     };
 
     std::optional<AnimationEntry> default_state_anim;
     std::optional<AnimationEntry> on_demand_state_anim;
-    bool on_demand_finishing = false;  // tracks if on-demand anim is currently finishing
+    bool on_demand_finishing = false; // tracks if on-demand anim is currently finishing
 
     // Apply animation with proper state management (use instead of chara->set_anim directly)
     // State and priority are looked up from ANIM_PRIORITY_TABLE in player.cpp
