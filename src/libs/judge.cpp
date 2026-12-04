@@ -186,6 +186,18 @@ void GaugeCore::apply_points_clamped(double delta) {
 JudgeCore::JudgeCore(int difficulty, Modifiers modifiers, bool gen3, bool is_2p)
     : is_2p(is_2p), difficulty(difficulty), modifiers(std::move(modifiers)), gen3(gen3) {}
 
+std::deque<Note>* JudgeCore::queue_for(NoteType type) {
+    if (type == NoteType::DON || type == NoteType::DON_L) {
+        return &don_notes;
+    }
+
+    if (type == NoteType::KAT || type == NoteType::KAT_L) {
+        return &kat_notes;
+    }
+
+    return type == NoteType::BARLINE ? nullptr : &other_notes;
+}
+
 void JudgeCore::load_chart(const NoteList& notes, std::deque<NoteList> branch_m_param,
                            std::deque<NoteList> branch_e_param, std::deque<NoteList> branch_n_param,
                            std::map<int, CourseData>& course_data, std::optional<double> audio_end_ms) {
@@ -197,13 +209,11 @@ void JudgeCore::load_chart(const NoteList& notes, std::deque<NoteList> branch_m_
         if (note_unplayable(note, notes.scroll_type, audio_end_ms)) {
             continue;
         }
-        if (note.type == NoteType::DON || note.type == NoteType::DON_L) {
-            don_notes.push_back(note);
-        } else if (note.type == NoteType::KAT || note.type == NoteType::KAT_L) {
-            kat_notes.push_back(note);
-        } else if (note.type != NoteType::BARLINE) {
-            other_notes.push_back(note);
+
+        if (auto* queue = queue_for(note.type)) {
+            queue->push_back(note);
         }
+
         chart_end_ms = std::max(chart_end_ms, note.hit_ms);
     }
     branch_m = std::move(branch_m_param);
@@ -401,12 +411,8 @@ void JudgeCore::merge_branch_section(const NoteList& branch_section, double curr
 
     auto by_hit = [](const Note& a, const Note& b) { return a.hit_ms < b.hit_ms; };
     for (const auto& note : notes) {
-        if (note.type == NoteType::DON || note.type == NoteType::DON_L) {
-            don_notes.insert(std::ranges::lower_bound(don_notes, note, by_hit), note);
-        } else if (note.type == NoteType::KAT || note.type == NoteType::KAT_L) {
-            kat_notes.insert(std::ranges::lower_bound(kat_notes, note, by_hit), note);
-        } else if (note.type != NoteType::BARLINE) {
-            other_notes.insert(std::ranges::lower_bound(other_notes, note, by_hit), note);
+        if (auto* queue = queue_for(note.type)) {
+            queue->insert(std::ranges::lower_bound(*queue, note, by_hit), note);
         }
     }
 }
