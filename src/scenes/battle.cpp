@@ -398,7 +398,7 @@ void BattleResultScreen::on_screen_start() {
         return;
     }
     background.reset();
-    player_1.reset();
+    players.clear();
     opened_ms = get_current_ms();
 }
 

@@ -248,7 +248,7 @@ namespace {
 
 void WaiwaiResultScreen::on_screen_start() {
     ResultScreen::on_screen_start();
-    player_1.reset();
+    players.clear();
     background.reset();
     if (loading_graphic.has_value()) {
         unload_texture(loading_graphic.value());
