@@ -229,13 +229,11 @@ protected:
 
     std::optional<AnimationEntry> default_state_anim;
     std::optional<AnimationEntry> on_demand_state_anim;
-    bool on_demand_finishing = false; // tracks if on-demand anim is currently finishing
 
     // Apply animation with proper state management (use instead of chara->set_anim directly)
     // State and priority are looked up from ANIM_PRIORITY_TABLE in player.cpp
     void apply_anim(AnimIndex idx);
     void update_resolved_animation();
-    AnimIndex get_resolved_animation() const;
     void on_demand_anim_finished();
     static std::pair<AnimState, int> lookup_anim_priority(AnimIndex idx);
 

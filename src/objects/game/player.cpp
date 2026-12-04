@@ -251,34 +251,40 @@ void Player::apply_anim(AnimIndex idx) {
     const AnimationEntry entry{idx, state, priority};
     if (state == AnimState::DEFAULT) {
         default_state_anim = entry;
+        if (!on_demand_state_anim.has_value()) {
+            update_resolved_animation();
+        }
     } else {
-        on_demand_state_anim = entry;
+        // Only set on_demand if new priority >= existing priority
+        if (!on_demand_state_anim.has_value() || priority >= on_demand_state_anim->priority) {
+            on_demand_state_anim = entry;
+            update_resolved_animation();
+        }
+        // else: lower priority, don't update
     }
-    update_resolved_animation();
-}
-
-AnimIndex Player::get_resolved_animation() const {
-    const AnimationEntry* resolved = nullptr;
-    if (default_state_anim.has_value()) {
-        resolved = &default_state_anim.value();
-    }
-    if (on_demand_state_anim.has_value() && !on_demand_finishing &&
-        (resolved == nullptr || on_demand_state_anim->priority >= resolved->priority)) {
-        resolved = &on_demand_state_anim.value();
-    }
-    return resolved != nullptr ? resolved->index : AnimIndex::DON_NORMAL;
 }
 
 void Player::update_resolved_animation() {
-    // Set default first as fallback animation
-    if (default_state_anim.has_value()) {
-        chara->set_anim(default_state_anim->index);
-    }
-    // Then set on_demand on top (chara will fall back to default when on_demand finishes)
+    AnimIndex target;
     if (on_demand_state_anim.has_value()) {
-        chara->set_anim(on_demand_state_anim->index);
-    } else if (!default_state_anim.has_value()) {
-        chara->set_anim(AnimIndex::DON_NORMAL);
+        target = on_demand_state_anim->index;
+    } else if (default_state_anim.has_value()) {
+        target = default_state_anim->index;
+    } else {
+        target = AnimIndex::DON_NORMAL;
+    }
+
+    // Only call set_anim if animation needs to change (avoid restarting)
+    if (chara->get_animindex() != target) {
+        // Set default first as fallback, then on_demand on top
+        if (default_state_anim.has_value()) {
+            chara->set_anim(default_state_anim->index);
+        }
+        if (on_demand_state_anim.has_value()) {
+            chara->set_anim(on_demand_state_anim->index);
+        } else if (!default_state_anim.has_value()) {
+            chara->set_anim(AnimIndex::DON_NORMAL);
+        }
     }
 }
 
@@ -630,9 +636,16 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
     if (on_demand_state_anim.has_value()) {
         AnimIndex current_anim = chara->get_animindex();
         if (current_anim != on_demand_state_anim->index) {
-            on_demand_anim_finished();
+            // Only clear if chara fell back to a DEFAULT animation, not another ON_DEMAND
+            auto [state, priority] = lookup_anim_priority(current_anim);
+            if (state == AnimState::DEFAULT) {
+                on_demand_anim_finished();
+            }
         }
     }
+
+    // Update animation state every frame to ensure correct animation is playing
+    update_resolved_animation();
 }
 
 void Player::draw(double ms_from_start, float x, float y) {
@@ -905,11 +918,8 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
     if (is_gogo_time) {
         gogo_time = GogoTime();
         fireworks = Fireworks();
-        if (chara->get_animindex() != AnimIndex::DON_BALLOON_FAILURE ||
-            chara->get_animindex() != AnimIndex::DON_BALLOON_SUCCESS) {
-            apply_anim(AnimIndex::DON_SABI);
-            apply_anim(AnimIndex::DON_SABI_START);
-        }
+        apply_anim(AnimIndex::DON_SABI);
+        apply_anim(AnimIndex::DON_SABI_START);
     } else {
         gogo_time.reset();
         if (0 < miss_streak && miss_streak < MISS_STREAK_TINT) {
@@ -1223,10 +1233,7 @@ void Player::on_judgment(const Note& note, Judgments judgment, std::optional<Dru
 }
 
 void Player::on_note_correct(const Note& note, double current_ms) {
-    if (chara->get_animindex() != AnimIndex::DON_COMBO && chara->get_animindex() != AnimIndex::DON_MISS_NORMAL &&
-        chara->get_animindex() != AnimIndex::DON_SABI_START) {
-        apply_anim(rest_anim());
-    }
+    apply_anim(rest_anim());
     if (note.type < NoteType::BALLOON_HEAD) {
         if ((miss_streak > 0 || combo % 10 == 0) && !is_gogo_time) {
             apply_anim(AnimIndex::DON_COMBO);
@@ -1283,6 +1290,10 @@ void Player::on_drumroll_hit(DrumType drum_type, double current_ms) {
 void Player::on_balloon_start() {
     balloon_idle = true; // should not set animation DON_BALLOON_NOBEAT here
     balloon_popped = false;
+    // Reset counter if previous balloon has popped (for continuous balloons)
+    if (balloon_counter.has_value() && balloon_counter->has_popped()) {
+        balloon_counter.reset();
+    }
 }
 
 void Player::on_balloon_hit(const Note& balloon, double current_ms, bool popped) {
@@ -1300,6 +1311,11 @@ void Player::on_balloon_hit(const Note& balloon, double current_ms, bool popped)
     if (popped) {
         balloon_counter->update(current_ms, curr_balloon_count);
         audio.play_player_sound("balloon_pop", player_num, VolumePreset::HITSOUND);
+        // Apply SUCCESS animation immediately when popped
+        if (!balloon_popped) {
+            balloon_popped = true;
+            apply_anim(AnimIndex::DON_BALLOON_SUCCESS);
+        }
     }
 }
 
@@ -1389,22 +1405,22 @@ void Player::balloon_counter_manager(double current_ms) {
     }
     if (!is_balloon && balloon_counter.has_value() && !balloon_counter->has_popped()) {
         balloon_counter.reset();
-        apply_anim(rest_anim());
         apply_anim(AnimIndex::DON_BALLOON_FAILURE);
     }
     if (balloon_counter.has_value()) {
         balloon_counter->update(current_ms, curr_balloon_count);
+        // Check has_popped() BEFORE is_finished() to avoid missing the SUCCESS animation
+        if (!balloon_popped && balloon_counter->has_popped()) {
+            balloon_popped = true;
+            apply_anim(AnimIndex::DON_BALLOON_SUCCESS);
+        }
         if (balloon_counter->is_finished()) {
+            is_balloon = false;
             if (score_method == ScoreMethod::GEN3) {
                 score += 5000;
                 score_counter.add_popup(5000);
             }
             balloon_counter.reset();
-        }
-        if (!balloon_popped && balloon_counter.has_value() && balloon_counter->has_popped()) {
-            balloon_popped = true;
-            apply_anim(rest_anim());
-            apply_anim(AnimIndex::DON_BALLOON_SUCCESS);
         }
     }
 }
