@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <random>
@@ -211,60 +212,74 @@ AnimIndex Player::rest_anim() const {
     return was_gauge_clear ? AnimIndex::DON_NORM_LOOP : AnimIndex::DON_NORMAL;
 }
 
-// Animation priority table: index = priority (1-3), each row lists animations at that priority
-// Priority 1 = DEFAULT state, Priority 2-3 = ON_DEMAND state
-static constexpr AnimIndex ANIM_PRIORITY_TABLE[][8] = {
-    // Priority 1 (DEFAULT): idle/miss animations
-    {AnimIndex::DON_MISS, AnimIndex::DON_MISS6, AnimIndex::DON_NORMAL, AnimIndex::DON_SABI, AnimIndex::DON_NORM_LOOP},
-    // Priority 2 (ON_DEMAND): combo/gauge animations
-    {AnimIndex::DON_COMBO, AnimIndex::DON_FULL_COMBO, AnimIndex::DON_FULL_GAGE, AnimIndex::DON_SABI_START,
-     AnimIndex::DON_MISS_NORMAL, AnimIndex::DON_NORM_UP, AnimIndex::DON_NORM_DOWN},
-    // Priority 3 (ON_DEMAND): balloon/kusudama animations (loop)
-    {AnimIndex::DON_BALLOON_FAILURE, AnimIndex::DON_BALLOON_LOOP, AnimIndex::DON_BALLOON_NOBEAT,
-     AnimIndex::DON_BALLOON_SUCCESS, AnimIndex::DON_KUSU1P_FAILURE, AnimIndex::DON_KUSU1P_IN,
-     AnimIndex::DON_KUSU1P_LOOP, AnimIndex::DON_KUSU1P_NOBEAT},
+// (AnimIndex, (AnimState, priority))
+static const std::map<AnimIndex, std::pair<Player::AnimState, int>> ANIM_TABLE = {
+    {AnimIndex::DON_MISS, {Player::AnimState::DEFAULT, 1}},
+    {AnimIndex::DON_MISS6, {Player::AnimState::DEFAULT, 1}},
+    {AnimIndex::DON_NORMAL, {Player::AnimState::DEFAULT, 1}},
+    {AnimIndex::DON_SABI, {Player::AnimState::DEFAULT, 1}},
+    {AnimIndex::DON_NORM_LOOP, {Player::AnimState::DEFAULT, 1}},
+
+    {AnimIndex::DON_COMBO, {Player::AnimState::ON_DEMAND, 2}},
+    {AnimIndex::DON_FULL_COMBO, {Player::AnimState::ON_DEMAND, 2}},
+    {AnimIndex::DON_FULL_GAGE, {Player::AnimState::ON_DEMAND, 2}},
+    {AnimIndex::DON_SABI_START, {Player::AnimState::ON_DEMAND, 2}},
+    {AnimIndex::DON_MISS_NORMAL, {Player::AnimState::ON_DEMAND, 2}},
+    {AnimIndex::DON_NORM_UP, {Player::AnimState::ON_DEMAND, 2}},
+    {AnimIndex::DON_NORM_DOWN, {Player::AnimState::ON_DEMAND, 2}},
+
+    {AnimIndex::DON_BALLOON_FAILURE, {Player::AnimState::ON_DEMAND, 3}},
+    {AnimIndex::DON_BALLOON_LOOP, {Player::AnimState::ON_DEMAND, 3}},
+    {AnimIndex::DON_BALLOON_NOBEAT, {Player::AnimState::ON_DEMAND, 3}},
+    {AnimIndex::DON_BALLOON_SUCCESS, {Player::AnimState::ON_DEMAND, 3}},
+    {AnimIndex::DON_KUSU1P_FAILURE, {Player::AnimState::ON_DEMAND, 3}},
+    {AnimIndex::DON_KUSU1P_IN, {Player::AnimState::ON_DEMAND, 3}},
+    {AnimIndex::DON_KUSU1P_LOOP, {Player::AnimState::ON_DEMAND, 3}},
+    {AnimIndex::DON_KUSU1P_NOBEAT, {Player::AnimState::ON_DEMAND, 3}},
 };
 
-static constexpr int ANIM_PRIORITY_COUNT = 3;
-static constexpr int ANIM_PRIORITY_ROW_SIZE[] = {5, 7, 8};
-
 std::pair<Player::AnimState, int> Player::lookup_anim_priority(AnimIndex idx) {
-    for (int priority = 0; priority < ANIM_PRIORITY_COUNT; ++priority) {
-        for (int i = 0; i < ANIM_PRIORITY_ROW_SIZE[priority]; ++i) {
-            if (ANIM_PRIORITY_TABLE[priority][i] == idx) {
-                return {priority == 0 ? AnimState::DEFAULT : AnimState::ON_DEMAND, priority + 1};
-            }
-        }
+    const auto it = ANIM_TABLE.find(idx);
+    if (it != ANIM_TABLE.end()) {
+        return it->second;
     }
-    // Fallback: treat unknown animations as DEFAULT priority 1
-    return {AnimState::DEFAULT, 1};
+    return {AnimState::DEFAULT, 1}; // Fallback
 }
 
 void Player::apply_anim(AnimIndex idx) {
     auto [state, priority] = lookup_anim_priority(idx);
+    const AnimationEntry entry{idx, state, priority};
     if (state == AnimState::DEFAULT) {
-        default_state_anim = AnimationEntry{idx, state, priority};
+        default_state_anim = entry;
     } else {
-        on_demand_state_anim = AnimationEntry{idx, state, priority};
+        on_demand_state_anim = entry;
     }
     update_resolved_animation();
 }
 
 AnimIndex Player::get_resolved_animation() const {
-    // If on-demand animation is set and finishing is not flagged, use it
-    if (on_demand_state_anim.has_value() && !on_demand_finishing) {
-        return on_demand_state_anim->index;
-    }
-    // Otherwise use default animation if available
+    const AnimationEntry* resolved = nullptr;
     if (default_state_anim.has_value()) {
-        return default_state_anim->index;
+        resolved = &default_state_anim.value();
     }
-    // Fallback to DON_NORMAL if nothing is set
-    return AnimIndex::DON_NORMAL;
+    if (on_demand_state_anim.has_value() && !on_demand_finishing &&
+        (resolved == nullptr || on_demand_state_anim->priority >= resolved->priority)) {
+        resolved = &on_demand_state_anim.value();
+    }
+    return resolved != nullptr ? resolved->index : AnimIndex::DON_NORMAL;
 }
 
 void Player::update_resolved_animation() {
-    chara->set_anim(get_resolved_animation());
+    // Set default first as fallback animation
+    if (default_state_anim.has_value()) {
+        chara->set_anim(default_state_anim->index);
+    }
+    // Then set on_demand on top (chara will fall back to default when on_demand finishes)
+    if (on_demand_state_anim.has_value()) {
+        chara->set_anim(on_demand_state_anim->index);
+    } else if (!default_state_anim.has_value()) {
+        chara->set_anim(AnimIndex::DON_NORMAL);
+    }
 }
 
 void Player::on_demand_anim_finished() {
@@ -610,6 +625,14 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
         chara->set_beat(tempo_map.beat_at(ms_from_start));
     }
     chara->update(current_ms);
+
+    // Check if on_demand animation has finished (chara fell back to default)
+    if (on_demand_state_anim.has_value()) {
+        AnimIndex current_anim = chara->get_animindex();
+        if (current_anim != on_demand_state_anim->index) {
+            on_demand_anim_finished();
+        }
+    }
 }
 
 void Player::draw(double ms_from_start, float x, float y) {
