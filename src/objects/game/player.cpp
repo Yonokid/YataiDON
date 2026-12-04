@@ -1273,12 +1273,15 @@ void Player::on_branch_merged(BranchDifficulty chosen, const std::deque<Note>& n
     if (!branch_indicator.has_value() || branch_indicator->difficulty == chosen) {
         return;
     }
-    if (chosen == BranchDifficulty::MASTER ||
-        (chosen == BranchDifficulty::EXPERT && branch_indicator->difficulty == BranchDifficulty::NORMAL)) {
-        branch_indicator->level_up(chosen);
+
+    BranchIndicator::Direction direction;
+    if (chosen > branch_indicator->difficulty) {
+        direction = BranchIndicator::Direction::UP;
     } else {
-        branch_indicator->level_down(chosen);
+        direction = BranchIndicator::Direction::DOWN;
     }
+
+    branch_indicator->change_level(chosen, direction);
 }
 
 void Player::drumroll_counter_manager(double current_ms) {
