@@ -216,10 +216,8 @@ void Player::on_miss() {
     if (!is_gogo_time && miss_streak <= MISS_STREAK_TINT) {
         if (miss_streak == MISS_STREAK_TINT) {
             chara->set_anim(AnimIndex::DON_MISS6);
-        } else if (miss_streak > 0) {
-            if (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL) {
-                chara->set_anim(AnimIndex::DON_MISS);
-            }
+        } else if ((miss_streak > 0) && (chara->get_animindex() != AnimIndex::DON_MISS_NORMAL)) {
+            chara->set_anim(AnimIndex::DON_MISS);
         }
     }
 }
