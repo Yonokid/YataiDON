@@ -92,7 +92,7 @@ namespace online_songs {
 
         bool safe_relative(const std::string& rel) {
             const fs::path p = utf8_path(rel).lexically_normal();
-            return !rel.empty() && p.is_relative() && *p.begin() != ".." && !p.filename().string().starts_with(".");
+            return !rel.empty() && p.is_relative() && *p.begin() != ".." && !p.filename().string().starts_with('.');
         }
 
         bool write_file(const fs::path& target, std::string_view body) {
