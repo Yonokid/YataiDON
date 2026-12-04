@@ -1,6 +1,7 @@
 ﻿#include "box_manager.h"
 
 #include <algorithm>
+#include <optional>
 
 #include "../../libs/gfx/text.h"
 #include "../../libs/global_data.h"
@@ -55,35 +56,36 @@ void BoxManager::build_board_list() {
         box_locations.push_back(Screens::DAN_SELECT);
         boxes.push_back(std::make_unique<Box>(dan_text, font_size, Screens::DAN_SELECT));
     }
-    for (auto [screen, sc] :
-         {std::pair{Screens::AI_SELECT, "entry_ai_battle"}, std::pair{Screens::BATTLE_SELECT, "entry_enso_battle"},
-          std::pair{Screens::PRACTICE_SELECT, "entry_practice"}, std::pair{Screens::ENTRY, "entry_costume"},
-          std::pair{Screens::REWARD_SHOP, "entry_shop"}, std::pair{Screens::SETTINGS, "entry_settings"}}) {
-        // guests only get the normal game and costumes
-        if (guest_board && screen != Screens::ENTRY) {
+
+    struct BoardDef {
+        Screens screen;
+        const char* label_key;
+        const char* required_script = nullptr;
+        std::optional<SCO> disable_option = std::nullopt;
+        bool available_to_guests = false;
+    };
+
+    static constexpr BoardDef boards[] = {
+        {Screens::AI_SELECT, "entry_ai_battle", "ai_support_menu"},
+        {Screens::BATTLE_SELECT, "entry_enso_battle", "enso_battle", SCO::DISABLE_ENSO_BATTLE},
+        {Screens::PRACTICE_SELECT, "entry_practice"},
+        {Screens::ENTRY, "entry_costume", nullptr, SCO::DISABLE_CHARA_3D, true},
+        {Screens::REWARD_SHOP, "entry_shop", "reward_shop", SCO::DISABLE_REWARD_SHOP},
+        {Screens::SETTINGS, "entry_settings"},
+    };
+
+    for (const auto& [screen, label_key, required_script, disable_option, available_to_guests] : boards) {
+        if ((guest_board && !available_to_guests) || (disable_option && tex.options[*disable_option]) ||
+            (required_script && !script_manager.has_lua_script(required_script))) {
             continue;
         }
-        // no script, no shop board
-        if (screen == Screens::REWARD_SHOP &&
-            (tex.options[SCO::DISABLE_REWARD_SHOP] || !script_manager.has_lua_script("reward_shop"))) {
-            continue;
-        }
-        if (screen == Screens::AI_SELECT && !script_manager.has_lua_script("ai_support_menu")) {
-            continue;
-        }
-        if (screen == Screens::BATTLE_SELECT &&
-            (tex.options[SCO::DISABLE_ENSO_BATTLE] || !script_manager.has_lua_script("enso_battle"))) {
-            continue;
-        }
+
         // like the dan board: a skin that blanks the board's text leaves the board out
-        std::string label = font_manager.get_text_label(sc);
+        std::string label = font_manager.get_text_label(label_key);
         if (label.empty()) {
             continue;
         }
-        // no 3D characters: nothing to dress up, so no costume board
-        if (screen == Screens::ENTRY && tex.options[SCO::DISABLE_CHARA_3D]) {
-            continue;
-        }
+
         box_locations.push_back(screen);
         if (screen == Screens::SETTINGS && global_data.config->network.guest_mode) {
             access_code_board = true;
