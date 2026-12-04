@@ -473,8 +473,8 @@ void AIResultScreen::on_screen_start() {
         return;
     }
     background.reset();
-    if (player_1) {
-        player_1->hide_stage();
+    for (auto& player : players) {
+        player.hide_stage();
     }
 }
 
@@ -558,9 +558,7 @@ void AIResultScreen::draw() {
     }
     board->draw_background();
     draw_song_info();
-    if (player_1) {
-        player_1->draw();
-    }
+    draw_players();
     board->draw();
     if (flow) {
         flow->draw();
