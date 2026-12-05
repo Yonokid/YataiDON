@@ -17,11 +17,8 @@ Gauge::Gauge(const GaugeCore& core, PlayerNum player_num) : GaugeCore(core), pla
         string_diff = "_hard";
     }
 
-    tamashii_fire_change = dynamic_cast<TextureChangeAnimation*>(tex.get_animation(25, true));
-    gauge_update_anim = dynamic_cast<FadeAnimation*>(tex.get_animation(10, true));
-    if (!tamashii_fire_change || !gauge_update_anim) {
-        throw std::runtime_error("Gauge: animation 25 or 10 is missing/has unexpected type");
-    }
+    tamashii_fire_change = tex.require_animation<TextureChangeAnimation>(25, true);
+    gauge_update_anim = tex.require_animation<FadeAnimation>(10, true);
 }
 
 Gauge Gauge::dan(const std::vector<DanSongEntry>& songs, int total_notes, PlayerNum player_num) {
@@ -67,11 +64,7 @@ void Gauge::add_bad() {
 
 void Gauge::update(double current_ms) {
     if (get_is_rainbow() && !rainbow_fade_in.has_value()) {
-        auto* anim = dynamic_cast<FadeAnimation*>(tex.get_animation(63));
-        if (!anim) {
-            throw std::runtime_error("Gauge: animation 63 has an unexpected type");
-        }
-        rainbow_fade_in = anim;
+        rainbow_fade_in = tex.require_animation<FadeAnimation>(63);
         rainbow_fade_in.value()->start();
         rainbow_start_ms = current_ms;
     }

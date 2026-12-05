@@ -3,27 +3,14 @@
 #include <algorithm>
 
 GogoTime::GogoTime() {
-    int resize_anim = 24;
-    if (!tex.has_animation(resize_anim)) {
-        throw std::runtime_error("gogo time: animation " + std::to_string(resize_anim) + " is missing");
-    }
-    fire_resize = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(resize_anim, true));
-    if (!fire_resize) {
-        throw std::runtime_error("gogo time: animation 24 is not a resize animation");
-    }
+    fire_resize = tex.require_animation<TextureResizeAnimation>(24, true);
 
     int change_anim = 25;
     if (const SkinInfo* a = tex.get_skin_config(SC::GAME_GOGO_FIRE_ANIM);
         a && a->x > 0 && tex.has_animation(static_cast<int>(a->x))) {
         change_anim = static_cast<int>(a->x);
     }
-    if (!tex.has_animation(change_anim)) {
-        throw std::runtime_error("gogo time: animation " + std::to_string(change_anim) + " is missing");
-    }
-    fire_change = dynamic_cast<TextureChangeAnimation*>(tex.get_animation(change_anim, true));
-    if (!fire_change) {
-        throw std::runtime_error("gogo time: animation " + std::to_string(change_anim) + " is not a change animation");
-    }
+    fire_change = tex.require_animation<TextureChangeAnimation>(change_anim, true);
     fire_fade = 0.5f;
     if (const SkinInfo* f = tex.get_skin_config(SC::GAME_GOGO_FIRE_FADE); f && f->x > 0) {
         fire_fade = std::clamp(f->x, 0.0f, 1.0f);

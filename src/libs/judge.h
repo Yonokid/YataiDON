@@ -150,6 +150,7 @@ protected:
     void check_balloon(double current_ms, DrumType drum_type, const Note& balloon);
     void check_kusudama(double current_ms, DrumType drum_type, const Note& balloon);
     void evaluate_branch(double current_ms);
+    std::deque<Note>* queue_for(NoteType type);
     void merge_branch_section(const NoteList& branch_section, double current_ms);
     void handle_judge_timeline(double ms_from_start);
     void handle_judge_entry(double ms_from_start, const TimelineObject& entry);
