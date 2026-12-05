@@ -253,6 +253,7 @@ public:
     bool tournament_offline() const { return !online && tournament; }
 
     std::vector<std::string> active_campaigns() const;
+    const std::string& news() const { return news_; }
 
     std::string register_user(const std::string& username, const std::string& idm = "");
     std::string map_to_json(const InputLog& log);
@@ -384,6 +385,7 @@ private:
     bool outdated_notified = false;
     bool tournament = false;
     std::vector<std::string> campaigns;
+    std::string news_;
     std::optional<GachaResult> gacha_result;
     bool probing_ = false;
     KinotakeTally kinotake_tally_;
