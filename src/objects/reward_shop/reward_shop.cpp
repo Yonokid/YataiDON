@@ -30,7 +30,7 @@ RewardShop::RewardShop(bool from_time, const bool joined[2], Hooks hooks_in) : h
             Texture t = load_texture(art.icon.string().c_str());
             if (t.id != 0) {
                 icons[static_cast<int>(i)] = t;
-                icon_two_frames[static_cast<int>(i)] = art.two_frames;
+                icon_frames[static_cast<int>(i)] = art.frames;
             }
         }
         goods.add(lua.create_table_with("type", good.type, "id", good.id, "cost", good.cost, "name",
@@ -62,7 +62,7 @@ RewardShop::RewardShop(bool from_time, const bool joined[2], Hooks hooks_in) : h
         }
         const Texture& t = it->second;
         const float src_w = static_cast<float>(t.width);
-        const float src_h = static_cast<float>(t.height) / (icon_two_frames[key] ? 2.0f : 1.0f);
+        const float src_h = static_cast<float>(t.height) / static_cast<float>(icon_frames[key]);
         const float scale = size / std::max(src_w, src_h);
         const float w = src_w * scale, h = src_h * scale;
         draw_texture_pro(t, {0, 0, src_w, src_h},
