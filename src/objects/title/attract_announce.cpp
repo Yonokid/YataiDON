@@ -1,7 +1,7 @@
 #include "attract_announce.h"
 
-AttractAnnounce::AttractAnnounce(const std::string& mode) {
-    if (!load("AttractAnnounce", "attract_announce", mode)) {
+AttractAnnounce::AttractAnnounce(const std::string& mode, const std::vector<std::string>& campaigns) {
+    if (!load("AttractAnnounce", "attract_announce", mode, sol::as_table(campaigns))) {
         return;
     }
     fn_update = lua_object["update"];

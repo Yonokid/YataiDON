@@ -1098,7 +1098,7 @@ bool EntryScreen::update_campaign(double current_ms) {
         mode_select_ready()) {
         campaign_shown_ = true;
         std::vector<std::string> campaigns = network.active_campaigns();
-        std::erase(campaigns, "mario");
+        std::erase_if(campaigns, [](const std::string& c) { return c == "mario" || c == "touhou" || c == "imas15"; });
         if (std::ranges::contains(campaigns, "kinotake") && script_manager.has_lua_script("campaign_event")) {
             global_data.campaign.name = "kinotake";
             spdlog::info("[entry] campaign: kinotake");
