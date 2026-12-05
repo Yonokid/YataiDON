@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "../../libs/file/script.h"
 
@@ -11,7 +12,7 @@ class AttractAnnounce : public LuaScript {
 
 public:
     AttractAnnounce() = default;
-    explicit AttractAnnounce(const std::string& mode);
+    AttractAnnounce(const std::string& mode, const std::vector<std::string>& campaigns);
     void update(double current_ms);
     void draw(float fade = 1.0f);
 };

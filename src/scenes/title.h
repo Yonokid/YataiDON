@@ -46,6 +46,7 @@ private:
     void update_announce(double current_ms);
     AttractAnnounce announce;
     std::string announce_mode;
+    std::vector<std::string> announce_campaigns;
     CoinOverlay coin_overlay;
     EntryOverlay entry_overlay;
     NetworkMsg network_msg;

@@ -19,6 +19,7 @@ void TitleScreen::on_screen_start() {
     Screen::on_screen_start();
     kinotake_indicator = KinotakeIndicator("attract");
     announce_mode.clear();
+    announce_campaigns.clear();
     reset_attract_objects();
     load_videos();
     state = TitleState::OP_VIDEO;
@@ -205,10 +206,11 @@ void TitleScreen::update_announce(double current_ms) {
     if (!campaigns.empty()) {
         mode = network.is_tournament() ? "tournament" : kinotake_on ? "" : "campaign";
     }
-    if (mode != announce_mode) {
+    if (mode != announce_mode || campaigns != announce_campaigns) {
         announce_mode = mode;
+        announce_campaigns = campaigns;
         if (!mode.empty()) {
-            announce = AttractAnnounce(mode);
+            announce = AttractAnnounce(mode, campaigns);
         }
     }
     if (!announce_mode.empty()) {
