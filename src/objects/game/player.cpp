@@ -630,6 +630,7 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
     if (!tempo_map.points.empty()) {
         chara->set_beat(tempo_map.beat_at(ms_from_start));
     }
+    chara->set_bpm(bpm);
     chara->update(current_ms);
 
     // Check if on_demand animation has finished (chara fell back to default)
@@ -998,7 +999,6 @@ void Player::handle_bpmchange(double ms_from_start, const TimelineObject& timeli
     // Negative in #HBSCROLL / #BMSCROLL charts that run the field backwards; animations and
     // autoplay only want the tempo
     bpm = std::abs(timeline_object.bpm.value());
-    chara->set_bpm(bpm);
 
     if (buffer_index != std::ssize(timeline_buffer) - 1) {
         timeline_buffer[buffer_index] = std::move(timeline_buffer.back());
