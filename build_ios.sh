@@ -35,6 +35,7 @@ fi
     -DCMAKE_OSX_DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET:-16.3}" \
     -DCMAKE_BUILD_TYPE="${CONFIGURATION:-Release}" \
     -DIOS_FFMPEG_PREFIX="$FFMPEG_PREFIX" \
+    -DIOS_BUILD_NUMBER="${IOS_BUILD_NUMBER:-$(git -C "$REPO_ROOT" rev-list --count HEAD)}" \
     -DIOS_DEVELOPMENT_TEAM="${IOS_DEVELOPMENT_TEAM:-}" \
     -DIOS_BUNDLE_IDENTIFIER="${IOS_BUNDLE_IDENTIFIER:-com.yataidon.app}" "$@"
 BUILD_ARGS=(--build "$BUILD_DIR" --config "${CONFIGURATION:-Release}" --target YataiDON --parallel "${JOBS:-$(sysctl -n hw.logicalcpu)}")

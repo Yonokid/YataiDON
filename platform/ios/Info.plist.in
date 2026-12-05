@@ -23,5 +23,7 @@
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
   <key>UIApplicationSupportsIndirectInputEvents</key><true/>
+  <key>ITSAppUsesNonExemptEncryption</key><false/>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Connect Bluetooth game controllers and drum controllers.</string>
   <key>NSCameraUsageDescription</key><string>Show the camera in the optional in-game camera feature.</string>
 </dict></plist>
