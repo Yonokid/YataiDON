@@ -500,8 +500,8 @@ static Rect get_practice_button_rect(TextureObject* tex_obj, int index, float sc
     // Convert from virtual coordinates to screen coordinates
     int screen_x = virtual_to_screen_x(x);
     int screen_y = virtual_to_screen_y(y);
-    const auto width_scale = static_cast<float>(get_screen_width()) / tex.screen_width;
-    const auto height_scale = static_cast<float>(get_screen_height()) / tex.screen_height;
+    const auto width_scale = static_cast<float>(get_render_width()) / tex.screen_width;
+    const auto height_scale = static_cast<float>(get_render_height()) / tex.screen_height;
     const auto screen_scale = std::min(width_scale, height_scale);
     int screen_w = static_cast<int>(w * screen_scale);
     int screen_h = static_cast<int>(h * screen_scale);
