@@ -1,17 +1,12 @@
 #include "combo_announce.h"
 
-#include <stdexcept>
-
 #include "../../libs/audio/audio.h"
 
 ComboAnnounce::ComboAnnounce(int combo, double current_ms, PlayerNum player_num)
     : combo(combo), wait(current_ms), player_num(player_num) {
     PlayerSoundScope audio_owner(player_num);
 
-    fade = dynamic_cast<FadeAnimation*>(tex.get_animation(65, true));
-    if (fade == nullptr) {
-        throw std::runtime_error("combo announce fade animation missing or of unexpected type");
-    }
+    fade = tex.require_animation<FadeAnimation>(65, true);
     fade->start();
 
     if (load("ComboAnnounce", "combo_announce", combo, static_cast<int>(player_num))) {

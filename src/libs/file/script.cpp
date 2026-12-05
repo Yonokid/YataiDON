@@ -515,7 +515,7 @@ static sol::optional<std::shared_ptr<TextureObject>> resolve_lua_texture(const s
     std::string base = subset_key + "/" + texture_name;
     const std::string localized = base + "_" + global_data.config->general.language;
 
-    auto found = [&]() -> sol::optional<std::shared_ptr<TextureObject>> {
+    auto found = [&] -> sol::optional<std::shared_ptr<TextureObject>> {
         for (const auto& v : script_manager.tex.language_variants(localized)) {
             if (script_manager.tex.has_texture(v)) {
                 return script_manager.tex.get_texture_shared(v);

@@ -41,13 +41,8 @@ Box::Box(const std::string& text_str, int font_size, Screens location, const std
     x = box_tex->second->x[0];
     y = box_tex->second->y[0];
     width = box_tex->second->width;
-    move = dynamic_cast<MoveAnimation*>(tex.get_animation(ENTRY_BOX_MOVE_ANIM_ID));
-    open = dynamic_cast<MoveAnimation*>(tex.get_animation(ENTRY_BOX_OPEN_ANIM_ID));
-    if (move == nullptr || open == nullptr) {
-        spdlog::error("Box: animation {} or {} is missing/not a MoveAnimation", ENTRY_BOX_MOVE_ANIM_ID,
-                      ENTRY_BOX_OPEN_ANIM_ID);
-        throw std::runtime_error("Box: required MoveAnimation missing");
-    }
+    move = tex.require_animation<MoveAnimation>(ENTRY_BOX_MOVE_ANIM_ID);
+    open = tex.require_animation<MoveAnimation>(ENTRY_BOX_OPEN_ANIM_ID);
     is_selected = false;
     moving_left = false;
     moving_right = false;

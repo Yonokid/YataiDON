@@ -30,7 +30,7 @@ void DanSelectScreen::on_screen_start() {
     audio.play_sound("dan_select", VolumePreset::VOICE);
 
     indicator = std::make_unique<Indicator>(Indicator::State::SELECT);
-    confirm_fade = dynamic_cast<FadeAnimation*>(tex.get_animation(8));
+    confirm_fade = tex.require_animation<FadeAnimation>(8);
     state = SongSelectState::BROWSING;
     dan_transition.reset();
     confirm_index = CONFIRM_NO;

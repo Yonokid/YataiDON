@@ -24,12 +24,12 @@ DiffSortSelect::DiffSortSelect(Statistics statistics, int prev_diff, int prev_le
     num_boxes = 6;
     limits = {5, 7, 8, 10, 10};
 
-    bg_resize = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(19));
-    diff_fade_in = dynamic_cast<FadeAnimation*>(tex.get_animation(20));
-    box_flicker = dynamic_cast<FadeAnimation*>(tex.get_animation(21));
-    confirmation_bounce = dynamic_cast<MoveAnimation*>(tex.get_animation(22));
-    blue_arrow_fade = dynamic_cast<FadeAnimation*>(tex.get_animation(29, true));
-    blue_arrow_move = dynamic_cast<MoveAnimation*>(tex.get_animation(30, true));
+    bg_resize = tex.require_animation<TextureResizeAnimation>(19);
+    diff_fade_in = tex.require_animation<FadeAnimation>(20);
+    box_flicker = tex.require_animation<FadeAnimation>(21);
+    confirmation_bounce = tex.require_animation<MoveAnimation>(22);
+    blue_arrow_fade = tex.require_animation<FadeAnimation>(29, true);
+    blue_arrow_move = tex.require_animation<MoveAnimation>(30, true);
 
     if (!one_menu_sort) {
         bg_resize->start();

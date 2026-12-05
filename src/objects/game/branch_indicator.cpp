@@ -1,7 +1,6 @@
 #include "branch_indicator.h"
 
 #include <algorithm>
-#include <stdexcept>
 
 namespace {
     constexpr int BRANCH_ANIM_DIFF_DOWN = 41;
@@ -9,15 +8,6 @@ namespace {
     constexpr int BRANCH_ANIM_DIFF_FADE = 43;
     constexpr int BRANCH_ANIM_LEVEL_FADE = 44;
     constexpr int BRANCH_ANIM_LEVEL_SCALE = 45;
-
-    template<class T>
-    T* require_anim(int id) {
-        auto* a = dynamic_cast<T*>(tex.get_animation(id));
-        if (!a) {
-            throw std::runtime_error("animation " + std::to_string(id) + " has unexpected type");
-        }
-        return a;
-    }
 
     std::unique_ptr<OutlinedText> make_caption(const char* key, float* dx, float* dy) {
         const SkinInfo* cfg = font_manager.get_text_info(key);
@@ -34,11 +24,11 @@ namespace {
 
 BranchIndicator::BranchIndicator() {
 
-    diff_down = require_anim<MoveAnimation>(BRANCH_ANIM_DIFF_DOWN);
-    diff_up = require_anim<MoveAnimation>(BRANCH_ANIM_DIFF_UP);
-    diff_fade = require_anim<FadeAnimation>(BRANCH_ANIM_DIFF_FADE);
-    level_fade = require_anim<FadeAnimation>(BRANCH_ANIM_LEVEL_FADE);
-    level_scale = require_anim<TextureResizeAnimation>(BRANCH_ANIM_LEVEL_SCALE);
+    diff_down = tex.require_animation<MoveAnimation>(BRANCH_ANIM_DIFF_DOWN);
+    diff_up = tex.require_animation<MoveAnimation>(BRANCH_ANIM_DIFF_UP);
+    diff_fade = tex.require_animation<FadeAnimation>(BRANCH_ANIM_DIFF_FADE);
+    level_fade = tex.require_animation<FadeAnimation>(BRANCH_ANIM_LEVEL_FADE);
+    level_scale = tex.require_animation<TextureResizeAnimation>(BRANCH_ANIM_LEVEL_SCALE);
 
     t_expert_bg = tex.get_texture("branch/expert_bg");
     t_master_bg = tex.get_texture("branch/master_bg");
@@ -60,29 +50,30 @@ void BranchIndicator::update(double current_ms) {
     level_scale->update(current_ms);
 }
 
-void BranchIndicator::level_up(BranchDifficulty difficulty) {
+void BranchIndicator::change_level(BranchDifficulty difficulty, Direction direction) {
     diff_2 = this->difficulty;
     this->difficulty = difficulty;
-    diff_down->start();
-    diff_up->start();
-    diff_fade->start();
-    level_fade->start();
-    level_scale->start();
-    direction = 1;
-}
 
-void BranchIndicator::level_down(BranchDifficulty difficulty) {
-    diff_2 = this->difficulty;
-    this->difficulty = difficulty;
     diff_down->start();
     diff_up->start();
     diff_fade->start();
     level_fade->start();
     level_scale->start();
-    direction = -1;
+
+    this->direction = direction;
 }
 
 void BranchIndicator::draw(float y) {
+    struct DirectionVisuals {
+        TextureObject* texture;
+        OutlinedText* caption;
+        int sign;
+    };
+
+    const DirectionVisuals visuals[] = {{t_level_down, caption_down.get(), -1}, {t_level_up, caption_up.get(), 1}};
+
+    const auto& [texture, caption, sign] = visuals[static_cast<int>(direction)];
+
     if (difficulty == BranchDifficulty::EXPERT) {
         tex.draw_texture(t_expert_bg,
                          {.y = y, .fade = std::clamp(1.0f - static_cast<float>(diff_fade->attribute), 0.0f, 0.5f)});
@@ -92,10 +83,9 @@ void BranchIndicator::draw(float y) {
     }
 
     tex.draw_texture(
-        direction == -1 ? t_level_down : t_level_up,
+        texture,
         {.scale = static_cast<float>(level_scale->attribute), .center = true, .y = y, .fade = level_fade->attribute});
 
-    OutlinedText* caption = direction == -1 ? caption_down.get() : caption_up.get();
     if (caption && t_level_up) {
         const float s = static_cast<float>(level_scale->attribute);
         const float cx = static_cast<float>(t_level_up->x[0]) + caption_dx * s;
@@ -106,12 +96,12 @@ void BranchIndicator::draw(float y) {
                        .fade = level_fade->attribute});
     }
 
-    tex.draw_texture(t_diff[static_cast<int>(diff_2)],
-                     {.y = y + static_cast<float>(diff_down->attribute - diff_up->attribute) * direction,
-                      .fade = diff_fade->attribute});
+    tex.draw_texture(
+        t_diff[static_cast<int>(diff_2)],
+        {.y = y + static_cast<float>(diff_down->attribute - diff_up->attribute) * sign, .fade = diff_fade->attribute});
 
     tex.draw_texture(t_diff[static_cast<int>(difficulty)],
-                     {.y = y + static_cast<float>(diff_up->attribute * (direction * -1)) -
-                           (tex.get_skin_config(SC::GAME_BRANCH_INDICATOR_Y_OFFSET)->y * direction * -1),
+                     {.y = y + static_cast<float>(diff_up->attribute * (sign * -1)) -
+                           (tex.get_skin_config(SC::GAME_BRANCH_INDICATOR_Y_OFFSET)->y * sign * -1),
                       .fade = 1 - diff_fade->attribute});
 }

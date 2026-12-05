@@ -28,11 +28,8 @@ void TitleScreen::on_screen_start() {
             std::make_unique<OutlinedText>(font_manager.get_text_label("hit_taiko_to_start"), hit_taiko_info->font_size,
                                            Color::WHITE, Color::BLACK, false, 4);
     }
-    fade_out = dynamic_cast<FadeAnimation*>(tex.get_animation(13));
-    text_overlay_fade = dynamic_cast<FadeAnimation*>(tex.get_animation(14));
-    if (!fade_out || !text_overlay_fade) {
-        throw std::runtime_error("Title skin animations 13 and 14 must be FadeAnimation objects");
-    }
+    fade_out = tex.require_animation<FadeAnimation>(13);
+    text_overlay_fade = tex.require_animation<FadeAnimation>(14);
     text_overlay_fade->start();
     t_caution = tex.has_texture("tournament/caution") ? tex.get_texture("tournament/caution") : nullptr;
 

@@ -67,7 +67,7 @@ SongBox::SongBox(const fs::path& path, const BoxDef& box_def, SongParser parser,
     this->parser = std::move(parser);
 
     is_favorite = false;
-    diff_fade_in = dynamic_cast<FadeAnimation*>(tex.get_animation(12));
+    diff_fade_in = tex.require_animation<FadeAnimation>(12);
 
     refresh_scores();
 }
@@ -106,7 +106,7 @@ void SongBox::reset() {
         preview_load->cancelled.store(true, std::memory_order_relaxed);
     }
     BaseBox::reset();
-    diff_fade_in = dynamic_cast<FadeAnimation*>(tex.get_animation(12));
+    diff_fade_in = tex.require_animation<FadeAnimation>(12);
     if (audio.is_music_stream_valid("preview")) {
         audio.unload_music_stream("preview");
     }

@@ -51,13 +51,13 @@ SongSelectPlayer::SongSelectPlayer(PlayerNum player_num) : player_num(player_num
     chara->set_anim(AnimIndex::DON_SELECT_LOOP);
     chara->set_anim(AnimIndex::DON_SELECT1P_GIN);
 
-    diff_selector_move_1 = dynamic_cast<MoveAnimation*>(tex.get_animation(26, true));
-    diff_selector_move_2 = dynamic_cast<MoveAnimation*>(tex.get_animation(27, true));
-    selected_diff_bounce = dynamic_cast<MoveAnimation*>(tex.get_animation(33, true));
-    selected_diff_fadein = dynamic_cast<FadeAnimation*>(tex.get_animation(34, true));
-    selected_diff_highlight_fade = dynamic_cast<FadeAnimation*>(tex.get_animation(35, true));
-    selected_diff_text_resize = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(36, true));
-    selected_diff_text_fadein = dynamic_cast<FadeAnimation*>(tex.get_animation(37, true));
+    diff_selector_move_1 = tex.require_animation<MoveAnimation>(26, true);
+    diff_selector_move_2 = tex.require_animation<MoveAnimation>(27, true);
+    selected_diff_bounce = tex.require_animation<MoveAnimation>(33, true);
+    selected_diff_fadein = tex.require_animation<FadeAnimation>(34, true);
+    selected_diff_highlight_fade = tex.require_animation<FadeAnimation>(35, true);
+    selected_diff_text_resize = tex.require_animation<TextureResizeAnimation>(36, true);
+    selected_diff_text_fadein = tex.require_animation<FadeAnimation>(37, true);
 }
 
 void SongSelectPlayer::update(double current_time) {

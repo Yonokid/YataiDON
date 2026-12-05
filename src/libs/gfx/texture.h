@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <map>
 #include <memory>
 #include <optional>
@@ -247,6 +248,16 @@ public:
     }
     BaseAnimation* get_animation(int id, bool is_copy = false);
     BaseAnimation* get_animation(int id, const std::string& screen_name);
+
+    template<class T>
+    T* require_animation(int id, bool is_copy = false) {
+        auto* animation = dynamic_cast<T*>(get_animation(id, is_copy));
+        if (!animation) {
+            throw std::runtime_error(
+                std::format("Animation {} in screen {} has an unexpected type", id, animations_screen));
+        }
+        return animation;
+    }
 
     void read_tex_obj_data(const Value& tex_mapping, TextureObject* tex_obj, float scale = 1.0f);
 
