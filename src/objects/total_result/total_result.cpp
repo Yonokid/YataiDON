@@ -11,15 +11,17 @@ RewardArt reward_art(int type, int id) {
                       : type == 3 ? "head"
                       : type == 4 ? "body"
                       : type == 5 ? "puchichara"
+                      : type == 7 ? "paint"
                                   : nullptr;
     if (!key) {
         return {};
     }
     RewardArt art;
-    art.two_frames = type == 5;
+    art.frames = type == 5 ? 2 : type == 7 ? 12 : 1;
     const std::string id_str = std::to_string(id);
     const std::string icon_dir = type == 2   ? std::string("costume_icon")
                                  : type == 5 ? std::string("acce")
+                                 : type == 7 ? std::string("paint")
                                              : std::string("costume_") + key + "_icon";
     art.icon = resolve_skin_path(fs::path("Models") / icon_dir / (id_str + ".png"));
     fs::path names_path = resolve_skin_path("Models/costume_names.json");
