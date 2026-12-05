@@ -1522,6 +1522,16 @@ Vec2 mouse_position() {
     x = ix;
     y = iy;
 #endif
+    // SDL reports window units; callers map through the camera, which works in render pixels.
+    if (SDL_Window* win = main_window()) {
+        int ww = 0, wh = 0, pw = 0, ph = 0;
+        SDL_GetWindowSize(win, &ww, &wh);
+        SDL_GetWindowSizeInPixels(win, &pw, &ph);
+        if (ww > 0 && wh > 0) {
+            x *= static_cast<float>(pw) / ww;
+            y *= static_cast<float>(ph) / wh;
+        }
+    }
     return {x, y};
 }
 
