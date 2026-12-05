@@ -65,6 +65,7 @@ static_assert(sizeof(Mesh) == sizeof(ray::Mesh) && sizeof(Model) == sizeof(ray::
 static_assert(window_flag::RESIZABLE == ray::FLAG_WINDOW_RESIZABLE);
 static_assert(window_flag::VSYNC == ray::FLAG_VSYNC_HINT);
 static_assert(window_flag::ALWAYS_RUN == ray::FLAG_WINDOW_ALWAYS_RUN);
+static_assert(window_flag::HIGHDPI == ray::FLAG_WINDOW_HIGHDPI);
 static_assert(texture_filter::BILINEAR == ray::TEXTURE_FILTER_BILINEAR);
 static_assert(texture_filter::TRILINEAR == ray::TEXTURE_FILTER_TRILINEAR);
 static_assert(texture_wrap::CLAMP == ray::TEXTURE_WRAP_CLAMP);
@@ -245,8 +246,12 @@ Font get_font_default() {
     return to<Font>(ray::GetFontDefault());
 }
 
+// Callers pass render pixels. raylib's BeginScissorMode scales by the DPI factor again on
+// Apple, which on a high-density window clips to the wrong region.
 void begin_scissor_mode(int x, int y, int width, int height) {
-    ray::BeginScissorMode(x, y, width, height);
+    ray::rlDrawRenderBatchActive();
+    ray::rlEnableScissorTest();
+    ray::rlScissor(x, ray::GetRenderHeight() - (y + height), width, height);
 }
 
 void end_scissor_mode() {

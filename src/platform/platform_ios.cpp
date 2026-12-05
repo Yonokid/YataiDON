@@ -27,6 +27,8 @@ void ios_configure_window_flags(unsigned int& flags) {
     // UIKit owns the event loop. SDL_WaitEvent while minimized would prevent
     // UIKit from delivering the foreground event that wakes the game again.
     flags = window_flag::VSYNC | window_flag::ALWAYS_RUN;
+    // Without it UIKit gives the GL view a point-sized (1x) drawable that is upscaled.
+    flags |= window_flag::HIGHDPI;
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback");
     SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");

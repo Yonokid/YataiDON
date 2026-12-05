@@ -13,6 +13,7 @@
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UILaunchScreen</key><dict/>
   <key>UIRequiresFullScreen</key><true/>
+  <key>CADisableMinimumFrameDurationOnPhone</key><true/>
   <key>UIStatusBarHidden</key><true/>
   <key>UIViewControllerBasedStatusBarAppearance</key><false/>
   <key>UISupportedInterfaceOrientations</key><array>

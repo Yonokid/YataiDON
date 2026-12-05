@@ -26,6 +26,7 @@ namespace window_flag {
     inline constexpr unsigned RESIZABLE = 0x00000004;
     inline constexpr unsigned VSYNC = 0x00000040;
     inline constexpr unsigned ALWAYS_RUN = 0x00000100;
+    inline constexpr unsigned HIGHDPI = 0x00002000;
 } // namespace window_flag
 
 namespace texture_filter {
