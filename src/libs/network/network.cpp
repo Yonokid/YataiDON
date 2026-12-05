@@ -1388,6 +1388,7 @@ void NetworkClient::update(double current_ms) {
             spdlog::warn("Network: server unreachable (HTTP {}), skipping profile sync", response.status_code);
         }
         probing_ = false;
+        news_.clear();
         if (online != was_online) {
             spdlog::info("hiroba heartbeat: {}", online ? "online" : "offline");
         }
@@ -1411,6 +1412,9 @@ void NetworkClient::update(double current_ms) {
                         campaigns.emplace_back(campaign.GetString());
                     }
                 }
+            }
+            if (!doc.HasParseError() && doc.IsObject() && doc.HasMember("news") && doc["news"].IsString()) {
+                news_ = doc["news"].GetString();
             }
             kinotake_leader_ = -1;
             if (!doc.HasParseError() && doc.IsObject() && doc.HasMember("kinotake") && doc["kinotake"].IsObject()) {
