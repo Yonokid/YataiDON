@@ -157,8 +157,41 @@ else()
     set(YATAIDON_HOST_SHADERC "${CMAKE_SOURCE_DIR}/.cmake-deps/bgfx-build/cmake/bgfx/shaderc"
         CACHE FILEPATH "Host shaderc")
     if(NOT EXISTS "${YATAIDON_HOST_SHADERC}")
-      message(FATAL_ERROR "Host shaderc not found at ${YATAIDON_HOST_SHADERC}: "
-        "build a desktop bgfx tree first or set YATAIDON_HOST_SHADERC")
+      # No desktop bgfx tree (e.g. a Mac whose desktop build uses raylib): build shaderc for the
+      # host from the sources just fetched. Runs at configure time, outside Xcode's target SDK env.
+      set(_host_dir "${CMAKE_SOURCE_DIR}/.cmake-deps/bgfx-host")
+      set(_host_shaderc "${_host_dir}/cmake/bgfx/shaderc")
+      if(NOT EXISTS "${_host_shaderc}")
+        message(STATUS "Building host shaderc in ${_host_dir}...")
+        FetchContent_GetProperties(bx_source SOURCE_DIR _bx_dir)
+        FetchContent_GetProperties(bimg_source SOURCE_DIR _bimg_dir)
+        find_program(_host_ninja ninja)
+        set(_host_generator "Unix Makefiles")
+        if(_host_ninja)
+          set(_host_generator Ninja)
+        endif()
+        execute_process(
+          COMMAND ${CMAKE_COMMAND} -E env --unset=SDKROOT --unset=IPHONEOS_DEPLOYMENT_TARGET
+                  ${CMAKE_COMMAND} -S ${bgfx_SOURCE_DIR} -B ${_host_dir}
+                  -G "${_host_generator}" -DCMAKE_BUILD_TYPE=Release
+                  -DBX_DIR=${_bx_dir} -DBIMG_DIR=${_bimg_dir} -DBGFX_DIR=${_bgfx_patch_dir}
+                  -DBGFX_BUILD_EXAMPLES=OFF -DBGFX_BUILD_TESTS=OFF -DBGFX_BUILD_TOOLS=ON
+                  -DBGFX_BUILD_TOOLS_SHADER=ON -DBGFX_BUILD_TOOLS_TEXTURE=OFF
+                  -DBGFX_BUILD_TOOLS_GEOMETRY=OFF -DBGFX_BUILD_TOOLS_BIN2C=OFF -DBGFX_INSTALL=OFF
+          RESULT_VARIABLE _host_result)
+        if(_host_result EQUAL 0)
+          execute_process(
+            COMMAND ${CMAKE_COMMAND} -E env --unset=SDKROOT --unset=IPHONEOS_DEPLOYMENT_TARGET
+                    ${CMAKE_COMMAND} --build ${_host_dir} --target shaderc --parallel
+            RESULT_VARIABLE _host_result)
+        endif()
+      endif()
+      if(EXISTS "${_host_shaderc}")
+        set(YATAIDON_HOST_SHADERC "${_host_shaderc}" CACHE FILEPATH "Host shaderc" FORCE)
+      else()
+        message(FATAL_ERROR "Host shaderc not found at ${YATAIDON_HOST_SHADERC} and building it in "
+          "${_host_dir} failed: build a desktop bgfx tree first or set YATAIDON_HOST_SHADERC")
+      endif()
     endif()
     add_executable(bgfx::shaderc IMPORTED GLOBAL)
     set_target_properties(bgfx::shaderc PROPERTIES IMPORTED_LOCATION "${YATAIDON_HOST_SHADERC}")
