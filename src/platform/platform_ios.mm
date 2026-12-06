@@ -2,12 +2,46 @@
 #include "platform_ios.h"
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
+#import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIKit.h>
 #include <spdlog/spdlog.h>
 #include <filesystem>
 #include <stdexcept>
 
 // Only code that calls Objective-C APIs lives here; see platform_ios.cpp.
 // Do not include gfx.h: Foundation's MacTypes.h defines a conflicting Rect.
+
+@interface YDFrameDriver : NSObject {
+@public
+    void (*run_frame)();
+}
+- (void)tick:(CADisplayLink*)link;
+@end
+
+@implementation YDFrameDriver
+- (void)tick:(CADisplayLink*)link {
+    run_frame();
+}
+@end
+
+bool ios_start_frame_loop(void (*run_frame)()) {
+    static YDFrameDriver* driver = nil;
+    if (driver) {
+        return false;
+    }
+    driver = [YDFrameDriver new];
+    driver->run_frame = run_frame;
+    // The run loop retains the link, and the link its target.
+    CADisplayLink* link = [CADisplayLink displayLinkWithTarget:driver selector:@selector(tick:)];
+    // SDL's animation link sets only the deprecated preferredFramesPerSecond, which ProMotion
+    // phones hold at 60 Hz; a frame rate range is honoured up to the screen's maximum.
+    float max_fps = static_cast<float>(UIScreen.mainScreen.maximumFramesPerSecond);
+    link.preferredFrameRateRange = CAFrameRateRangeMake(max_fps, max_fps, max_fps);
+    // Common modes keep frames coming while UIKit tracks a touch.
+    [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    spdlog::info("iOS: frame loop at {} Hz", max_fps);
+    return true;
+}
 
 void ios_request_audio_buffer() {
     @autoreleasepool {
