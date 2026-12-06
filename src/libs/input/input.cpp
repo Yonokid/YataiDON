@@ -720,8 +720,8 @@ static void draw_touch_back_button() {
         return;
     }
     const float s = tex.screen_scale;
-    const Rect rect{tex.screen_width - ((BACK_WIDTH_BASE + BACK_MARGIN_BASE) * s), BACK_MARGIN_BASE * s,
-                    BACK_WIDTH_BASE * s, BACK_HEIGHT_BASE * s};
+    const Rect rect{(tex.screen_width - (BACK_WIDTH_BASE * s)) / 2.0f, BACK_MARGIN_BASE * s, BACK_WIDTH_BASE * s,
+                    BACK_HEIGHT_BASE * s};
     draw_rectangle_rounded(rect, 1.0f, 16, fade(Color::BLACK, 0.7f));
     draw_rectangle_rounded_lines_ex(rect, 1.0f, 16, BACK_LINE_BASE * s, Color::WHITE);
 
