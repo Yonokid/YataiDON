@@ -1,13 +1,11 @@
 enable_language(OBJCXX)
 target_sources(${PROJECT_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/src/platform/platform_ios.mm")
-# The Metal presenter keeps Objective-C objects in C++ globals; ARC retains them.
-set_source_files_properties("${CMAKE_SOURCE_DIR}/src/platform/present_ios.mm" PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 # Apple's Mach-O headers define PLATFORM_IOS even in macOS builds.
 target_compile_definitions(${PROJECT_NAME} PRIVATE YATAIDON_PLATFORM_IOS)
 target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3-static
   "-framework UIKit" "-framework Foundation" "-framework OpenGLES"
   "-framework AudioToolbox" "-framework AVFoundation" "-framework CoreMedia"
-  "-framework CoreVideo" "-framework Metal" "-framework QuartzCore" "-framework GameController"
+  "-framework CoreVideo" "-framework QuartzCore" "-framework GameController"
   z bz2 iconv)
 # Objective-C categories in static SDL must be retained by the linker.
 target_link_options(${PROJECT_NAME} PRIVATE -ObjC)

@@ -56,10 +56,6 @@ int platform_apply_target_fps(int fps);
 
 bool platform_present_paces_frames();
 
-// Shows the finished frame through the platform's own presenter (iOS: Metal, as its GL layer
-// is held to 60 Hz). False leaves it to the window's GL swap.
-bool platform_present_frame();
-
 // Texture uploads are split into chunk_bytes pieces and flushed to the GPU once flush_bytes are
 // queued. flush_after_draws also flushes after the frame has draws, dropping that frame.
 struct TextureUploadBudget {
