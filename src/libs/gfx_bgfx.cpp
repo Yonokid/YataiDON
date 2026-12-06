@@ -51,6 +51,23 @@
 #include "shaders/dxbc/vs_outline_skin.sc.bin.h"
 #include "shaders/dxbc/vs_sprite.sc.bin.h"
 #endif
+#ifdef __APPLE__
+#include "shaders/metal/fs_2d.sc.bin.h"
+#include "shaders/metal/fs_colortransform.sc.bin.h"
+#include "shaders/metal/fs_cutout.sc.bin.h"
+#include "shaders/metal/fs_face.sc.bin.h"
+#include "shaders/metal/fs_mesh.sc.bin.h"
+#include "shaders/metal/fs_null.sc.bin.h"
+#include "shaders/metal/fs_outline.sc.bin.h"
+#include "shaders/metal/fs_outline_fxaa.sc.bin.h"
+#include "shaders/metal/fs_sprite.sc.bin.h"
+#include "shaders/metal/vs_2d.sc.bin.h"
+#include "shaders/metal/vs_mesh.sc.bin.h"
+#include "shaders/metal/vs_mesh_skin.sc.bin.h"
+#include "shaders/metal/vs_outline.sc.bin.h"
+#include "shaders/metal/vs_outline_skin.sc.bin.h"
+#include "shaders/metal/vs_sprite.sc.bin.h"
+#endif
 #include "shaders/essl/fs_2d.sc.bin.h"
 #include "shaders/essl/fs_colortransform.sc.bin.h"
 #include "shaders/essl/fs_cutout.sc.bin.h"
@@ -381,6 +398,9 @@ namespace {
     };
 
     SDL_Window* window = nullptr;
+#ifdef __APPLE__
+    SDL_MetalView metal_view = nullptr;
+#endif
     unsigned window_flags = 0;
     bool should_close = false;
     std::string renderer_preference = "auto";
@@ -843,8 +863,8 @@ namespace {
 
     // Shader binaries per backend family; the active renderer picks one at program creation.
     struct Bin {
-        const uint8_t *spv, *glsl, *essl, *dxbc;
-        uint32_t spv_size, glsl_size, essl_size, dxbc_size;
+        const uint8_t *spv, *glsl, *essl, *dxbc, *mtl;
+        uint32_t spv_size, glsl_size, essl_size, dxbc_size, mtl_size;
 
         std::pair<const uint8_t*, uint32_t> pick() const {
             switch (bgfx::getRendererType()) {
@@ -855,6 +875,8 @@ namespace {
             case bgfx::RendererType::Direct3D11:
             case bgfx::RendererType::Direct3D12:
                 return {dxbc, dxbc_size};
+            case bgfx::RendererType::Metal:
+                return {mtl, mtl_size};
             default:
                 return {spv, spv_size};
             }
@@ -867,10 +889,17 @@ namespace {
 #define BIN_DXBC(name) nullptr
 #define BIN_DXBC_SIZE(name) 0u
 #endif
+#ifdef __APPLE__
+#define BIN_MTL(name) name##_mtl
+#define BIN_MTL_SIZE(name) sizeof(name##_mtl)
+#else
+#define BIN_MTL(name) nullptr
+#define BIN_MTL_SIZE(name) 0u
+#endif
 #define BIN(name)                                                                                                      \
     Bin {                                                                                                              \
-        name##_spv, name##_glsl, name##_essl, BIN_DXBC(name), sizeof(name##_spv), sizeof(name##_glsl),                 \
-            sizeof(name##_essl), BIN_DXBC_SIZE(name)                                                                   \
+        name##_spv, name##_glsl, name##_essl, BIN_DXBC(name), BIN_MTL(name), sizeof(name##_spv), sizeof(name##_glsl),  \
+            sizeof(name##_essl), BIN_DXBC_SIZE(name), BIN_MTL_SIZE(name)                                               \
     }
 
     bgfx::ShaderHandle make_shader(const Bin& bin) {
@@ -909,6 +938,17 @@ namespace {
         type = bgfx::NativeWindowHandleType::Default;
         return;
 #endif
+#ifdef __APPLE__
+        // bgfx's Metal renderer draws into a CAMetalLayer handed over as the window handle.
+        (void)props;
+        if (!metal_view) {
+            metal_view = SDL_Metal_CreateView(window);
+        }
+        ndt = nullptr;
+        nwh = metal_view ? SDL_Metal_GetLayer(metal_view) : nullptr;
+        type = bgfx::NativeWindowHandleType::Default;
+        return;
+#endif
         if (std::strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0) {
             ndt = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr);
             nwh = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
@@ -928,18 +968,22 @@ namespace {
             static constexpr std::pair<const char*, bgfx::RendererType::Enum> known[] = {
                 {"vulkan", bgfx::RendererType::Vulkan},         {"opengl", bgfx::RendererType::OpenGL},
                 {"opengles", bgfx::RendererType::OpenGLES},     {"direct3d11", bgfx::RendererType::Direct3D11},
-                {"direct3d12", bgfx::RendererType::Direct3D12},
+                {"direct3d12", bgfx::RendererType::Direct3D12}, {"metal", bgfx::RendererType::Metal},
             };
             for (const auto& [key, type] : known) {
                 if (SDL_strcasecmp(name, key) == 0) {
                     return {type};
                 }
             }
-            spdlog::warn("bgfx: unknown renderer '{}' (vulkan, opengl, opengles, direct3d11, direct3d12), using the "
-                         "default order",
+            spdlog::warn("bgfx: unknown renderer '{}' (vulkan, opengl, opengles, direct3d11, direct3d12, metal), "
+                         "using the default order",
                          name);
         }
+#ifdef __APPLE__
+        return {bgfx::RendererType::Metal};
+#else
         return {bgfx::RendererType::OpenGL, bgfx::RendererType::Vulkan, bgfx::RendererType::OpenGLES};
+#endif
     }
 
     void reset_backbuffer() {
@@ -1099,7 +1143,14 @@ void init_window(int width, int height, const char* title) {
     window = SDL_CreateWindow(title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height,
                               (window_flags & window_flag::RESIZABLE) ? SDL_WINDOW_RESIZABLE : 0);
 #else
-    window = SDL_CreateWindow(title, width, height, (window_flags & window_flag::RESIZABLE) ? SDL_WINDOW_RESIZABLE : 0);
+    SDL_WindowFlags sdl_flags = (window_flags & window_flag::RESIZABLE) ? SDL_WINDOW_RESIZABLE : 0;
+    if (window_flags & window_flag::HIGHDPI) {
+        sdl_flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    }
+#ifdef __APPLE__
+    sdl_flags |= SDL_WINDOW_METAL;
+#endif
+    window = SDL_CreateWindow(title, width, height, sdl_flags);
 #endif
     if (!window) {
         spdlog::critical("SDL_CreateWindow failed: {}", SDL_GetError());
@@ -1224,6 +1275,12 @@ void close_window() {
     bgfx::destroy(s_tex_color);
     bgfx::shutdown();
     palette_frames.clear();
+#ifdef __APPLE__
+    if (metal_view) {
+        SDL_Metal_DestroyView(metal_view);
+        metal_view = nullptr;
+    }
+#endif
     SDL_DestroyWindow(window);
     window = nullptr;
 }

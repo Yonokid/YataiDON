@@ -12,10 +12,6 @@
 // Platform code that needs no Objective-C. Apple's Foundation headers declare
 // a global QuickDraw Rect that clashes with ours, so keep gfx.h out of the .mm.
 
-namespace {
-    void (*g_ios_frame_callback)() = nullptr;
-} // namespace
-
 // Crash reports come from the OS (Xcode Organizer / device logs).
 void platform_install_crash_handlers() {}
 
@@ -27,7 +23,7 @@ void ios_configure_window_flags(unsigned int& flags) {
     // UIKit owns the event loop. SDL_WaitEvent while minimized would prevent
     // UIKit from delivering the foreground event that wakes the game again.
     flags = window_flag::VSYNC | window_flag::ALWAYS_RUN;
-    // Without it UIKit gives the GL view a point-sized (1x) drawable that is upscaled.
+    // Without it UIKit gives the view a point-sized (1x) drawable that is upscaled.
     flags |= window_flag::HIGHDPI;
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback");
@@ -41,16 +37,7 @@ void platform_initialize_after_window() {
 
 int ios_run_main_loop(void (*run_frame)()) {
     poll_touch_once();
-    g_ios_frame_callback = run_frame;
-
-    SDL_Window* win = main_window();
-    if (!win) {
-        return 1;
-    }
-
-    bool registered = SDL_SetiOSAnimationCallback(win, 1, [](void*) { g_ios_frame_callback(); }, nullptr);
-
-    if (!registered) {
+    if (!main_window() || !ios_start_frame_loop(run_frame)) {
         return 1;
     }
 
@@ -64,4 +51,13 @@ bool platform_touch_back_button() {
 
 bool platform_threaded_renderer() {
     return false;
+}
+
+// External displays are mirrored by iOS; no second game screen.
+void* platform_second_screen(int&, int&) {
+    return nullptr;
+}
+
+bool platform_hold_second_screen(void* window) {
+    return window == nullptr;
 }
