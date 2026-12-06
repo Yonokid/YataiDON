@@ -492,3 +492,7 @@ void platform_trim_heap() {}
 bool platform_touch_back_button() {
     return false;
 }
+
+bool platform_present_frame() {
+    return false;
+}

@@ -445,5 +445,9 @@ bool platform_touch_back_button() {
     return false;
 }
 
+bool platform_present_frame() {
+    return false;
+}
+
 void platform_configure_allocator() {}
 void platform_trim_heap() {}
