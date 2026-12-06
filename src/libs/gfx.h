@@ -152,6 +152,8 @@ Image load_image(const char* path);
 // PNG/JPEG/BMP file contents
 Image load_image_from_memory(std::span<const unsigned char> data);
 Image load_image_from_texture(Texture tex);
+// Lets load_image_from_texture answer from a CPU copy instead of a GPU readback
+void retain_texture_pixels(Texture tex, Image image);
 Image load_image_from_screen();
 void unload_image(Image image);
 bool export_image(Image image, const char* path);

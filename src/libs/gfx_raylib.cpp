@@ -335,6 +335,8 @@ Image load_image_from_texture(Texture tex) {
     return to<Image>(ray::LoadImageFromTexture(tex));
 }
 
+void retain_texture_pixels(Texture, Image) {}
+
 Image load_image_from_screen() {
     return to<Image>(ray::LoadImageFromScreen());
 }
