@@ -12,6 +12,10 @@
 // Platform code that needs no Objective-C. Apple's Foundation headers declare
 // a global QuickDraw Rect that clashes with ours, so keep gfx.h out of the .mm.
 
+namespace {
+    void (*g_ios_frame_callback)() = nullptr;
+} // namespace
+
 // Crash reports come from the OS (Xcode Organizer / device logs).
 void platform_install_crash_handlers() {}
 
@@ -37,7 +41,16 @@ void platform_initialize_after_window() {
 
 int ios_run_main_loop(void (*run_frame)()) {
     poll_touch_once();
-    if (!main_window() || !ios_start_frame_loop(run_frame)) {
+    g_ios_frame_callback = run_frame;
+
+    SDL_Window* win = main_window();
+    if (!win) {
+        return 1;
+    }
+
+    bool registered = SDL_SetiOSAnimationCallback(win, 1, [](void*) { g_ios_frame_callback(); }, nullptr);
+
+    if (!registered) {
         return 1;
     }
 

@@ -594,7 +594,7 @@ static void run_frame() {
         PROFILE_SCOPE_N("present");
         end_drawing();
 
-        if (!next_screen.has_value() && !platform_present_frame()) {
+        if (!next_screen.has_value()) {
             swap_screen_buffer();
         }
     }
