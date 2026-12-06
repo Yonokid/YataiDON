@@ -19,7 +19,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DYATAIDON_GFX_BACKEND="$backend"
   -DYATAIDON_STATIC_DEPS="${YATAIDON_STATIC_DEPS:-OFF}" \
   ${YATAIDON_FFMPEG_PREFIX:+-DYATAIDON_FFMPEG_PREFIX="$YATAIDON_FFMPEG_PREFIX"} \
   $(command -v ccache &>/dev/null && echo "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
-cmake --build build -j"${JOBS:-$(( $(nproc) / 2 ))}"
+cmake --build build -j"${JOBS:-$(( $(getconf _NPROCESSORS_ONLN) / 2 ))}"
 
 # Copy executable to root directory
 if [ -f build/bin/YataiDON ]; then
