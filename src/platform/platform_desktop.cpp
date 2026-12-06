@@ -24,3 +24,7 @@ bool platform_hold_second_screen(void* window) {
 bool platform_touch_back_button() {
     return false;
 }
+
+bool platform_present_frame() {
+    return false;
+}
