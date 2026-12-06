@@ -708,10 +708,17 @@ static ReplayData parse_replay_response(const cpr::Response& response) {
 
 void NetworkClient::start_leaderboard_fetch(const std::string& hash) {
     pending_leaderboard_hash = hash;
-    pending_leaderboard =
-        cpr::GetAsync(cpr::Url{network_url("/song_ranking")},
-                      signed_headers("GET", "/song_ranking", {{"hash", hash}, {"limit", "3"}}),
-                      cpr::Parameters{{"hash", hash}, {"limit", "3"}}, cpr::Timeout{5000} NETWORK_CA_OPT);
+    std::map<std::string, std::string> params{{"hash", hash}, {"limit", "3"}};
+    if (const std::string& code = global_data.config->network.access_code_1; !is_guest_id(code)) {
+        params["access_code"] = code;
+    }
+    cpr::Parameters query;
+    for (const auto& [key, value] : params) {
+        query.Add({key, value});
+    }
+    pending_leaderboard = cpr::GetAsync(cpr::Url{network_url("/song_ranking")},
+                                        signed_headers("GET", "/song_ranking", params), query,
+                                        cpr::Timeout{5000} NETWORK_CA_OPT);
 }
 
 std::optional<std::vector<RankingEntry>> NetworkClient::song_leaderboard(const std::string& hash) {
