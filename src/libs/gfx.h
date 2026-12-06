@@ -106,6 +106,7 @@ void end_second_screen();
 Texture load_texture(const char* path);
 Texture load_texture_from_image(Image image, bool mipmaps = false);
 void unload_texture(Texture tex);
+int live_texture_count(); // -1 where the backend cannot tell
 void set_texture_filter(Texture tex, int filter);
 void set_texture_wrap(Texture tex, int wrap);
 Texture load_texture_mipmapped(const char* path, int filter = texture_filter::TRILINEAR);
