@@ -859,6 +859,7 @@ static Texture recolor_texture(Image& source, Color body, Color face, Color rim)
     }
 
     Texture result = load_texture_from_image(img);
+    retain_texture_pixels(result, img);
     unload_image(img);
     return result;
 }

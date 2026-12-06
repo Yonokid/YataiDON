@@ -345,6 +345,7 @@ namespace {
         bgfx::TextureHandle handle = BGFX_INVALID_HANDLE;
         int filter = FILTER_POINT; // raylib's defaults
         int wrap = WRAP_REPEAT;
+        std::vector<uint8_t> cpu_rgba;
     };
 
     struct ProgramSlot {
@@ -1527,6 +1528,7 @@ void unload_texture(Texture tex) {
         }
         bgfx::destroy(t->handle);
         t->handle = BGFX_INVALID_HANDLE;
+        t->cpu_rgba = {};
     }
 }
 
@@ -1583,10 +1585,26 @@ void update_texture(Texture tex, const void* pixels) {
     }
 }
 
+void retain_texture_pixels(Texture tex, Image image) {
+    TextureSlot* t = texture_slot(tex.id);
+    if (!t || !image.data) {
+        return;
+    }
+    Image rgba = image_copy(image);
+    image_format(&rgba, pixel_format::RGBA8);
+    t->cpu_rgba.assign(static_cast<uint8_t*>(rgba.data), static_cast<uint8_t*>(rgba.data) + rgba.width * rgba.height * 4);
+    unload_image(rgba);
+}
+
 Image load_image_from_texture(Texture tex) {
     const TextureSlot* t = texture_slot(tex.id);
     if (!t) {
         return {};
+    }
+    if (!t->cpu_rgba.empty()) {
+        Image img = gen_image_color(tex.width, tex.height, Color::BLANK);
+        std::memcpy(img.data, t->cpu_rgba.data(), t->cpu_rgba.size());
+        return img;
     }
     flush();
     // Blit mip 0 into a CPU-readable copy and run frames until it arrives. Those are FLUSH frames
@@ -2809,6 +2827,7 @@ Model load_model(const char* path) {
             Image img = load_gltf_image(pbr.base_color_texture.texture->image, dir);
             if (img.data) {
                 mat.maps[material_map::DIFFUSE].texture = load_texture_from_image(img);
+                retain_texture_pixels(mat.maps[material_map::DIFFUSE].texture, img);
                 unload_image(img);
             }
         }
