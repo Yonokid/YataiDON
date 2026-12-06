@@ -154,6 +154,9 @@ static constexpr int AXIS_VKEY_BASE = 20000;
 static std::atomic<int> last_gamepad_vkey{0};
 // set_keyboard_visible started SDL's on-screen keyboard (only where the platform has one)
 static std::atomic<bool> screen_keyboard_started{false};
+// The OS dismissed the on-screen keyboard / the touch Back button was tapped; poll_text_edit consumes them
+static std::atomic<bool> text_edit_keyboard_hidden{false};
+static std::atomic<bool> text_edit_back_tapped{false};
 // Each gamepad press is also reported once per pad slot, so 2P can tell the pads apart.
 static constexpr int PAD_SLOT_VKEY_BASE = 50000;
 static constexpr int pad_slot_key(int slot, int button) {
@@ -588,7 +591,12 @@ static YD_EventFilterRet SDLCALL touch_event_watch(void* /*userdata*/, SDL_Event
                                                    fy < hit->y + hit->height) {
                 pressed_keys.emplace(global_data.config->keys.back_key, 1.0f);
                 released_keys.insert(global_data.config->keys.back_key);
+                text_edit_back_tapped.store(true, std::memory_order_relaxed);
                 return true;
+            }
+            // The OS keyboard swallows its own taps, so any touch reaching us is outside it.
+            if (screen_keyboard_started.load(std::memory_order_relaxed)) {
+                text_edit_keyboard_hidden.store(true, std::memory_order_relaxed);
             }
             last_touch_tap = Vec2{event->tfinger.x, event->tfinger.y};
             touch_pointer_id = yd_finger_id(*event);
@@ -1302,7 +1310,11 @@ bool is_text_input_key(int key) {
            (key >= SDL_SCANCODE_LCTRL && key <= SDL_SCANCODE_RGUI);
 }
 
+static bool text_input_active = true; // assume on so the first sync stops it (raylib starts it with the window)
+
 void set_keyboard_visible(bool visible, const std::string& initial_text) {
+    text_edit_keyboard_hidden.store(false, std::memory_order_relaxed);
+    text_edit_back_tapped.store(false, std::memory_order_relaxed);
     // Read by platforms whose on-screen keyboard is a native dialog that edits the whole text.
     SDL_SetHint("YATAIDON_TEXT_INPUT_INITIAL", initial_text.c_str());
     keyboard_editing = visible;
@@ -1315,16 +1327,19 @@ void set_keyboard_visible(bool visible, const std::string& initial_text) {
     }
     if (visible) {
         SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "1");
+#ifndef YATAIDON_USE_SDL2
+        SDL_SetHint(SDL_HINT_RETURN_KEY_HIDES_IME, "1");
+#endif
         SDL_StartTextInput(win);
     } else {
         SDL_StopTextInput(win);
         SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");
     }
     screen_keyboard_started.store(visible, std::memory_order_relaxed);
+    text_input_active = visible; // keep sync_text_input from redundantly restarting it
 }
 
 static bool text_input_wanted = false;
-static bool text_input_active = true; // assume on so the first sync stops it (raylib starts it with the window)
 
 void sync_text_input() {
 #if defined(YATAIDON_HAS_SDL_TEXT_INPUT)
@@ -1366,7 +1381,12 @@ TextEditAction poll_text_edit(std::string& text, const std::function<bool(int)>&
     }
 
     TextEditAction action = TextEditAction::None;
-    if (key_pressed(SDL_SCANCODE_BACKSPACE)) {
+    if (text_edit_back_tapped.exchange(false, std::memory_order_relaxed)) {
+        return TextEditAction::Cancel;
+    }
+    if (text_edit_keyboard_hidden.exchange(false, std::memory_order_relaxed)) {
+        action = TextEditAction::Confirm;
+    } else if (key_pressed(SDL_SCANCODE_BACKSPACE)) {
         // Remove one whole UTF-8 code point (continuation bytes first).
         while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xC0) == 0x80) {
             text.pop_back();
@@ -1450,6 +1470,11 @@ namespace {
         case SDL_EVENT_MOUSE_WHEEL:
             pending.wheel += event->wheel.y;
             break;
+#ifndef YATAIDON_USE_SDL2
+        case SDL_EVENT_SCREEN_KEYBOARD_HIDDEN:
+            text_edit_keyboard_hidden.store(true, std::memory_order_relaxed);
+            break;
+#endif
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             if (event->button.button < pending.mouse_pressed.size()) {
                 pending.mouse_pressed.set(event->button.button);
