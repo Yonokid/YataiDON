@@ -234,6 +234,10 @@ void unload_texture(Texture tex) {
     ray::UnloadTexture(tex);
 }
 
+int live_texture_count() {
+    return -1;
+}
+
 void set_texture_filter(Texture tex, int filter) {
     ray::SetTextureFilter(tex, filter);
 }

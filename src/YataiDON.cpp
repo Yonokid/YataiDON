@@ -555,7 +555,8 @@ static void run_frame() {
     }
 
     if (next_screen.has_value()) {
-        spdlog::info("Screen changed from {} to {}", L.current_screen, next_screen.value());
+        spdlog::info("Screen changed from {} to {} ({} textures)", L.current_screen, next_screen.value(),
+                     live_texture_count());
         clear_input_buffers();
         if (tex.get_skin_config(SC::SCREEN_FADE_MS) && screen_fade_applies(L.current_screen, next_screen.value())) {
             L.screen_fade_start = g_frame_ms;
