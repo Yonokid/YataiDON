@@ -32,7 +32,7 @@ Other targets: `build_android.sh`, `build_ios.sh`, `build_web.sh`, `platform/ps5
 
 Useful CMake options:
 
-- `-DYATAIDON_GFX_BACKEND=raylib|bgfx` (bgfx: Linux desktop and Android/SDL3 only)
+- `-DYATAIDON_GFX_BACKEND=raylib|bgfx` (bgfx: Linux desktop, Android/SDL3 and iOS/Metal)
 - `-DYATAIDON_PROFILER=ON` — Tracy client (v0.14.1)
 
 `.env` in the repo root (never commit it) supplies `NETWORK_URL`, `NETWORK_AUTH_KEY`,
