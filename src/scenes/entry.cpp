@@ -326,7 +326,6 @@ void EntryScreen::finish_login(RemoteLogin remote) {
         }
         if (u.import_requested) {
             scores_manager.export_to_hiroba(code, code);
-            network.clear_import_flag(code);
         }
         set_user_appearance(u.settings.contains("skin") ? u.settings.at("skin") : std::string(),
                             u.settings.contains("language") ? u.settings.at("language") : std::string());

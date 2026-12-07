@@ -838,17 +838,21 @@ std::optional<ReplayData> NetworkClient::take_replay_result() {
     return result;
 }
 
-void NetworkClient::clear_import_flag(const std::string& access_code) {
+bool NetworkClient::import_scores(const std::string& access_code, const std::string& scores_json) {
     if (!network_enabled() || is_guest_id(access_code)) {
-        return;
+        return false;
     }
-    cpr::Response response =
-        cpr::Post(cpr::Url{network_url("/clear_import_flag")},
-                  signed_headers("POST", "/clear_import_flag", {{"access_code", access_code}}),
-                  cpr::Parameters{{"access_code", access_code}}, cpr::Timeout{5000} NETWORK_CA_OPT);
+    cpr::Response response = cpr::Post(
+        cpr::Url{network_url("/import_scores")},
+        signed_headers("POST", "/import_scores", {{"access_code", access_code}, {"scores", scores_json}}),
+        cpr::Parameters{{"access_code", access_code}}, cpr::Payload{{"scores", scores_json}},
+        cpr::Timeout{60000} NETWORK_CA_OPT);
     if (response.status_code != 200) {
-        spdlog::error("Failed to clear import flag: HTTP {} - {}", response.status_code, response.text);
+        spdlog::error("Failed to import scores: HTTP {} - {}", response.status_code, response.text);
+        return false;
     }
+    spdlog::info("import_scores: {}", response.text);
+    return true;
 }
 
 std::string NetworkClient::register_user(const std::string& username, const std::string& idm) {
@@ -1933,7 +1937,9 @@ void NetworkClient::submit_dan(const std::string&, const std::string&, const Dan
 bool NetworkClient::check_import_requested(const std::string&) {
     return false;
 }
-void NetworkClient::clear_import_flag(const std::string&) {}
+bool NetworkClient::import_scores(const std::string&, const std::string&) {
+    return false;
+}
 bool NetworkClient::fetch_chara_colors(const std::string&, Color&, Color&, Color&) {
     return false;
 }
