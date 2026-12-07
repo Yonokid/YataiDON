@@ -264,7 +264,7 @@ public:
     void submit_dan(const std::string& access_code, const std::string& course_id, const DanResultData& rd, int arrival);
 
     bool check_import_requested(const std::string& access_code);
-    void clear_import_flag(const std::string& access_code);
+    bool import_scores(const std::string& access_code, const std::string& scores_json);
 
     bool fetch_chara_colors(const std::string& access_code, Color& color_1, Color& color_2, Color& color_3);
 

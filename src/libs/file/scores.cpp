@@ -1,5 +1,9 @@
 #include "scores.h"
 
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+
 #include <format>
 #include <iterator>
 #include <numeric>
@@ -557,34 +561,35 @@ void ScoresManager::export_to_hiroba(const std::string& access_code, const std::
     }
     sqlite3_bind_text(stmt, 1, player_id.c_str(), -1, SQLITE_TRANSIENT);
 
-    int count = 0;
+    rapidjson::Document doc;
+    doc.SetArray();
+    auto& alloc = doc.GetAllocator();
+    auto text = [&](int col) {
+        const unsigned char* t = sqlite3_column_text(stmt, col);
+        return rapidjson::Value(t ? reinterpret_cast<const char*>(t) : "", alloc);
+    };
     while (sqlite3_step(stmt) == SQLITE_ROW) {
-        const unsigned char* hash_text = sqlite3_column_text(stmt, 0);
-        std::string hash = hash_text ? reinterpret_cast<const char*>(hash_text) : "";
-        if (hash.empty()) {
-            continue;
-        }
-
-        Score s;
-        int difficulty = sqlite3_column_int(stmt, 1);
-        s.crown = static_cast<Crown>(sqlite3_column_int(stmt, 2));
-        s.rank = static_cast<Rank>(sqlite3_column_int(stmt, 3));
-        s.score = sqlite3_column_int(stmt, 4);
-        s.good = sqlite3_column_int(stmt, 5);
-        s.ok = sqlite3_column_int(stmt, 6);
-        s.bad = sqlite3_column_int(stmt, 7);
-        s.drumroll = sqlite3_column_int(stmt, 8);
-        s.max_combo = sqlite3_column_int(stmt, 9);
-        int64_t played_at = sqlite3_column_int64(stmt, 10);
-        const unsigned char* modifiers_text = sqlite3_column_text(stmt, 11);
-        std::string modifiers_json = modifiers_text ? reinterpret_cast<const char*>(modifiers_text) : "{}";
-
-        InputLog input_log;
-        network.submit_score(hash, difficulty, access_code, s, input_log, played_at, modifiers_json, false, -1);
-        count++;
+        rapidjson::Value row(rapidjson::kObjectType);
+        row.AddMember("hash", text(0), alloc);
+        row.AddMember("difficulty", sqlite3_column_int(stmt, 1), alloc);
+        row.AddMember("crown", sqlite3_column_int(stmt, 2), alloc);
+        row.AddMember("rank", sqlite3_column_int(stmt, 3), alloc);
+        row.AddMember("score", sqlite3_column_int(stmt, 4), alloc);
+        row.AddMember("good", sqlite3_column_int(stmt, 5), alloc);
+        row.AddMember("ok", sqlite3_column_int(stmt, 6), alloc);
+        row.AddMember("bad", sqlite3_column_int(stmt, 7), alloc);
+        row.AddMember("drumroll", sqlite3_column_int(stmt, 8), alloc);
+        row.AddMember("max_combo", sqlite3_column_int(stmt, 9), alloc);
+        row.AddMember("played_at", static_cast<int64_t>(sqlite3_column_int64(stmt, 10)), alloc);
+        row.AddMember("modifiers", text(11), alloc);
+        doc.PushBack(row, alloc);
     }
     sqlite3_finalize(stmt);
-    spdlog::info("export_to_hiroba: submitted {} scores", count);
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+    doc.Accept(writer);
+    const bool ok = doc.Empty() || network.import_scores(access_code, buffer.GetString());
+    spdlog::info("export_to_hiroba: {} {} scores", ok ? "sent" : "failed to send", doc.Size());
 }
 
 int ScoresManager::apply_remote_scores(const std::vector<RemoteScore>& scores, const std::string& player_id) {
