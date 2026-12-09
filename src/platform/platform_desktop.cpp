@@ -1,4 +1,4 @@
-// Platforms the OS never suspends underneath the game (Windows, Linux, macOS, web).
+// Platforms the OS never suspends underneath the game (Windows, Linux, macOS).
 #include <chrono>
 
 #include "platform.h"
