@@ -14,10 +14,20 @@
   #loading h1 { margin: 0; color: #fff; font-size: 28px; letter-spacing: 0.05em; }
   #bar { width: min(360px, 70vw); height: 6px; background: #222; border-radius: 3px; overflow: hidden; }
   #fill { width: 0; height: 100%; background: #05b367; transition: width 0.15s; }
+  #fullscreen {
+    position: fixed; top: 12px; right: 12px; z-index: 10; display: none; width: 44px; height: 44px; padding: 10px;
+    border: 0; border-radius: 8px; background: rgba(0, 0, 0, 0.45); color: #fff; touch-action: manipulation;
+  }
+  #fullscreen svg { width: 100%; height: 100%; display: block; }
 </style>
 </head>
 <body>
 <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+<button id="fullscreen" aria-label="Fullscreen">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>
+  </svg>
+</button>
 <div id="loading">
   <h1>YataiDON</h1>
   <div id="bar"><div id="fill"></div></div>
@@ -42,6 +52,25 @@
       document.getElementById('loading').remove();
     },
   };
+  const fsButton = document.getElementById('fullscreen');
+  const root = document.documentElement;
+  const requestFs = root.requestFullscreen || root.webkitRequestFullscreen;
+  const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const touch = matchMedia('(any-pointer: coarse)').matches;
+  const syncFsButton = () => { fsButton.style.display = touch && requestFs && !fsElement() ? 'block' : 'none'; };
+  fsButton.addEventListener('click', async () => {
+    try {
+      await requestFs.call(root);
+      await screen.orientation?.lock?.('landscape');
+    } catch {}
+  });
+  document.addEventListener('fullscreenchange', syncFsButton);
+  document.addEventListener('webkitfullscreenchange', syncFsButton);
+  syncFsButton();
+  // SDL's fill-document mode moves every other body child into a hidden div; keep the button on top.
+  new MutationObserver(() => {
+    if (fsButton.parentElement !== document.body) document.body.appendChild(fsButton);
+  }).observe(document.body, { childList: true });
   window.onerror = () => { statusEl.textContent = 'Something went wrong. See the browser console.'; };
   Module.canvas.addEventListener('webglcontextlost', (e) => {
     statusEl.textContent = 'WebGL context lost. Reload the page.';
