@@ -136,7 +136,7 @@ elseif(APPLE AND NOT IOS)
 elseif(IOS)
     file(GLOB PLATFORM_SOURCES src/platform/*_ios.mm src/platform/*_ios.cpp src/platform/platform_mobile.cpp)
 elseif(EMSCRIPTEN)
-    file(GLOB PLATFORM_SOURCES src/platform/*_emscripten.cpp src/platform/platform_desktop.cpp)
+    file(GLOB PLATFORM_SOURCES src/platform/*_emscripten.cpp)
 elseif(UNIX)
     file(GLOB PLATFORM_SOURCES src/platform/*_linux.cpp src/platform/platform_posix.cpp
         src/platform/platform_desktop.cpp)

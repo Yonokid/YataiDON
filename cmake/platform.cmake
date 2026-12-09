@@ -81,7 +81,8 @@ elseif(ANDROID)
   target_compile_definitions(${PROJECT_NAME} PRIVATE PLATFORM_ANDROID)
   target_link_options(${PROJECT_NAME} PRIVATE -Wl,-z,max-page-size=16384)
 elseif(EMSCRIPTEN)
-  set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX ".html")
+  set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX ".html" LINK_DEPENDS
+    "${CMAKE_SOURCE_DIR}/platform/web/persist.js;${CMAKE_SOURCE_DIR}/platform/web/shell.html")
   target_compile_definitions(${PROJECT_NAME} PRIVATE PLATFORM_WEB)
   if(TARGET SDL3::SDL3-static)
     target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3-static)
@@ -96,12 +97,17 @@ elseif(EMSCRIPTEN)
     -sALLOW_MEMORY_GROWTH=1
     -sPTHREAD_POOL_SIZE=32
     -sINITIAL_MEMORY=134217728
-    -sASSERTIONS=1
+    $<$<CONFIG:Debug>:-sASSERTIONS=1>
     -sNO_DISABLE_EXCEPTION_CATCHING
+    -lidbfs.js
+    "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/persist.js"
+    "SHELL:--shell-file ${CMAKE_SOURCE_DIR}/platform/web/shell.html"
     "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/shader@/shader"
     "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/Songs@/Songs"
     "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/Skins/PyTaikoGreen@/Skins/PyTaikoGreen"
     "SHELL:--exclude-file */Videos/*"
+    "SHELL:--exclude-file */.git/*"
+    "SHELL:--exclude-file */checksums.sha256"
   )
 elseif(UNIX)
   target_link_libraries(${PROJECT_NAME} PRIVATE
