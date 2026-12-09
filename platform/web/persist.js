@@ -21,6 +21,8 @@ Module.preRun.push(() => {
             PERSISTED.forEach((name) =>
                 copyFile("/persist/" + name, "/" + name),
             );
+        if (!FS.analyzePath("/config.toml").exists)
+            FS.writeFile("/config.toml", '[paths]\nskin = "PyTaikoGreen"\n');
         removeRunDependency("persist");
         setInterval(persistSave, SYNC_MS);
         document.addEventListener(
