@@ -141,6 +141,7 @@ struct GlobalData {
     bool needs_onboarding = false;
     bool returned_from_result = false;
     bool force_auto_play = false;
+    bool mode_switch = false;
     bool hold_genre_voice = false; // a song select story/intro is running: folder voices wait for it
     int live_skip_count = -1;
 
@@ -159,6 +160,7 @@ std::string get_player_id(PlayerNum player_num);
 std::string guest_id(int slot);
 bool is_guest_id(const std::string& player_id);
 // every seated player is a guest: slot 1, and slot 2 too when two players are in
+inline constexpr int PRACTICE_BNCOIN_COST = 100;
 bool guests_only(bool two_player);
 void load_skin();
 void unload_skin();

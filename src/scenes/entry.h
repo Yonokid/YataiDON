@@ -127,7 +127,6 @@ private:
 
     std::unique_ptr<CampaignMenu> campaign_menu_;
     std::unique_ptr<BanaCoinPopup> bncoin_popup_;
-    static constexpr int BNCOIN_PRACTICE_COST = 100;
     void open_bncoin_popup();
     std::unique_ptr<AccessCodePopup> access_code_popup_;
     void open_access_code_popup();

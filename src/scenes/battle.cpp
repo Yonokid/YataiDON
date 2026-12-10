@@ -25,7 +25,7 @@ static const std::string& battle_access_code() {
                                                    : global_data.config->network.access_code_2;
 }
 
-void BattleSongSelectScreen::on_screen_start() {
+static BattleStatus load_battle_status() {
     const std::string& code = battle_access_code();
     const BattleStatus status = code.empty() ? BattleStatus{} : network.fetch_battle_status(code);
     battle.tracked = status.answered;
@@ -41,6 +41,11 @@ void BattleSongSelectScreen::on_screen_start() {
     if (status.answered && global_data.battle_skills.empty()) {
         global_data.battle_skills = status.skills;
     }
+    return status;
+}
+
+void BattleSongSelectScreen::on_screen_start() {
+    const BattleStatus status = load_battle_status();
     global_data.hold_genre_voice = !status.story.empty() && script_manager.has_lua_script("battle_story");
     SongSelectScreen::on_screen_start();
     if (audio.has_sound("voice_battle_begin")) {
@@ -217,6 +222,9 @@ void BattleGameScreen::apply_overlay_layout() {
 }
 
 void BattleGameScreen::on_screen_start() {
+    if (global_data.mode_switch) {
+        load_battle_status();
+    }
     GameScreen::on_screen_start();
     tex.load_folders("game", {"enso_battle", "battle_stage"});
     overlay.emplace();

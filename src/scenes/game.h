@@ -54,9 +54,11 @@ protected:
 
     PauseMenu pause_menu;
     bool pause_used = false;
-    void open_pause_menu();
-    void close_pause_menu();
+    virtual void open_pause_menu();
+    virtual void close_pause_menu();
+    virtual void restart_from_pause() { restart_song(); }
     std::optional<Screens> update_pause_menu();
+    std::vector<PauseMenu::Mode> switchable_modes() const;
 
 public:
     TouchInput touch_input() const override { return TouchInput::DRUM; }

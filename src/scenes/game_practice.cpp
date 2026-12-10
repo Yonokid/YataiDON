@@ -344,6 +344,20 @@ void PracticeGameScreen::restart_practice() {
     menu.close();
 }
 
+void PracticeGameScreen::open_pause_menu() {
+    pause_menu_resumes = !clock.is_paused();
+    pause_practice();
+    pause_menu.open_menu(get_frame_ms(), switchable_modes());
+}
+
+void PracticeGameScreen::close_pause_menu() {
+    pause_menu.close();
+    if (pause_menu_resumes) {
+        resume_practice();
+    }
+    clear_input_buffers();
+}
+
 std::optional<Screens> PracticeGameScreen::handle_menu_action(PracticeMenu::Action action) {
     switch (action) {
     case PracticeMenu::Action::END_GAME:
@@ -637,7 +651,8 @@ std::optional<Screens> PracticeGameScreen::global_keys_practice() {
     }
 
     if (check_key_pressed(global_data.config->keys.back_key)) {
-        return on_screen_end(Screens::PRACTICE_SELECT);
+        open_pause_menu();
+        return std::nullopt;
     }
 
     PlayerNum other_player = (global_data.player_num == PlayerNum::P1) ? PlayerNum::P2 : PlayerNum::P1;
@@ -846,6 +861,10 @@ std::optional<Screens> PracticeGameScreen::update() {
     }
 
     update_background(current_ms);
+
+    if (pause_menu.open) {
+        return update_pause_menu();
+    }
 
     // Process practice input before player update so events aren't consumed by handle_input
     auto next_screen = global_keys_practice();
@@ -1311,6 +1330,7 @@ void PracticeGameScreen::draw() {
     }
 
     draw_overlay(false);
+    pause_menu.draw(get_frame_ms());
 }
 
 static float ease_out(double p) {

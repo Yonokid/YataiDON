@@ -81,6 +81,7 @@ void GameScreen::on_screen_start() {
         }
     }
 
+    global_data.mode_switch = false;
     platform_trim_heap();
 }
 
@@ -338,7 +339,55 @@ void GameScreen::resume_playback(std::optional<double> chart_ms) {
 void GameScreen::open_pause_menu() {
     pause_playback();
     pause_used = true;
-    pause_menu.open_menu(get_frame_ms());
+    pause_menu.open_menu(get_frame_ms(), switchable_modes());
+}
+
+std::vector<PauseMenu::Mode> GameScreen::switchable_modes() const {
+    struct Def {
+        Screens screen;
+        const char* label_key;
+        const char* required_script;
+        std::optional<SCO> disable_option;
+    };
+    static constexpr Def defs[] = {
+        {Screens::GAME, "entry_game", nullptr, std::nullopt},
+        {Screens::BATTLE_GAME, "entry_enso_battle", "enso_battle", SCO::DISABLE_ENSO_BATTLE},
+        {Screens::AI_GAME, "entry_ai_battle", "ai_support_menu", std::nullopt},
+        {Screens::GAME_PRACTICE, "entry_practice", nullptr, std::nullopt},
+    };
+    Screens current;
+    switch (select_screen()) {
+    case Screens::SONG_SELECT:
+    case Screens::SONG_SELECT_2P:
+        current = Screens::GAME;
+        break;
+    case Screens::BATTLE_SELECT:
+        current = Screens::BATTLE_GAME;
+        break;
+    case Screens::AI_SELECT:
+        current = Screens::AI_GAME;
+        break;
+    case Screens::PRACTICE_SELECT:
+        current = Screens::GAME_PRACTICE;
+        break;
+    default:
+        return {};
+    }
+    const bool solo = select_screen() != Screens::SONG_SELECT_2P && !global_data.credit.guest;
+    std::vector<PauseMenu::Mode> modes;
+    for (const Def& d : defs) {
+        if (d.screen == current || (d.disable_option && tex.options[*d.disable_option]) ||
+            (d.required_script && !script_manager.has_lua_script(d.required_script)) ||
+            font_manager.get_text_label(d.label_key).empty()) {
+            continue;
+        }
+        bool enabled = d.screen == Screens::GAME || solo;
+        if (d.screen == Screens::GAME_PRACTICE) {
+            enabled = enabled && global_data.credit.bncoin >= PRACTICE_BNCOIN_COST;
+        }
+        modes.push_back({d.screen, d.label_key, enabled});
+    }
+    return modes;
 }
 
 void GameScreen::close_pause_menu() {
@@ -349,7 +398,9 @@ void GameScreen::close_pause_menu() {
 
 std::optional<Screens> GameScreen::update_pause_menu() {
     if (check_key_pressed(global_data.config->keys.back_key)) {
-        close_pause_menu();
+        if (!pause_menu.back()) {
+            close_pause_menu();
+        }
         return std::nullopt;
     }
 
@@ -362,12 +413,19 @@ std::optional<Screens> GameScreen::update_pause_menu() {
     if (is_l_don_pressed(PlayerNum::ALL) || is_r_don_pressed(PlayerNum::ALL)) {
         audio.play_sound("don", VolumePreset::HITSOUND);
         switch (pause_menu.confirm()) {
+        case PauseMenu::Action::SWITCH_MODE:
+            pause_menu.close();
+            if (pause_menu.chosen_mode == Screens::GAME_PRACTICE) {
+                global_data.credit.bncoin -= PRACTICE_BNCOIN_COST;
+            }
+            global_data.mode_switch = true;
+            return on_screen_end(pause_menu.chosen_mode);
         case PauseMenu::Action::RESUME:
             close_pause_menu();
             break;
         case PauseMenu::Action::RESTART:
             pause_menu.close();
-            restart_song();
+            restart_from_pause();
             clear_input_buffers();
             break;
         case PauseMenu::Action::QUIT:
