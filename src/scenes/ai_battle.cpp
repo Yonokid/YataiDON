@@ -240,6 +240,9 @@ void AIGameScreen::apply_overlay_layout() {
 }
 
 void AIGameScreen::on_screen_start() {
+    if (global_data.mode_switch) {
+        ai_condition = ai_roll_condition();
+    }
     Game2PScreen::on_screen_start();
     tex.load_folders("game", {"ai_battle", "gauge_ai"});
     overlay.emplace();

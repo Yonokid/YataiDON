@@ -946,7 +946,7 @@ std::optional<Screens> EntryScreen::update() {
         bncoin_popup_->update(current_time);
         if (bncoin_popup_->is_done()) {
             if (bncoin_popup_->paid()) {
-                global_data.credit.bncoin -= BNCOIN_PRACTICE_COST;
+                global_data.credit.bncoin -= PRACTICE_BNCOIN_COST;
             }
             const bool paid = bncoin_popup_->paid();
             bncoin_popup_.reset();
@@ -1044,9 +1044,9 @@ void EntryScreen::open_reward_shop() {
 void EntryScreen::open_bncoin_popup() {
     const bool two_players = !box_manager->selection_allowed();
     const char* kind = two_players                                        ? "onlyplay"
-                       : global_data.credit.bncoin < BNCOIN_PRACTICE_COST ? "shortage"
+                       : global_data.credit.bncoin < PRACTICE_BNCOIN_COST ? "shortage"
                                                                           : "practice";
-    auto popup = std::make_unique<BanaCoinPopup>(kind, global_data.credit.bncoin, BNCOIN_PRACTICE_COST);
+    auto popup = std::make_unique<BanaCoinPopup>(kind, global_data.credit.bncoin, PRACTICE_BNCOIN_COST);
     if (popup->unavailable()) { // skin without the popups: practice as before
         if (two_players) {
             audio.play_sound("kat", VolumePreset::HITSOUND);
