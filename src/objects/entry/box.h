@@ -26,6 +26,7 @@ private:
 
 public:
     float width;
+    float scroll_x = 0;
     Screens location;
     MoveAnimation* move;
     Box(const std::string& text_str, int font_size, Screens location, const std::string& mode_key_override = "");

@@ -146,13 +146,14 @@ void Box::move_down() {
 
 bool Box::contains(Vec2 world, bool vertical) {
     if (fn_contains.valid()) {
-        return call_r<bool>(fn_contains, "EntryBox:contains", world.x, world.y).value_or(false);
+        return call_r<bool>(fn_contains, "EntryBox:contains", world.x + scroll_x, world.y).value_or(false);
     }
     const auto box = tex.textures.find("mode_select/box");
     const auto highlight = tex.textures.find("mode_select/box_highlight_right");
     if (box == tex.textures.end() || highlight == tex.textures.end()) {
         return false;
     }
+    world.x += scroll_x;
     const float top = vertical ? y_pos : static_cast<float>(box->second->y[0]);
     const float left = is_selected ? left_x : x;
     const float right = is_selected ? right_x + static_cast<float>(highlight->second->width) : x + width;
@@ -161,6 +162,6 @@ bool Box::contains(Vec2 world, bool vertical) {
 }
 
 void Box::draw(float fade, bool has_prev, bool has_next, bool disabled) {
-    call(fn_draw, "EntryBox:draw", x, left_x, right_x, is_selected, move->is_finished,
+    call(fn_draw, "EntryBox:draw", x - scroll_x, left_x - scroll_x, right_x - scroll_x, is_selected, move->is_finished,
          static_cast<float>(open->attribute), fade, y_pos, has_prev, has_next, disabled);
 }
