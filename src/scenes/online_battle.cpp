@@ -386,11 +386,11 @@ void OnlineGameScreen::update_opponent() {
 // own hits since the last send, in chart time without start_delay (each side has its own)
 void OnlineGameScreen::send_inputs(bool force) {
     const double now = get_current_ms();
-    if (!force && now - last_sync_ms < SYNC_INTERVAL_MS) {
+    const InputLog& log = human()->input_log;
+    if (!force && log.size() == inputs_sent && now - last_sync_ms < SYNC_INTERVAL_MS) {
         return;
     }
     last_sync_ms = now;
-    const InputLog& log = human()->input_log;
     rapidjson::StringBuffer buffer;
     rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
     writer.StartObject();
