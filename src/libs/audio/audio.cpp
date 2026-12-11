@@ -1580,6 +1580,10 @@ void AudioEngine::play_player_sound(const std::string& name, PlayerNum player, V
 }
 
 void AudioEngine::play_sound(const std::string& name, VolumePreset volume_preset, float gain) {
+    if (const int muted = muted_player.load(std::memory_order_relaxed);
+        muted != 0 && muted == PlayerSoundScope::player() && volume_preset != VolumePreset::MUSIC) {
+        return;
+    }
     bool first_request;
     {
         std::scoped_lock g(play_count_lock);
