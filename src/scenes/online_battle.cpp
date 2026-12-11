@@ -20,8 +20,8 @@ namespace {
     constexpr double AUDIO_OFFSET_ROOM_MS = 1000.0;
     constexpr double NO_PROGRESS = -std::numeric_limits<double>::infinity();
 
-    constexpr int STATUS_SEARCHING = 0;
-    constexpr int STATUS_CHOOSING = 1;
+    constexpr const char* STATUS_SEARCHING = "online_searching";
+    constexpr const char* STATUS_CHOOSING = "online_choosing";
 
     // one match, carried from select through game to result
     struct OnlineMatch {
@@ -138,8 +138,7 @@ void OnlineSongSelectScreen::search() {
     online = {};
     fetching_song = false;
     choosing_since_ms = -1.0;
-    shown_status = -1;
-    status_text.reset();
+    set_status(nullptr);
     opponent_chara.reset();
     opponent_nameplate.reset();
     if (!navigator.online_shared.empty()) {
@@ -150,14 +149,16 @@ void OnlineSongSelectScreen::search() {
     match_socket.send(hello_message());
 }
 
-void OnlineSongSelectScreen::set_status(int status) {
-    if (status == shown_status) {
+void OnlineSongSelectScreen::set_status(const char* label) {
+    if (label == shown_status) {
         return;
     }
-    shown_status = status;
-    status_text = status == STATUS_SEARCHING  ? make_text("online_searching")
-                  : status == STATUS_CHOOSING ? make_text("online_choosing")
-                                              : nullptr;
+    shown_status = label;
+    if (label) {
+        network_msg.show(label);
+    } else {
+        network_msg.hide();
+    }
 }
 
 void OnlineSongSelectScreen::show_opponent() {
@@ -174,7 +175,7 @@ Screens OnlineSongSelectScreen::on_screen_end(Screens next_screen) {
     if (next_screen != Screens::ONLINE_GAME) {
         match_socket.close();
     }
-    status_text.reset();
+    set_status(nullptr); // releases the banner's input lock
     opponent_chara.reset();
     opponent_nameplate.reset();
     return SongSelectScreen::on_screen_end(next_screen);
@@ -185,6 +186,7 @@ std::optional<Screens> OnlineSongSelectScreen::update() {
         return next;
     }
     pump();
+    network_msg.update(get_current_ms());
     if (online.matched && !opponent_chara) {
         show_opponent();
     }
@@ -252,7 +254,7 @@ std::optional<Screens> OnlineSongSelectScreen::update() {
         }
         return on_screen_end(Screens::ONLINE_GAME);
     }
-    set_status(!online.matched ? STATUS_SEARCHING : online.host ? -1 : STATUS_CHOOSING);
+    set_status(!online.matched ? STATUS_SEARCHING : online.host ? nullptr : STATUS_CHOOSING);
     return std::nullopt;
 }
 
@@ -302,10 +304,7 @@ void OnlineSongSelectScreen::draw_overlays() {
         opponent_chara->draw(cx, cy);
     }
     SongSelectScreen::draw_overlays();
-    if (status_text) {
-        draw_rectangle(0, 0, tex.screen_width, tex.screen_height, Color(0, 0, 0, 160));
-        draw_centered(*status_text, (tex.screen_height - status_text->height) / 2.0f);
-    }
+    network_msg.draw();
 }
 
 Modifiers OnlineGameScreen::get_player_modifiers(PlayerNum pn) {
@@ -325,6 +324,8 @@ void OnlineGameScreen::start_match() {
     online.inputs.clear();
     online.through_ms = NO_PROGRESS;
     opponent()->start_live_replay();
+    audio.mute_player_sounds(
+        static_cast<int>(opponent()->player_num)); // their hits arrive late; only the lane shows them
     opponent()->apply_replay_appearance(online.opponent);
 }
 
@@ -474,6 +475,7 @@ Screens OnlineGameScreen::on_screen_end(Screens next_screen) {
     }
     match_socket.close(); // a match left before its end is the opponent's forfeit win
     left_text.reset();
+    audio.mute_player_sounds(0);
     return SectionBattleGame::on_screen_end(next_screen);
 }
 

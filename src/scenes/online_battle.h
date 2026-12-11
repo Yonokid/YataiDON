@@ -4,14 +4,15 @@
 #include <optional>
 
 #include "../libs/gfx/text.h"
+#include "../objects/global/network_msg.h"
 #include "../objects/result/ai_section_result.h"
 #include "result.h"
 #include "section_battle.h"
 #include "song_select.h"
 
 class OnlineSongSelectScreen : public SongSelectScreen {
-    std::unique_ptr<OutlinedText> status_text;
-    int shown_status = -1;
+    NetworkMsg network_msg;
+    const char* shown_status = nullptr;
     bool fetching_song = false;
     double choosing_since_ms = -1.0;
     std::unique_ptr<Chara3D> opponent_chara;
@@ -19,7 +20,7 @@ class OnlineSongSelectScreen : public SongSelectScreen {
 
     void search();
     void show_opponent();
-    void set_status(int status);
+    void set_status(const char* label);
 
 protected:
     Screens get_game_screen_target() override { return Screens::ONLINE_GAME; }

@@ -153,6 +153,8 @@ public:
     void play_player_sound(const std::string& name, PlayerNum player, VolumePreset preset = VolumePreset::NONE,
                            float gain = 1.0f);
     void set_two_player_mode(bool enabled);
+    // sounds played for this player (PlayerSoundScope) are dropped; 0 mutes nobody
+    void mute_player_sounds(int player) { muted_player.store(player, std::memory_order_relaxed); }
     bool has_sound(const std::string& name);
     void stop_sound(const std::string& name);
     void set_sound_loop(const std::string& name, bool loop);
@@ -225,6 +227,7 @@ private:
 #endif
 
     bool two_player_mode = false; // protected by rw_lock
+    std::atomic<int> muted_player{0};
     int sound_player(const std::string& name, VolumePreset preset = VolumePreset::NONE) const;
     std::array<SoundPlayback*, 3> sound_playbacks(sound& sample, const std::string& name);
     std::unordered_map<std::string, sound> sounds;
