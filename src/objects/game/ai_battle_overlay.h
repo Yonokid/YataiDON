@@ -21,7 +21,7 @@ public:
     void set_section_result(int section, bool won);
     void draw_back(double ms, int territory);
     void draw_front(double ms, int section, int section_count, float progress);
-    void draw_scoreboard(bool is_ai, int good, int ok, int bad, int drumroll);
+    void draw_scoreboard(bool is_ai, int good, int ok, int bad, int drumroll, bool named = false);
     void draw_clash(double ms, int territory, bool angry);
     void draw_finale(double ms);
     void set_match_result(bool won, bool full_combo);

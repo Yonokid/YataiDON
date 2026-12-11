@@ -46,6 +46,7 @@ private:
     bool built_waiwai = false;
     bool built_is_2p = false;
     bool built_ai_assigned = false;
+    std::vector<fs::path> built_online_shared;
 
     std::optional<InlineState> inline_state;
     std::optional<fs::path> pending_inline_path;
@@ -135,8 +136,9 @@ public:
 
     std::atomic<bool> is_processing{false};
     bool hide_dan = false;
-    bool hide_collections = false; // guests only: no collection folders, favorites or recent
-    bool ai_assigned = false;      // AI battle rank 10: show the assigned songs folder
+    bool hide_collections = false;       // guests only: no collection folders, favorites or recent
+    bool ai_assigned = false;            // AI battle rank 10: show the assigned songs folder
+    std::vector<fs::path> online_shared; // online battle host: songs both players own
     bool waiwai = false;
     bool is_2p = false;
     bool inline_streaming = false;

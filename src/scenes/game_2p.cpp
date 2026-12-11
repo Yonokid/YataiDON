@@ -74,6 +74,7 @@ std::optional<Screens> Game2PScreen::update() {
     }
 
     double current_time = get_current_ms();
+    allnet_indicator.update(current_time);
     clock.update(current_time);
     transition->update(current_time);
     if (!pause_menu.open) {

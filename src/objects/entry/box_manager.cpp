@@ -5,6 +5,7 @@
 
 #include "../../libs/gfx/text.h"
 #include "../../libs/global_data.h"
+#include "../../libs/network/online_socket.h"
 
 static constexpr int ENTRY_FADE_OUT_ANIM_ID = 9;
 
@@ -41,6 +42,7 @@ void BoxManager::build_board_list() {
     access_code_board = false;
 
     guest_board = guests_only(is_2p);
+    online_board = OnlineSocket::available();
     dan_box_index = (dan_available && !is_2p && !guest_board) ? 1 : -1;
 
     waiwai_board = waiwai_replaces_game();
@@ -67,6 +69,7 @@ void BoxManager::build_board_list() {
 
     static constexpr BoardDef boards[] = {
         {Screens::AI_SELECT, "entry_ai_battle", "ai_support_menu"},
+        {Screens::ONLINE_SELECT, "entry_online_battle", "ai_section_result"},
         {Screens::BATTLE_SELECT, "entry_enso_battle", "enso_battle", SCO::DISABLE_ENSO_BATTLE},
         {Screens::PRACTICE_SELECT, "entry_practice"},
         {Screens::ENTRY, "entry_costume", nullptr, SCO::DISABLE_CHARA_3D, true},
@@ -76,7 +79,8 @@ void BoxManager::build_board_list() {
 
     for (const auto& [screen, label_key, required_script, disable_option, available_to_guests] : boards) {
         if ((guest_board && !available_to_guests) || (disable_option && tex.options[*disable_option]) ||
-            (required_script && !script_manager.has_lua_script(required_script))) {
+            (required_script && !script_manager.has_lua_script(required_script)) ||
+            (screen == Screens::ONLINE_SELECT && !online_board)) {
             continue;
         }
 
@@ -138,6 +142,7 @@ void BoxManager::build_board_list() {
 bool BoxManager::check_board_list_change() const {
     return (dan_available && !is_2p && !guests_only(is_2p)) != (dan_box_index >= 0) ||
            waiwai_replaces_game() != waiwai_board || guests_only(is_2p) != guest_board ||
+           OnlineSocket::available() != online_board ||
            (global_data.config->network.guest_mode != access_code_board &&
             std::ranges::contains(box_locations, Screens::SETTINGS));
 }
@@ -157,11 +162,11 @@ std::optional<int> BoxManager::box_at(Vec2 world) {
     return std::nullopt;
 }
 
-// practice, AI battle and battle have no 2P mode: with two players in, their boards are greyed out
+// practice, AI battle, battle and online battle have no 2P mode: with two players in, their boards are greyed out
 bool BoxManager::is_disabled(int index) const {
     const Screens location = boxes[index]->location;
     return is_2p && (location == Screens::PRACTICE_SELECT || location == Screens::AI_SELECT ||
-                     location == Screens::BATTLE_SELECT);
+                     location == Screens::BATTLE_SELECT || location == Screens::ONLINE_SELECT);
 }
 
 bool BoxManager::selection_allowed() const {

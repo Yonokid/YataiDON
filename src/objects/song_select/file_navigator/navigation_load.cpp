@@ -104,6 +104,7 @@ class NavigationLoad {
     bool waiwai_box;
     bool is_2p;
     bool ai_assigned;
+    std::vector<fs::path> online_shared;
     bool reloading_roots;
     bool genre_box_defs_built = false;
     std::map<GenreIndex, BoxDef> genre_box_defs;
@@ -191,6 +192,7 @@ class NavigationLoad {
     }
     void load_collection_recommended(const fs::path& path, const BoxDef& box_def);
     void load_collection_ai_assigned(const fs::path& path, const BoxDef& box_def);
+    void load_collection_online_shared(const fs::path& path, const BoxDef& box_def);
     void load_collection_search(const fs::path& path, const BoxDef& box_def);
     void load_collection_play_count(const fs::path& path, const BoxDef& box_def);
     void scan_song_tree(const fs::path& path, std::vector<fs::path>& song_paths,
@@ -214,7 +216,7 @@ public:
           cancellation(stop, [this] { abort_loading = true; }), root_paths(request.roots), language(request.language),
           player_1(request.player_1), current_search(request.search), hide_dan(request.hide_dan),
           hide_collections(request.hide_collections), waiwai(request.waiwai), waiwai_box(request.waiwai_box),
-          is_2p(request.is_2p), ai_assigned(request.ai_assigned),
+          is_2p(request.is_2p), ai_assigned(request.ai_assigned), online_shared(request.online_shared),
           reloading_roots(request.kind == LoadRequest::Kind::ROOTS), inline_back_def(request.back_def),
           diff_sort_filter(request.difficulty), folder_scanner(stop) {}
 
@@ -253,6 +255,10 @@ public:
         if (ai_assigned && !abort_loading && (reloading_roots || std::ranges::contains(root_paths, request.path))) {
             add_mode_box("ai_assigned_folder", "00 AI Mission", AI_ASSIGNED_COLLECTION, "#e6be32", "#8c6a10");
         }
+        if (!online_shared.empty() && !abort_loading &&
+            (reloading_roots || std::ranges::contains(root_paths, request.path))) {
+            add_mode_box("online_shared_folder", "00 Shared Songs", ONLINE_SHARED_COLLECTION, "#ff6a3c", "#a8381a");
+        }
         if (is_2p && !abort_loading && (reloading_roots || std::ranges::contains(root_paths, request.path))) {
             if (waiwai) {
                 add_mode_box("entry_game", "00 Waiwai Normal", WAIWAI_NORMAL_COLLECTION, "#3ca0ff", "#2366aa");
@@ -278,6 +284,8 @@ private:
         def.fore_color = parse_hex_color(fore_color);
         PreparedFolder folder{fs::path(path), def};
         folder.tja_count = 0;
+        folder.has_children = false;
+        folder.directory_definition = def;
         emit(std::move(folder));
     }
 };
@@ -830,6 +838,27 @@ void NavigationLoad::load_collection_ai_assigned(const fs::path& path, const Box
     }
 }
 
+void NavigationLoad::load_collection_online_shared(const fs::path& path, const BoxDef& box_def) {
+    auto preparsed = parse_songs_parallel(online_shared, cancellation_token);
+    int songs_added = 0;
+    for (const fs::path& song_path : online_shared) {
+        if (abort_loading) {
+            break;
+        }
+        if (songs_added > 0 && songs_added % 10 == 0) {
+            enqueue_inline_box(make_back_box(path.parent_path(), &inline_back_def));
+        }
+        auto song = make_song_box(song_path, box_def, take_parser(preparsed, song_path));
+        fs::path genre_folder = navigation_scan::find_box_def_folder(song_path);
+        if (!genre_folder.empty()) {
+            apply_song_genre(song.get(), parse_box_def(genre_folder));
+        }
+        song->fade_in(266);
+        enqueue_inline_box(std::move(song));
+        songs_added++;
+    }
+}
+
 void NavigationLoad::load_collection_search(const fs::path& path, const BoxDef& box_def) {
     auto hits = index->search(current_search, &abort_loading);
     auto preparsed = parse_songs_parallel(hits, cancellation_token);
@@ -984,6 +1013,11 @@ void NavigationLoad::load_songs_inline_async(const fs::path& path, const BoxDef&
 
     if (box_def.collection == AI_ASSIGNED_COLLECTION) {
         load_collection_ai_assigned(path, box_def);
+        return;
+    }
+
+    if (box_def.collection == ONLINE_SHARED_COLLECTION) {
+        load_collection_online_shared(path, box_def);
         return;
     }
 

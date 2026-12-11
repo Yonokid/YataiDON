@@ -1,12 +1,11 @@
 #include "scores.h"
 
-#include <rapidjson/document.h>
-#include <rapidjson/stringbuffer.h>
-#include <rapidjson/writer.h>
-
 #include <format>
 #include <iterator>
 #include <numeric>
+#include <rapidjson/document.h>
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
 
 #include "../gfx/color_utils.h"
 #include "../math/sha256.h"
@@ -733,6 +732,16 @@ std::optional<fs::path> ScoresManager::get_path_by_diff_hash(const std::string& 
         return it->second;
     }
     return std::nullopt;
+}
+
+std::vector<std::string> ScoresManager::diff_hashes() {
+    std::scoped_lock lock(maps_mutex);
+    std::vector<std::string> hashes;
+    hashes.reserve(diff_hash_to_path.size());
+    for (const auto& [hash, path] : diff_hash_to_path) {
+        hashes.push_back(hash);
+    }
+    return hashes;
 }
 
 std::array<std::string, 5> ScoresManager::get_hashes(const fs::path& path) {

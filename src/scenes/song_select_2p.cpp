@@ -82,6 +82,7 @@ std::optional<Screens> SongSelect2PScreen::update() {
     Screen::update();
     SongSelectState prev_state = state;
     double current_time = get_current_ms();
+    allnet_indicator.update(current_time);
     update_selection_ui(current_time, true);
     update_diff_sort(current_time);
 

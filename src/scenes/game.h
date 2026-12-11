@@ -119,7 +119,7 @@ public:
     void do_skip();
     void draw_skip();
 
-    std::optional<Screens> global_keys();
+    virtual std::optional<Screens> global_keys();
 
     void update_background(double current_ms);
 

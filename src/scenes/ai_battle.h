@@ -1,20 +1,15 @@
 #pragma once
 
-#include <array>
 #include <memory>
 #include <optional>
 #include <random>
-#include <unordered_map>
-#include <vector>
 
-#include "../objects/game/ai_battle_overlay.h"
-#include "../objects/game/ai_match.h"
 #include "../objects/result/ai_reward_flow.h"
 #include "../objects/result/ai_section_result.h"
 #include "../objects/song_select/story_script.h"
 #include "../objects/song_select/subdiff_picker.h"
-#include "game_2p.h"
 #include "result.h"
+#include "section_battle.h"
 #include "song_select.h"
 
 static constexpr int AI_ASSIGNED_RANK = 10;
@@ -49,47 +44,25 @@ public:
     void draw() override;
 };
 
-class AIGameScreen : public Game2PScreen {
-    std::optional<AIBattleOverlay> overlay;
+class AIGameScreen : public SectionBattleGame {
     std::mt19937 rng{std::random_device{}()};
     AIBrain brain;
-
-    std::vector<double> section_starts;
-    std::unordered_map<int, int> note_section;
-    std::array<std::vector<AITally>, 2> tallies;
-    AITally player_total;
-    int section_count = 0;
-    int current_section = 0;
-    int sections_won = 0;
-    bool match_recorded = false;
-    bool card_hold = false;
     size_t ai_hits_seen = 0;
-    std::vector<bool> section_won;
 
-    Player* human() const;
-    Player* ai() const;
-    bool overlay_active() const { return overlay && overlay->loaded(); }
-    void start_match();
-    void apply_overlay_layout();
-    void update_tallies();
-    void update_loading_hold();
-    void update_ai_skip();
-    void close_finished_sections();
     void record_match(const SessionData& session);
-    double section_end_ms(int section) const;
-    int current_territory() const;
 
 protected:
     Screens select_screen() const override { return Screens::AI_SELECT; }
     Screens result_screen() const override { return Screens::AI_RESULT; }
+    void start_match() override;
+    void on_section_closed(int margin) override { brain.on_section_end(margin); }
+    void on_match_over() override;
+    bool opponent_angry() const override { return brain.anger > 0; }
+    void update_opponent() override;
 
 public:
     Modifiers get_player_modifiers(PlayerNum pn) override;
-    void initialize_chart(const fs::path& song) override;
     void on_screen_start() override;
-    Screens on_screen_end(Screens next_screen) override;
-    std::optional<Screens> update() override;
-    void draw() override;
 };
 
 class AIResultScreen : public ResultScreen {
