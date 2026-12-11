@@ -16,6 +16,7 @@
 
 namespace {
     constexpr double SYNC_INTERVAL_MS = 50.0;
+    constexpr double AUDIO_OFFSET_ROOM_MS = 1000.0;
     constexpr double NO_PROGRESS = -std::numeric_limits<double>::infinity();
 
     constexpr int STATUS_SEARCHING = 0;
@@ -314,6 +315,13 @@ void OnlineGameScreen::start_match() {
     opponent()->apply_replay_appearance(online.opponent);
 }
 
+// both charts start from the same position, so each audio offset only moves that player's audio
+double OnlineGameScreen::shared_start_ms() const {
+    const std::optional<Note> first_note = human()->get_first_note();
+    const double travel = first_note ? first_note->hit_ms - first_note->load_ms : 0.0;
+    return start_delay + std::min(-travel, parser->metadata.offset * 1000.0 - AUDIO_OFFSET_ROOM_MS);
+}
+
 // the chart waits, paused, until the server's start lands on both sides
 void OnlineGameScreen::hold_until_start() {
     if (!loaded_sent) {
@@ -323,6 +331,7 @@ void OnlineGameScreen::hold_until_start() {
     if (online.start_at && std::chrono::steady_clock::now() >= *online.start_at) {
         started = true;
         clock.resume(get_current_ms());
+        clock.seek(get_current_ms(), shared_start_ms());
         return;
     }
     clock.pause(get_current_ms());
