@@ -1,6 +1,7 @@
 ﻿#include "box_manager.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 
 #include "../../libs/gfx/text.h"
@@ -100,6 +101,8 @@ void BoxManager::build_board_list() {
     }
 
     num_boxes = boxes.size();
+    first_visible = 0;
+    scroll_x = 0;
 
     if (is_2p) {
         for (int i = 0; i < num_boxes; i++) {
@@ -127,7 +130,9 @@ void BoxManager::build_board_list() {
         }
     } else {
         float box_width = boxes[0]->width;
-        float total_width = num_boxes * box_width + (num_boxes - 1) * spacing_x;
+        box_pitch = box_width + spacing_x;
+        const int shown = std::min(num_boxes, MAX_VISIBLE);
+        float total_width = shown * box_width + (shown - 1) * spacing_x;
         float start_x = tex.screen_width / 2.0f - total_width / 2.0f;
 
         for (int i = 0; i < num_boxes; i++) {
@@ -155,7 +160,7 @@ void BoxManager::change_board_list() {
 
 std::optional<int> BoxManager::box_at(Vec2 world) {
     for (int i = 0; i < num_boxes; i++) {
-        if (boxes[i]->contains(world, is_vertical)) {
+        if (is_visible(i) && boxes[i]->contains(world, is_vertical)) {
             return i;
         }
     }
@@ -226,6 +231,25 @@ Screens BoxManager::selected_box() const {
     return boxes[selected_box_index]->location;
 }
 
+void BoxManager::scroll_to_selection() {
+    if (is_vertical) {
+        return;
+    }
+    if (selected_box_index < first_visible) {
+        first_visible = selected_box_index;
+    } else if (selected_box_index >= first_visible + MAX_VISIBLE) {
+        first_visible = selected_box_index - MAX_VISIBLE + 1;
+    }
+}
+
+bool BoxManager::is_visible(int index) const {
+    if (is_vertical || box_pitch <= 0) {
+        return true;
+    }
+    const float pos = scroll_x / box_pitch;
+    return index > pos - 1 && index < pos + MAX_VISIBLE;
+}
+
 void BoxManager::move_left() {
     int prev_selection = selected_box_index;
     if (boxes[prev_selection]->move->is_started && !boxes[prev_selection]->move->is_finished) {
@@ -235,6 +259,7 @@ void BoxManager::move_left() {
     if (prev_selection == selected_box_index) {
         return;
     }
+    scroll_to_selection();
     if (is_vertical) {
         boxes[selected_box_index + 1]->move_down();
         boxes[selected_box_index]->move_down();
@@ -253,6 +278,7 @@ void BoxManager::move_right() {
     if (prev_selection == selected_box_index) {
         return;
     }
+    scroll_to_selection();
     if (is_vertical) {
         boxes[selected_box_index - 1]->move_up();
         boxes[selected_box_index]->move_up();
@@ -280,13 +306,24 @@ void BoxManager::update(double current_time_ms, bool two_player) {
     } else if (target_box_index >= 0) {
         target_box_index > selected_box_index ? move_right() : move_left();
     }
+    const float dt = static_cast<float>(std::clamp(current_time_ms - last_update_ms, 0.0, 100.0));
+    last_update_ms = current_time_ms;
+    const float target_scroll = first_visible * box_pitch;
+    scroll_x += (target_scroll - scroll_x) * (1.0f - std::exp(-dt / 60.0f));
+    if (std::abs(target_scroll - scroll_x) < 0.5f) {
+        scroll_x = target_scroll;
+    }
     for (int i = 0; i < num_boxes; i++) {
+        boxes[i]->scroll_x = scroll_x;
         boxes[i]->update(current_time_ms, i == selected_box_index);
     }
 }
 
 void BoxManager::draw() {
     for (int i = 0; i < num_boxes; i++) {
+        if (!is_visible(i)) {
+            continue;
+        }
         boxes[i]->draw(fade_out->attribute, i > 0, i < num_boxes - 1, is_disabled(i));
     }
 }

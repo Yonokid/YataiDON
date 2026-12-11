@@ -25,6 +25,14 @@ private:
     bool online_board = false;
     bool access_code_board = false; // the settings slot shows the Access Code board
 
+    static constexpr int MAX_VISIBLE = 6;
+    int first_visible = 0;
+    float scroll_x = 0;
+    float box_pitch = 0;
+    double last_update_ms = 0;
+
+    void scroll_to_selection();
+    bool is_visible(int index) const;
     bool waiwai_replaces_game() const;
     void build_board_list();
     void change_board_list();
