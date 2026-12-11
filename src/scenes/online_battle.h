@@ -61,6 +61,7 @@ protected:
     std::optional<Screens> global_keys() override;
     double opponent_through_ms() const override;
     bool tied_section_won() const override { return false; }
+    bool two_player_audio() const override { return false; }
     bool match_won() const override;
 
 public:
