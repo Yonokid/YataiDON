@@ -57,7 +57,8 @@ bool OnlineSocket::available() {
 }
 
 namespace {
-    constexpr int SEND_STALL_LIMIT = 2000; // ms of a full send buffer before the socket counts as dead
+    constexpr int SEND_STALL_LIMIT = 2000;
+    constexpr auto KEEPALIVE = std::chrono::seconds(5);
 
     bool send_all(CURL* curl, const std::string& data, unsigned flags) {
         size_t offset = 0;
@@ -118,6 +119,7 @@ void OnlineSocket::run(const std::stop_token& stop, const std::string& access_co
         std::string frame;
         std::vector<char> buffer(64 * 1024);
         bool open = true;
+        auto last_send = std::chrono::steady_clock::now();
         while (open) {
             std::vector<std::string> pending;
             {
@@ -128,6 +130,13 @@ void OnlineSocket::run(const std::stop_token& stop, const std::string& access_co
                 if (!(open = send_all(curl, msg, CURLWS_TEXT))) {
                     break;
                 }
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (!pending.empty()) {
+                last_send = now;
+            } else if (open && now - last_send >= KEEPALIVE) {
+                open = send_all(curl, "", CURLWS_PONG);
+                last_send = now;
             }
             if (stop.stop_requested()) {
                 break; // queued messages are out first, so a closing finish still lands

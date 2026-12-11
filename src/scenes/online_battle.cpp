@@ -16,6 +16,7 @@
 
 namespace {
     constexpr double SYNC_INTERVAL_MS = 50.0;
+    constexpr double CHOOSING_IDLE_KICK_MS = 60000.0;
     constexpr double AUDIO_OFFSET_ROOM_MS = 1000.0;
     constexpr double NO_PROGRESS = -std::numeric_limits<double>::infinity();
 
@@ -136,6 +137,7 @@ void OnlineSongSelectScreen::on_screen_start() {
 void OnlineSongSelectScreen::search() {
     online = {};
     fetching_song = false;
+    choosing_since_ms = -1.0;
     shown_status = -1;
     status_text.reset();
     opponent_chara.reset();
@@ -196,6 +198,17 @@ std::optional<Screens> OnlineSongSelectScreen::update() {
     }
     if (game_transition.has_value()) {
         return std::nullopt; // the host's song is on its way; the game screen handles a vanished opponent
+    }
+    if (online.matched && online.host && !online.opponent_left) {
+        const double now = get_current_ms();
+        if (choosing_since_ms < 0.0) {
+            choosing_since_ms = now;
+        }
+        if (now - std::max(choosing_since_ms, get_last_input_ms()) >= CHOOSING_IDLE_KICK_MS) {
+            spdlog::info("Online: no input for {} s while choosing a song, leaving the match",
+                         CHOOSING_IDLE_KICK_MS / 1000.0);
+            return on_screen_end(Screens::ENTRY);
+        }
     }
     if (online.opponent_left) {
         search();
@@ -399,15 +412,21 @@ void OnlineGameScreen::send_inputs(bool force) {
     match_socket.send(buffer.GetString());
 }
 
+bool OnlineGameScreen::match_won() const {
+    return sections_won != sections_lost ? sections_won > sections_lost
+                                         : human()->get_score() > opponent()->get_score();
+}
+
 void OnlineGameScreen::on_match_over() {
     send_inputs(true);
-    spdlog::info("Online battle over: won {} of {} sections", sections_won, section_count);
+    spdlog::info("Online battle over: sections {}-{} of {}, score {}-{}", sections_won, sections_lost, section_count,
+                 human()->get_score(), opponent()->get_score());
 
     for (int section = 0; section < section_count; ++section) {
         const AITally& tally = tallies[SELF][section];
         online_result.sections.push_back({tally.good, tally.ok, tally.bad, tally.drumroll, section_won[section]});
     }
-    online_result.won = sections_won * 2 > section_count;
+    online_result.won = match_won();
     const SessionData& session = global_data.session_data[static_cast<int>(global_data.player_num)];
     const auto& courses = parser->metadata.course_data;
     const auto course = courses.find(session.selected_difficulty);
@@ -424,6 +443,8 @@ void OnlineGameScreen::on_match_over() {
     writer.Int(sections_won);
     writer.Key("sections_total");
     writer.Int(section_count);
+    writer.Key("score");
+    writer.Int(human()->get_score());
     writer.Key("input_log");
     writer.String(log.c_str(), static_cast<rapidjson::SizeType>(log.size()));
     writer.Key("judge_params");

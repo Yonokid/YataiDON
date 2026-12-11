@@ -13,6 +13,7 @@ class OnlineSongSelectScreen : public SongSelectScreen {
     std::unique_ptr<OutlinedText> status_text;
     int shown_status = -1;
     bool fetching_song = false;
+    double choosing_since_ms = -1.0;
     std::unique_ptr<Chara3D> opponent_chara;
     std::optional<Nameplate> opponent_nameplate;
 
@@ -58,6 +59,8 @@ protected:
     // no pause or restart: the opponent's chart keeps going; back leaves the match
     std::optional<Screens> global_keys() override;
     double opponent_through_ms() const override;
+    bool tied_section_won() const override { return false; }
+    bool match_won() const override;
 
 public:
     Screens on_screen_end(Screens next_screen) override;
