@@ -242,8 +242,9 @@ void Navigator::reload_favorites() {
 void Navigator::init(std::vector<fs::path> songs_paths) {
     t_background = tex.get_texture("box/background");
     emit_wheel_event(WHEEL_EVENT_SCENE_ENTRY);
-    if (is_init && (hide_dan != built_hide_dan || hide_collections != built_hide_collections ||
-                    waiwai != built_waiwai || is_2p != built_is_2p || ai_assigned != built_ai_assigned)) {
+    if (is_init &&
+        (hide_dan != built_hide_dan || hide_collections != built_hide_collections || waiwai != built_waiwai ||
+         is_2p != built_is_2p || ai_assigned != built_ai_assigned || online_shared != built_online_shared)) {
         cancel_loading();
         is_inline = false;
         inline_state.reset();
@@ -262,6 +263,7 @@ void Navigator::init(std::vector<fs::path> songs_paths) {
     built_hide_collections = hide_collections;
     built_waiwai = waiwai;
     built_ai_assigned = ai_assigned;
+    built_online_shared = online_shared;
     built_is_2p = is_2p;
 
     if (!is_init) {
@@ -431,6 +433,7 @@ LoadRequest Navigator::make_load_request(LoadRequest::Kind kind, const fs::path&
     request.waiwai_box = !tex.options[SCO::DISABLE_WAIWAI];
     request.is_2p = is_2p;
     request.ai_assigned = ai_assigned;
+    request.online_shared = online_shared;
     request.difficulty = diff_sort_filter;
     request.recent_folder = recent_folder_path;
     return request;
@@ -637,7 +640,8 @@ void Navigator::request_folder_summaries() {
 
     auto add = [&](FolderBox* folder) {
         if (folder && !folder->collection.starts_with("WAIWAI_") && folder->collection != AI_ASSIGNED_COLLECTION &&
-            !folder_summaries.contains(folder->path) && !failed_folder_summaries.contains(folder->path)) {
+            folder->collection != ONLINE_SHARED_COLLECTION && !folder_summaries.contains(folder->path) &&
+            !failed_folder_summaries.contains(folder->path)) {
             request.summary_paths.push_back(folder->path);
         }
     };

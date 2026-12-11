@@ -92,6 +92,7 @@ std::optional<Screens> BattleSongSelectScreen::update() {
         story->input(StoryScript::DECIDE);
     }
     story->update(current_ms);
+    allnet_indicator.update(current_ms);
     if (story->is_done()) {
         network.mark_battle_story(battle_access_code(), story->played());
         story.reset();
@@ -105,6 +106,7 @@ std::optional<Screens> BattleSongSelectScreen::update() {
 void BattleSongSelectScreen::draw() {
     if (story) {
         story->draw();
+        allnet_indicator.draw();
         return;
     }
     SongSelectScreen::draw();

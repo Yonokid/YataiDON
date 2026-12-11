@@ -400,7 +400,8 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
     PlayerSoundScope audio_owner(player_num);
     bg_hook = background.has_value() ? &background.value() : nullptr;
 
-    note_manager(ms_from_start, background);
+    begin_frame(std::min(ms_from_start, live_through_ms));
+    draw_note_manager(ms_from_start);
     combo_display.update(current_ms, combo);
     if (combo_announce.has_value()) {
         combo_announce->update(current_ms);
@@ -1087,11 +1088,6 @@ void Player::draw_note_manager(double current_ms) {
     }
 
     std::erase_if(draw_note_buffer, [current_ms](const Note& n) { return current_ms >= n.unload_ms; });
-}
-
-void Player::note_manager(double current_ms, std::optional<Background>& background) {
-    begin_frame(current_ms);
-    draw_note_manager(current_ms);
 }
 
 void Player::on_judgment(const Note& note, Judgments judgment, std::optional<DrumType> hit_drum) {
@@ -1912,9 +1908,9 @@ void Player::use_lane_cover(const std::string& name) {
     }
 }
 
-void Player::use_ai_lane() {
+void Player::use_ai_lane(bool show_name) {
     ai_lane = true;
-    show_lane_name = false;
+    show_lane_name = show_name;
     if (tex.has_texture("lane/ai_lane_cover")) {
         lane_cover_tex_id = tex.get_texture("lane/ai_lane_cover");
     }

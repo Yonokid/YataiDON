@@ -2,6 +2,7 @@
 
 #include <array>
 #include <functional>
+#include <limits>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -116,7 +117,7 @@ public:
     void hide_lane_badges() { show_lane_badges = false; }
     // AI battle: the AI lane's cover and background, no course mark and no plate (the skin draws the AI's)
     void use_lane_cover(const std::string& name);
-    void use_ai_lane();
+    void use_ai_lane(bool show_name = false);
 
     void place_chara_on_stage(float x, float y);
     void move_stage_chara(float x, float y) { stage_chara = {x, y}; }
@@ -148,6 +149,16 @@ public:
         replay_cursor = 0;
         replay_active = true;
     }
+    // a replay still arriving: notes past live_through_ms wait at the line instead of missing
+    void start_live_replay() {
+        load_replay({});
+        live_through_ms = -std::numeric_limits<double>::infinity();
+    }
+    void append_replay(const InputLog& more, double through_ms) {
+        replay_log.insert(replay_log.end(), more.begin(), more.end());
+        live_through_ms = std::max(live_through_ms, through_ms);
+    }
+    void end_live_replay() { live_through_ms = std::numeric_limits<double>::infinity(); }
     void apply_replay_appearance(const PlayerData& pd);
     void use_costume(int cos_index);
     bool is_skip_enabled() const { return modifiers.skip; }
@@ -219,6 +230,7 @@ private:
     bool replay_active = false;
     InputLog replay_log;
     size_t replay_cursor = 0;
+    double live_through_ms = std::numeric_limits<double>::infinity();
     bool is_dan{false};
     int visual_offset;
     std::string score_method;
@@ -342,8 +354,6 @@ private:
     bool is_balloon_type(int type);
 
     void draw_note_manager(double current_ms);
-
-    void note_manager(double current_ms, std::optional<Background>& background);
 
     void on_judgment(const Note& note, Judgments judgment, std::optional<DrumType> hit_drum) override;
     void on_note_correct(const Note& note, double current_ms) override;

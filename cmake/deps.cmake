@@ -720,6 +720,7 @@ if(NOT EMSCRIPTEN)  # no curl/SSL on web; browser build has no cpr users
     endif()
   endif()
 
+  set(ENABLE_WEBSOCKETS ON CACHE BOOL "" FORCE)
   FetchContent_Declare(
       cpr
       GIT_REPOSITORY https://github.com/libcpr/cpr.git

@@ -103,6 +103,7 @@ struct LoadRequest {
     bool waiwai_box = true;
     bool is_2p = false;
     bool ai_assigned = false;
+    std::vector<fs::path> online_shared;
     std::optional<std::array<int, 3>> difficulty;
     std::optional<fs::path> recent_folder;
 };

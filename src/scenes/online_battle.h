@@ -1,0 +1,85 @@
+#pragma once
+
+#include <memory>
+#include <optional>
+
+#include "../libs/gfx/text.h"
+#include "../objects/result/ai_section_result.h"
+#include "result.h"
+#include "section_battle.h"
+#include "song_select.h"
+
+class OnlineSongSelectScreen : public SongSelectScreen {
+    std::unique_ptr<OutlinedText> status_text;
+    int shown_status = -1;
+    bool fetching_song = false;
+    std::unique_ptr<Chara3D> opponent_chara;
+    std::optional<Nameplate> opponent_nameplate;
+
+    void search();
+    void show_opponent();
+    void set_status(int status);
+
+protected:
+    Screens get_game_screen_target() override { return Screens::ONLINE_GAME; }
+    bool hides_dan() override { return true; }
+    bool allows_second_player_join() override { return false; }
+    void handle_input(double current_ms) override;
+    void on_select_timeout() override;
+    void select_song(SongBox* song) override;
+    void draw_overlays() override;
+
+public:
+    void on_screen_start() override;
+    Screens on_screen_end(Screens next_screen) override;
+    std::optional<Screens> update() override;
+};
+
+class OnlineGameScreen : public SectionBattleGame {
+    size_t inputs_sent = 0;
+    double last_sync_ms = 0.0;
+    bool loaded_sent = false;
+    bool started = false;
+    bool opponent_final = false;
+    std::unique_ptr<OutlinedText> left_text;
+
+    void hold_until_start();
+    void send_inputs(bool force);
+
+protected:
+    Screens select_screen() const override { return Screens::ONLINE_SELECT; }
+    Screens result_screen() const override { return Screens::ONLINE_RESULT; }
+    Modifiers get_player_modifiers(PlayerNum pn) override;
+    bool shows_opponent_name() const override { return true; }
+    void start_match() override;
+    void update_opponent() override;
+    void on_match_over() override;
+    // no pause or restart: the opponent's chart keeps going; back leaves the match
+    std::optional<Screens> global_keys() override;
+    double opponent_through_ms() const override;
+
+public:
+    Screens on_screen_end(Screens next_screen) override;
+    std::optional<Screens> update() override;
+    void draw() override;
+};
+
+class OnlineResultScreen : public ResultScreen {
+    std::optional<AISectionBoard> board;
+    bool board_started = false;
+
+protected:
+    Screens select_screen() const override { return Screens::ONLINE_SELECT; }
+    double reveal_end_ms() override { return board ? 0.0 : ResultScreen::reveal_end_ms(); }
+    void handle_input(double current_ms) override {
+        if (!board_started) {
+            ResultScreen::handle_input(current_ms);
+        }
+    }
+
+public:
+    void on_screen_start() override;
+    Screens on_screen_end(Screens next_screen) override;
+    std::optional<Screens> update() override;
+    void draw() override;
+};

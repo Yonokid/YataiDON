@@ -61,6 +61,10 @@ namespace {
 
 } // namespace
 
+std::string android_ca_path() {
+    return ca_bundle_path();
+}
+
 cpr::SslOptions android_ca() {
     const std::string& path = ca_bundle_path();
     if (path.empty()) {

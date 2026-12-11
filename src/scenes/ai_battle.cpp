@@ -75,6 +75,7 @@ std::optional<Screens> AISongSelectScreen::update() {
         intro->input(StoryScript::DECIDE);
     }
     intro->update(current_ms);
+    allnet_indicator.update(current_ms);
     if (intro->is_done()) {
         intro.reset();
         global_data.hold_genre_voice = false;
@@ -88,6 +89,7 @@ std::optional<Screens> AISongSelectScreen::update() {
 void AISongSelectScreen::draw() {
     if (intro) {
         intro->draw();
+        allnet_indicator.draw();
         return;
     }
     SongSelectScreen::draw();
@@ -125,224 +127,41 @@ void AISongSelectScreen::draw_overlays() {
     SongSelectScreen::draw_overlays();
 }
 
-static constexpr int HUMAN = 0;
-static constexpr int AI = 1;
-
-static PlayerNum other_seat(PlayerNum seat) {
-    return seat == PlayerNum::P1 ? PlayerNum::P2 : PlayerNum::P1;
-}
-
-Player* AIGameScreen::human() const {
-    return players[global_data.player_num == PlayerNum::P1 ? 0 : 1].get();
-}
-
-Player* AIGameScreen::ai() const {
-    return players[global_data.player_num == PlayerNum::P1 ? 1 : 0].get();
-}
-
 Modifiers AIGameScreen::get_player_modifiers(PlayerNum pn) {
-    Modifiers modifiers = Game2PScreen::get_player_modifiers(global_data.player_num);
+    Modifiers modifiers = SectionBattleGame::get_player_modifiers(pn);
     if (pn != global_data.player_num) {
         modifiers.auto_play = true;
     }
-    modifiers.subdiff = global_data.session_data[static_cast<int>(global_data.player_num)].subdiff;
-    modifiers.no_kusudama = true;
     return modifiers;
 }
 
-void AIGameScreen::initialize_chart(const fs::path& song) {
-    const auto seat = static_cast<int>(global_data.player_num);
-    global_data.session_data[static_cast<int>(other_seat(global_data.player_num))] = global_data.session_data[seat];
-    Game2PScreen::initialize_chart(song);
-    start_match();
-    apply_overlay_layout();
-}
-
 void AIGameScreen::start_match() {
-    const SessionData& session = global_data.session_data[static_cast<int>(global_data.player_num)];
-    auto [notes, branch_m, branch_e, branch_n] = parser->notes_to_position(session.selected_difficulty);
-
-    std::vector<double> note_ms;
-    std::vector<double> barline_ms;
-    auto collect = [&](const NoteList& list) {
-        for (const Note& note : list.notes) {
-            if (note.type == NoteType::BARLINE) {
-                barline_ms.push_back(note.hit_ms);
-            } else if (note.type >= NoteType::DON && note.type <= NoteType::KAT_L) {
-                note_ms.push_back(note.hit_ms);
-            }
-        }
-    };
-    collect(notes);
-    for (const NoteList& section : branch_m) {
-        collect(section);
-    }
-    std::ranges::sort(note_ms);
-    std::ranges::sort(barline_ms);
-
-    section_count = ai_section_count(human()->end_time - start_delay);
-    section_starts = ai_section_starts(note_ms, barline_ms, section_count);
-
-    note_section.clear();
-    auto assign = [&](const NoteList& list) {
-        for (const Note& note : list.notes) {
-            note_section[note.index] = ai_section_of(section_starts, note.hit_ms);
-        }
-    };
-    assign(notes);
-    for (const auto* branch : {&branch_m, &branch_e, &branch_n}) {
-        for (const NoteList& section : *branch) {
-            assign(section);
-        }
-    }
-
-    for (auto& tally : tallies) {
-        tally.assign(section_count, AITally{});
-    }
-    player_total = {};
-    current_section = 0;
-    sections_won = 0;
-    match_recorded = false;
     ai_hits_seen = 0;
-    section_won.clear();
     ai_match = {};
-
     brain = AIBrain{.condition = ai_condition};
-    ai()->use_costume(AI_COSTUME);
-    ai()->autoplay_judge = [this](const Note&) {
+    opponent()->use_costume(AI_COSTUME);
+    opponent()->autoplay_judge = [this](const Note&) {
         return ai_pick_judgment(brain.rates(player_total), std::uniform_real_distribution<double>(0.0, 1.0)(rng));
     };
-    for (auto& player : players) {
-        player->hide_gogo_flame = true;
-        player->hide_puchi();
-    }
-    if (overlay) {
-        overlay->reset();
-    }
-}
-
-void AIGameScreen::apply_overlay_layout() {
-    if (!overlay_active()) {
-        return;
-    }
-    background.reset();
-    movie.reset();
-    for (auto& player : players) {
-        player->place_chara_on_stage(0.0f, 0.0f);
-        player->rainbow_arc = true;
-        player->hide_ending_anim = true;
-    }
-    human()->gauge->use_script("AIGauge", "ai_battle");
-    ai()->hide_gauge = true;
-    ai()->hide_score_counter = true;
-    ai()->hide_lane_badges();
-    ai()->use_ai_lane();
 }
 
 void AIGameScreen::on_screen_start() {
     if (global_data.mode_switch) {
         ai_condition = ai_roll_condition();
     }
-    Game2PScreen::on_screen_start();
-    tex.load_folders("game", {"ai_battle", "gauge_ai"});
-    overlay.emplace();
-    if (overlay->loaded()) {
-        overlay->reset();
-    }
-    apply_overlay_layout();
+    SectionBattleGame::on_screen_start();
 }
 
-Screens AIGameScreen::on_screen_end(Screens next_screen) {
-    overlay.reset();
-    return Game2PScreen::on_screen_end(next_screen);
-}
-
-void AIGameScreen::update_tallies() {
-    auto recount = [this](const Player& player, std::vector<AITally>& tally) {
-        tally.assign(section_count, AITally{});
-        auto section_of = [this](int index) {
-            const auto it = note_section.find(index);
-            return it == note_section.end() ? -1 : it->second;
-        };
-        for (const auto& [index, judgment] : player.get_note_judgments()) {
-            const int section = section_of(index);
-            if (section < 0) {
-                continue;
-            }
-            ai_count_judgment(tally[section], judgment);
-        }
-        for (const auto& [index, hits] : player.get_roll_hits()) {
-            const int section = section_of(index);
-            if (section >= 0) {
-                tally[section].drumroll += hits;
-            }
-        }
-    };
-    recount(*human(), tallies[HUMAN]);
-    recount(*ai(), tallies[AI]);
-    player_total = {};
-    for (const AITally& tally : tallies[HUMAN]) {
-        player_total.good += tally.good;
-        player_total.ok += tally.ok;
-        player_total.bad += tally.bad;
-    }
-}
-
-double AIGameScreen::section_end_ms(int section) const {
-    return section < static_cast<int>(section_starts.size()) ? section_starts[section] : human()->end_time;
-}
-
-int AIGameScreen::current_territory() const {
-    const int section = std::min(current_section, section_count - 1);
-    const int course = global_data.session_data[static_cast<int>(global_data.player_num)].selected_difficulty;
-    auto judged_in_section = [&](const Player& player) {
-        std::vector<std::pair<int, Judgments>> notes;
-        for (const auto& [index, judgment] : player.get_note_judgments()) {
-            const auto it = note_section.find(index);
-            if (it != note_section.end() && it->second == section) {
-                notes.emplace_back(index, judgment);
-            }
-        }
-        std::ranges::sort(notes);
-        std::vector<Judgments> judgments;
-        judgments.reserve(notes.size());
-        for (const auto& [index, judgment] : notes) {
-            judgments.push_back(judgment);
-        }
-        return judgments;
-    };
-    return ai_territory_margin(course, judged_in_section(*human()), judged_in_section(*ai()));
-}
-
-void AIGameScreen::close_finished_sections() {
-    while (current_section < section_count &&
-           (skipped || clock.position() >= section_end_ms(current_section) + Timing::BAD_EASY)) {
-        const int margin = current_territory();
-        const bool won = margin >= 0 && !skipped; // a tie goes to the player; a skip leaves the rest to the AI
-        sections_won += won;
-        section_won.push_back(won);
-        brain.on_section_end(margin);
-        if (overlay) {
-            overlay->set_section_result(current_section, won);
-        }
-        ++current_section;
-    }
-    if (current_section == section_count && !match_recorded) {
-        match_recorded = true;
-        SessionData& session = global_data.session_data[static_cast<int>(global_data.player_num)];
-        spdlog::info("AI battle over: player won {} of {} sections", sections_won, section_count);
-        record_match(session);
-        if (overlay) {
-            overlay->set_match_result(sections_won * 2 > section_count, human()->get_bad() == 0);
-        }
-    }
+void AIGameScreen::on_match_over() {
+    spdlog::info("AI battle over: player won {} of {} sections", sections_won, section_count);
+    record_match(global_data.session_data[static_cast<int>(global_data.player_num)]);
 }
 
 void AIGameScreen::record_match(const SessionData& session) {
     AIMatchResult& match = ai_match;
     match.sections.clear();
     for (int section = 0; section < section_count; ++section) {
-        const AITally& tally = tallies[HUMAN][section];
+        const AITally& tally = tallies[SELF][section];
         const bool won = section_won[section];
         match.sections.push_back({tally.good, tally.ok, tally.bad, tally.drumroll, won});
     }
@@ -371,90 +190,21 @@ void AIGameScreen::record_match(const SessionData& session) {
                              session.ai_assigned, sections);
 }
 
-// screen option ai_wait_loading_card: the chart waits behind the loading card, and nothing typed meanwhile reaches the
-// drums
-void AIGameScreen::update_loading_hold() {
-    const bool card_up = tex.options[SCO::AI_WAIT_LOADING_CARD] && transition && !transition->is_finished();
-    if (card_up != card_hold) {
-        card_hold = card_up;
-        card_up ? clock.pause(get_current_ms()) : clock.resume(get_current_ms());
-        clear_input_buffers();
-    } else if (card_up) {
-        clear_input_buffers();
-    }
-}
-
 // a skin whose overlay has handle_skip offers the skip: read from the AI's unplayed lane, as in a solo play
-void AIGameScreen::update_ai_skip() {
+void AIGameScreen::update_opponent() {
     if (!overlay_active() || !overlay->wants_skip()) {
         return;
     }
     if (skip_lane == PlayerNum::ALL && !skipped && human()->is_skip_enabled()) {
-        skip_lane = other_seat(global_data.player_num);
+        skip_lane = global_data.player_num == PlayerNum::P1 ? PlayerNum::P2 : PlayerNum::P1;
     }
-    const size_t ai_hits = ai()->input_log.size();
+    const size_t ai_hits = opponent()->input_log.size();
     skip_play_hits += ai_hits - ai_hits_seen; // only the player's own hits cancel a skip
     ai_hits_seen = ai_hits;
     update_skip();
     skip_text.reset();
     if (skip_lane != PlayerNum::ALL) {
         overlay->handle_skip(skip_count, SKIP_HITS, skipped);
-    }
-}
-
-std::optional<Screens> AIGameScreen::update() {
-    update_loading_hold();
-    auto next = Game2PScreen::update();
-    if (next || players.size() != 2) {
-        return next;
-    }
-    update_ai_skip();
-    // recounts every note each frame;
-    update_tallies();
-    close_finished_sections();
-    return next;
-}
-
-void AIGameScreen::draw() {
-    if (!overlay_active()) {
-        Game2PScreen::draw();
-        return;
-    }
-    clear_background(Color::BLACK);
-    const int territory = std::clamp(current_territory(), -AI_TERRITORY_MAX, AI_TERRITORY_MAX);
-    const double ms = get_current_ms();
-    overlay->draw_back(ms, territory);
-
-    static constexpr float CHARA_Y = 147.0f;
-    static constexpr float HUMAN_CHARA_GAP = 101.0f;
-    static constexpr float AI_CHARA_GAP = 50.0f;
-    static constexpr float CHARA_SCALE = 0.5f;
-    const float front = overlay->border_x(territory);
-    human()->move_stage_chara((front - HUMAN_CHARA_GAP) * tex.screen_scale, CHARA_Y * tex.screen_scale);
-    ai()->move_stage_chara((front + AI_CHARA_GAP) * tex.screen_scale, CHARA_Y * tex.screen_scale);
-    human()->draw_stage_chara(CHARA_SCALE);
-    ai()->draw_stage_chara(CHARA_SCALE);
-    overlay->draw_clash(ms, territory, brain.anger > 0);
-
-    const int shown_section = std::min(current_section, section_count - 1);
-    const double section_start = shown_section == 0 ? start_delay : section_starts[shown_section - 1];
-    const double section_length = std::max(1.0, section_end_ms(shown_section) - section_start);
-    const auto progress = static_cast<float>(std::clamp((clock.position() - section_start) / section_length, 0.0, 1.0));
-    overlay->draw_front(ms, current_section, section_count, progress);
-
-    draw_players();
-
-    for (const bool is_ai : {false, true}) {
-        const AITally& tally = tallies[is_ai ? AI : HUMAN][shown_section];
-        overlay->draw_scoreboard(is_ai, tally.good, tally.ok, tally.bad, tally.drumroll);
-    }
-    ai()->draw_arcs();
-    overlay->draw_finale(ms);
-    if (const SkinInfo* pos = tex.get_skin_config(SC::AI_GAME_SONG_INFO)) {
-        song_info.draw(pos->x, pos->y);
-        draw_overlay(false);
-    } else {
-        draw_overlay();
     }
 }
 

@@ -9,6 +9,7 @@
 #define ShowCursor ShowCursor_WinAPI
 #endif
 #include <cpr/cpr.h>
+#include <rapidjson/document.h>
 #ifdef _WIN32
 #undef CloseWindow
 #undef ShowCursor
@@ -447,3 +448,10 @@ private:
 };
 
 extern NetworkClient network;
+
+PlayerData player_data_from_json(const rapidjson::Value& doc);
+std::string input_log_to_json(const InputLog& log);
+std::string judge_params_to_json(const JudgeParams& params);
+std::string network_endpoint_url(const std::string& endpoint);
+std::vector<std::string> network_signed_header_lines(const std::string& method, const std::string& path,
+                                                     const std::map<std::string, std::string>& params);

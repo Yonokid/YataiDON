@@ -57,6 +57,87 @@ std::vector<std::string> NetworkClient::active_campaigns() const {
     return online && !tex.options[SCO::DISABLE_CAMPAIGNS] ? campaigns : std::vector<std::string>{};
 }
 
+PlayerData player_data_from_json(const rapidjson::Value& doc) {
+    PlayerData pd;
+    if (doc.HasMember("username") && doc["username"].IsString()) {
+        pd.username = doc["username"].GetString();
+    }
+    if (doc.HasMember("title") && doc["title"].IsString()) {
+        pd.title = doc["title"].GetString();
+    }
+    if (doc.HasMember("title_bg") && doc["title_bg"].IsInt()) {
+        pd.title_bg = doc["title_bg"].GetInt();
+    }
+    if (doc.HasMember("player_board") && doc["player_board"].IsInt()) {
+        pd.player_board = doc["player_board"].GetInt();
+    }
+    try {
+        if (doc.HasMember("chara_color_1") && doc["chara_color_1"].IsString()) {
+            pd.chara_color_1 = parse_hex_color(doc["chara_color_1"].GetString());
+        }
+        if (doc.HasMember("chara_color_2") && doc["chara_color_2"].IsString()) {
+            pd.chara_color_2 = parse_hex_color(doc["chara_color_2"].GetString());
+        }
+        if (doc.HasMember("chara_color_3") && doc["chara_color_3"].IsString()) {
+            pd.chara_color_3 = parse_hex_color(doc["chara_color_3"].GetString());
+        }
+    } catch (const std::invalid_argument&) {
+    }
+    if (doc.HasMember("chara_head_index") && doc["chara_head_index"].IsInt()) {
+        pd.chara_head_index = doc["chara_head_index"].GetInt();
+    }
+    if (doc.HasMember("chara_body_index") && doc["chara_body_index"].IsInt()) {
+        pd.chara_body_index = doc["chara_body_index"].GetInt();
+    }
+    if (doc.HasMember("chara_cos_index") && doc["chara_cos_index"].IsInt()) {
+        pd.chara_cos_index = doc["chara_cos_index"].GetInt();
+    }
+    if (doc.HasMember("chara_is_costume") && doc["chara_is_costume"].IsBool()) {
+        pd.chara_is_costume = doc["chara_is_costume"].GetBool();
+    }
+
+    if (doc.HasMember("chara_paint") && doc["chara_paint"].IsInt()) {
+        pd.chara_paint_index = doc["chara_paint"].GetInt();
+    }
+    return pd;
+}
+
+std::string judge_params_to_json(const JudgeParams& p) {
+    rapidjson::Document doc;
+    doc.SetObject();
+    rapidjson::Document::AllocatorType& allocator = doc.GetAllocator();
+    doc.AddMember("start_delay", p.start_delay, allocator);
+    doc.AddMember("parse_player", p.parse_player, allocator);
+    if (p.audio_end_ms.has_value()) {
+        doc.AddMember("audio_end_ms", *p.audio_end_ms, allocator);
+    }
+    doc.AddMember("dan", p.dan, allocator);
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+    doc.Accept(writer);
+    return buffer.GetString();
+}
+
+// [[ms, type], ...] in play order
+std::string input_log_to_json(const InputLog& log) {
+    rapidjson::Document doc;
+    doc.SetArray();
+    rapidjson::Document::AllocatorType& allocator = doc.GetAllocator();
+
+    for (const auto& [ms, type] : log) {
+        rapidjson::Value hit(rapidjson::kArrayType);
+        hit.PushBack(ms, allocator);
+        hit.PushBack(static_cast<int>(type), allocator);
+        doc.PushBack(hit, allocator);
+    }
+
+    rapidjson::StringBuffer buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+    doc.Accept(writer);
+
+    return buffer.GetString();
+}
+
 #if defined(NETWORK_ENABLED)
 
 namespace {
@@ -175,6 +256,19 @@ static std::string network_url(const std::string& endpoint) {
         base.pop_back();
     }
     return base + endpoint;
+}
+
+std::string network_endpoint_url(const std::string& endpoint) {
+    return network_url(endpoint);
+}
+
+std::vector<std::string> network_signed_header_lines(const std::string& method, const std::string& path,
+                                                     const std::map<std::string, std::string>& params) {
+    std::vector<std::string> lines;
+    for (const auto& [name, value] : signed_headers(method, path, params)) {
+        lines.push_back(name + ": " + value);
+    }
+    return lines;
 }
 
 bool NetworkClient::probe_online() {
@@ -665,42 +759,7 @@ static ReplayData parse_replay_response(const cpr::Response& response) {
         std::ranges::stable_sort(result.input_log, {}, &std::pair<double, int>::first);
     }
 
-    if (doc.HasMember("username") && doc["username"].IsString()) {
-        result.player_data.username = doc["username"].GetString();
-    }
-    if (doc.HasMember("title") && doc["title"].IsString()) {
-        result.player_data.title = doc["title"].GetString();
-    }
-    if (doc.HasMember("title_bg") && doc["title_bg"].IsInt()) {
-        result.player_data.title_bg = doc["title_bg"].GetInt();
-    }
-    if (doc.HasMember("player_board") && doc["player_board"].IsInt()) {
-        result.player_data.player_board = doc["player_board"].GetInt();
-    }
-    try {
-        if (doc.HasMember("chara_color_1") && doc["chara_color_1"].IsString()) {
-            result.player_data.chara_color_1 = parse_hex_color(doc["chara_color_1"].GetString());
-        }
-        if (doc.HasMember("chara_color_2") && doc["chara_color_2"].IsString()) {
-            result.player_data.chara_color_2 = parse_hex_color(doc["chara_color_2"].GetString());
-        }
-        if (doc.HasMember("chara_color_3") && doc["chara_color_3"].IsString()) {
-            result.player_data.chara_color_3 = parse_hex_color(doc["chara_color_3"].GetString());
-        }
-    } catch (const std::invalid_argument&) {
-    }
-    if (doc.HasMember("chara_head_index") && doc["chara_head_index"].IsInt()) {
-        result.player_data.chara_head_index = doc["chara_head_index"].GetInt();
-    }
-    if (doc.HasMember("chara_body_index") && doc["chara_body_index"].IsInt()) {
-        result.player_data.chara_body_index = doc["chara_body_index"].GetInt();
-    }
-    if (doc.HasMember("chara_cos_index") && doc["chara_cos_index"].IsInt()) {
-        result.player_data.chara_cos_index = doc["chara_cos_index"].GetInt();
-    }
-    if (doc.HasMember("chara_is_costume") && doc["chara_is_costume"].IsBool()) {
-        result.player_data.chara_is_costume = doc["chara_is_costume"].GetBool();
-    }
+    result.player_data = player_data_from_json(doc);
 
     result.ok = true;
     return result;
@@ -716,9 +775,9 @@ void NetworkClient::start_leaderboard_fetch(const std::string& hash) {
     for (const auto& [key, value] : params) {
         query.Add({key, value});
     }
-    pending_leaderboard = cpr::GetAsync(cpr::Url{network_url("/song_ranking")},
-                                        signed_headers("GET", "/song_ranking", params), query,
-                                        cpr::Timeout{5000} NETWORK_CA_OPT);
+    pending_leaderboard =
+        cpr::GetAsync(cpr::Url{network_url("/song_ranking")}, signed_headers("GET", "/song_ranking", params), query,
+                      cpr::Timeout{5000} NETWORK_CA_OPT);
 }
 
 std::optional<std::vector<RankingEntry>> NetworkClient::song_leaderboard(const std::string& hash) {
@@ -842,11 +901,11 @@ bool NetworkClient::import_scores(const std::string& access_code, const std::str
     if (!network_enabled() || is_guest_id(access_code)) {
         return false;
     }
-    cpr::Response response = cpr::Post(
-        cpr::Url{network_url("/import_scores")},
-        signed_headers("POST", "/import_scores", {{"access_code", access_code}, {"scores", scores_json}}),
-        cpr::Parameters{{"access_code", access_code}}, cpr::Payload{{"scores", scores_json}},
-        cpr::Timeout{60000} NETWORK_CA_OPT);
+    cpr::Response response =
+        cpr::Post(cpr::Url{network_url("/import_scores")},
+                  signed_headers("POST", "/import_scores", {{"access_code", access_code}, {"scores", scores_json}}),
+                  cpr::Parameters{{"access_code", access_code}}, cpr::Payload{{"scores", scores_json}},
+                  cpr::Timeout{60000} NETWORK_CA_OPT);
     if (response.status_code != 200) {
         spdlog::error("Failed to import scores: HTTP {} - {}", response.status_code, response.text);
         return false;
@@ -873,44 +932,8 @@ std::string NetworkClient::register_user(const std::string& username, const std:
     return response.text;
 }
 
-static std::string judge_params_to_json(const JudgeParams& p) {
-    rapidjson::Document doc;
-    doc.SetObject();
-    rapidjson::Document::AllocatorType& allocator = doc.GetAllocator();
-    doc.AddMember("start_delay", p.start_delay, allocator);
-    doc.AddMember("parse_player", p.parse_player, allocator);
-    if (p.audio_end_ms.has_value()) {
-        doc.AddMember("audio_end_ms", *p.audio_end_ms, allocator);
-    }
-    doc.AddMember("dan", p.dan, allocator);
-    rapidjson::StringBuffer buffer;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-    doc.Accept(writer);
-    return buffer.GetString();
-}
-
-// [[ms, type], ...] in play order
-static std::string map_to_json_impl(const InputLog& log) {
-    rapidjson::Document doc;
-    doc.SetArray();
-    rapidjson::Document::AllocatorType& allocator = doc.GetAllocator();
-
-    for (const auto& [ms, type] : log) {
-        rapidjson::Value hit(rapidjson::kArrayType);
-        hit.PushBack(ms, allocator);
-        hit.PushBack(static_cast<int>(type), allocator);
-        doc.PushBack(hit, allocator);
-    }
-
-    rapidjson::StringBuffer buffer;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-    doc.Accept(writer);
-
-    return buffer.GetString();
-}
-
 std::string NetworkClient::map_to_json(const InputLog& log) {
-    return map_to_json_impl(log);
+    return input_log_to_json(log);
 }
 
 void NetworkClient::submit_score(const std::string& hash, int difficulty, const std::string& access_code,
@@ -934,7 +957,7 @@ void NetworkClient::submit_score(const std::string& hash, int difficulty, const 
         {"bad", std::to_string(score.bad)},
         {"drumroll", std::to_string(score.drumroll)},
         {"max_combo", std::to_string(score.max_combo)},
-        {"input_log", map_to_json_impl(input_log)},
+        {"input_log", input_log_to_json(input_log)},
         {"played_at", played_at > 0 ? std::to_string(played_at) : ""},
         {"modifiers", modifiers_json},
         {"chara_is_costume", chara_is_costume ? "true" : "false"},
@@ -953,7 +976,7 @@ void NetworkClient::submit_score(const std::string& hash, int difficulty, const 
         cpr::Response response = pending_score_submit->get();
         pending_score_submit.reset();
         if (response.status_code != 200) {
-            spdlog::error("Failed to submit score: HTTP {} - {}", response.status_code, response.text);
+            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message, response.text);
         }
     }
     pending_score_submit =
@@ -1876,7 +1899,7 @@ void NetworkClient::update(double current_ms) {
         cpr::Response response = pending_score_submit->get();
         pending_score_submit.reset();
         if (response.status_code != 200) {
-            spdlog::error("Failed to submit score: HTTP {} - {}", response.status_code, response.text);
+            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message, response.text);
         }
     }
 }
@@ -1916,7 +1939,7 @@ void NetworkClient::shutdown() {
         cpr::Response response = pending_score_submit->get();
         pending_score_submit.reset();
         if (response.status_code != 200) {
-            spdlog::error("Failed to submit score: HTTP {} - {}", response.status_code, response.text);
+            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message, response.text);
         }
     }
 }

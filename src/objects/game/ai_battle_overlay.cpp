@@ -32,8 +32,8 @@ void AIBattleOverlay::draw_front(double ms, int section, int section_count, floa
     call(fn_draw_front, "AIBattleOverlay:draw_front", ms, section, section_count, progress);
 }
 
-void AIBattleOverlay::draw_scoreboard(bool is_ai, int good, int ok, int bad, int drumroll) {
-    call(fn_draw_scoreboard, "AIBattleOverlay:draw_scoreboard", is_ai, good, ok, bad, drumroll);
+void AIBattleOverlay::draw_scoreboard(bool is_ai, int good, int ok, int bad, int drumroll, bool named) {
+    call(fn_draw_scoreboard, "AIBattleOverlay:draw_scoreboard", is_ai, good, ok, bad, drumroll, named);
 }
 
 void AIBattleOverlay::draw_clash(double ms, int territory, bool angry) {

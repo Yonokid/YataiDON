@@ -54,6 +54,7 @@
 #include "scenes/kinotake_result.h"
 #include "scenes/loading.h"
 #include "scenes/onboarding.h"
+#include "scenes/online_battle.h"
 #include "scenes/result.h"
 #include "scenes/result_2p.h"
 #include "scenes/retry_game.h"
@@ -268,6 +269,8 @@ static bool screen_fade_applies(Screens from, Screens to) {
     case Screens::AI_RESULT:
     case Screens::BATTLE_GAME:
     case Screens::BATTLE_RESULT:
+    case Screens::ONLINE_GAME:
+    case Screens::ONLINE_RESULT:
     case Screens::RESULT:
     case Screens::RESULT_2P:
     case Screens::WAIWAI_GAME:
@@ -318,6 +321,9 @@ static void populate_screens(std::unordered_map<Screens, std::unique_ptr<Screen>
         {Screens::BATTLE_SELECT, make_screen<BattleSongSelectScreen>},
         {Screens::BATTLE_GAME, make_screen<BattleGameScreen>},
         {Screens::BATTLE_RESULT, make_screen<BattleResultScreen>},
+        {Screens::ONLINE_SELECT, make_screen<OnlineSongSelectScreen>},
+        {Screens::ONLINE_GAME, make_screen<OnlineGameScreen>},
+        {Screens::ONLINE_RESULT, make_screen<OnlineResultScreen>},
         {Screens::LOADING, make_screen<LoadingScreen>},
         {Screens::GAME, make_screen<GameScreen>},
         {Screens::GAME_2P, make_screen<Game2PScreen>},
