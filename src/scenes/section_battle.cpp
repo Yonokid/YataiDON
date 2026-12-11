@@ -76,6 +76,7 @@ void SectionBattleGame::start_sections() {
     player_total = {};
     current_section = 0;
     sections_won = 0;
+    sections_lost = 0;
     match_over = false;
     section_won.clear();
 
@@ -182,8 +183,10 @@ void SectionBattleGame::close_finished_sections() {
     while (current_section < section_count && (skipped || std::min(clock.position(), opponent_through_ms()) >=
                                                               section_end_ms(current_section) + Timing::BAD_EASY)) {
         const int margin = current_territory();
-        const bool won = margin >= 0 && !skipped; // a tie goes to the player; a skip leaves the rest to the opponent
+        // a skip leaves the rest to the opponent
+        const bool won = !skipped && (margin > 0 || (margin == 0 && tied_section_won()));
         sections_won += won;
+        sections_lost += skipped || margin < 0;
         section_won.push_back(won);
         on_section_closed(margin);
         if (overlay) {
@@ -195,7 +198,7 @@ void SectionBattleGame::close_finished_sections() {
         match_over = true;
         on_match_over();
         if (overlay) {
-            overlay->set_match_result(sections_won * 2 > section_count, human()->get_bad() == 0);
+            overlay->set_match_result(match_won(), human()->get_bad() == 0);
         }
     }
 }

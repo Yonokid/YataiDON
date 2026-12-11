@@ -23,6 +23,7 @@ protected:
     int section_count = 0;
     int current_section = 0;
     int sections_won = 0;
+    int sections_lost = 0;
     bool match_over = false;
     std::vector<bool> section_won;
 
@@ -40,6 +41,8 @@ protected:
     virtual bool shows_opponent_name() const { return false; }
     // chart time the opponent's lane is final up to; a section closes only once both sides are past it
     virtual double opponent_through_ms() const { return std::numeric_limits<double>::infinity(); }
+    virtual bool tied_section_won() const { return true; }
+    virtual bool match_won() const { return sections_won * 2 > section_count; }
 
     void update_tallies();
     void close_finished_sections();
