@@ -44,6 +44,7 @@ class OnlineGameScreen : public SectionBattleGame {
     std::unique_ptr<OutlinedText> left_text;
 
     void hold_until_start();
+    double shared_start_ms() const;
     void send_inputs(bool force);
 
 protected:
