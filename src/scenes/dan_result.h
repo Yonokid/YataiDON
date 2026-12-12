@@ -23,6 +23,7 @@ private:
     CoinOverlay coin_overlay;
     FadeAnimation* fade_out = nullptr;
     FadeAnimation* page2_fade = nullptr;
+    std::optional<Screens> credit_next; // set once the back key ends the credit
 
     std::optional<ResultBackground> background;
     std::optional<DanResultDraw> draw_seq;

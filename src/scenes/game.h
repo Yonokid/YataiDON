@@ -51,6 +51,7 @@ protected:
     virtual PlayerNum restart_player_num() const { return global_data.player_num; }
     virtual Screens select_screen() const { return Screens::SONG_SELECT; }
     virtual Screens result_screen() const { return Screens::RESULT; }
+    virtual bool is_online_battle() const { return false; }
 
     PauseMenu pause_menu;
     bool pause_used = false;

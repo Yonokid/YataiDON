@@ -71,6 +71,7 @@ class AIResultScreen : public ResultScreen {
     bool board_started = false;
 
 protected:
+    bool owns_back_key() const override { return board.has_value(); }
     Screens select_screen() const override { return Screens::AI_SELECT; }
     double reveal_end_ms() override;
     // confirm presses are consumed on read, so the base must not see them once the board has the drum

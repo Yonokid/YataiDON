@@ -305,6 +305,13 @@ std::optional<Screens> WaiwaiResultScreen::update() {
     for (auto& chara : charas) {
         chara->update(current_ms);
     }
+    // the base back-key check is gated on reveal_end_ms(), and the reveal ending leaves the screen at once
+    if (fade_out && !exiting() && skip_enabled_ms > 0 && current_ms >= skip_enabled_ms &&
+        check_key_pressed(global_data.config->keys.back_key)) {
+        quitting = true;
+        start_fade_out();
+        audio.play_sound("don", VolumePreset::HITSOUND);
+    }
     update_input_and_timeout(current_ms);
     if (overlay && fade_in->is_finished()) {
         overlay->update(current_ms, skipped_time > 0 ? 1 : 0);

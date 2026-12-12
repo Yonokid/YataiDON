@@ -1139,13 +1139,18 @@ void NetworkClient::submit_don_points(int seat, const std::string& access_code, 
                         cpr::Timeout{5000} NETWORK_CA_OPT)});
 }
 
-void NetworkClient::submit_medals(int seat, const std::string& access_code) {
+void NetworkClient::submit_medals(int seat, const std::string& access_code, bool online_battle) {
     if (!network_enabled() || is_guest_id(access_code) || !online || seat < 0 || seat > 1) {
         return;
     }
+    std::map<std::string, std::string> params{{"access_code", access_code}};
+    cpr::Parameters query{{"access_code", access_code}};
+    if (online_battle) {
+        params["online_battle"] = "true";
+        query.Add({"online_battle", "true"});
+    }
     pending_medals.emplace_back(seat, cpr::PostAsync(cpr::Url{network_url("/medals")},
-                                                     signed_headers("POST", "/medals", {{"access_code", access_code}}),
-                                                     cpr::Parameters{{"access_code", access_code}},
+                                                     signed_headers("POST", "/medals", params), query,
                                                      cpr::Timeout{5000} NETWORK_CA_OPT));
     medal_seats[seat].submitted++;
     reward_shop_pending_count_++;
@@ -1998,7 +2003,7 @@ std::optional<std::string> NetworkClient::take_song_jump_result() {
 }
 void NetworkClient::submit_kinotake(int, const std::string&, int, int, bool, bool) {}
 void NetworkClient::submit_don_points(int, const std::string&, int, const std::string&) {}
-void NetworkClient::submit_medals(int, const std::string&) {}
+void NetworkClient::submit_medals(int, const std::string&, bool) {}
 void NetworkClient::submit_revive_result(const std::string&, bool) {}
 void NetworkClient::submit_ai_battle(const std::string&, const std::string&, int, int, bool, bool, const std::string&) {
 }

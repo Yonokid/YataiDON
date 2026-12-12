@@ -59,6 +59,7 @@ class OnlineGameScreen : public SectionBattleGame {
 protected:
     Screens select_screen() const override { return Screens::ONLINE_SELECT; }
     Screens result_screen() const override { return Screens::ONLINE_RESULT; }
+    bool is_online_battle() const override { return true; }
     Modifiers get_player_modifiers(PlayerNum pn) override;
     bool shows_opponent_name() const override { return true; }
     void start_match() override;
@@ -82,6 +83,7 @@ class OnlineResultScreen : public ResultScreen {
     bool board_started = false;
 
 protected:
+    bool owns_back_key() const override { return board.has_value(); }
     Screens select_screen() const override { return Screens::ONLINE_SELECT; }
     double reveal_end_ms() override { return board ? 0.0 : ResultScreen::reveal_end_ms(); }
     void handle_input(double current_ms) override {
