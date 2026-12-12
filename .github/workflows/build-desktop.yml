@@ -376,6 +376,15 @@ jobs:
             -d release/YataiDON-macOS/lib \
             -p @executable_path/lib
 
+          # dylibbundler rewrites every rpath to the same value; dyld aborts on duplicates.
+          for binary in release/YataiDON-macOS/YataiDON release/YataiDON-macOS/lib/*.dylib; do
+            n=$(otool -l "$binary" | grep -c 'path @executable_path/lib/ ' || true)
+            for ((; n > 1; n--)); do
+              install_name_tool -delete_rpath @executable_path/lib/ "$binary"
+            done
+            codesign --force -s - "$binary"
+          done
+
           if otool -L build/bin/YataiDON | grep -q 'libnfc'; then
             test -n "$(find release/YataiDON-macOS/lib -name 'libnfc*.dylib' -print -quit)"
           fi
