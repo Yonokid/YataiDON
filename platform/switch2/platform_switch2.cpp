@@ -466,6 +466,8 @@ bool platform_offers_setting(std::string_view path, std::string_view value) {
     return path != "video/target_fps" || value.empty() || value == "60" || value == "120";
 }
 
+void platform_config_defaults(Config&) {}
+
 void platform_load_config(Config& config, const toml::table& file) {
     config.keys.gamepad_menu_layout = file["keys"]["gamepad_menu_layout"].value_or(true);
     const int layout_version = file["switch"]["controller_layout_version"].value_or(0);
