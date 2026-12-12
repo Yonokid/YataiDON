@@ -1,6 +1,6 @@
 #include "ai_section_result.h"
 
-AISectionBoard::AISectionBoard(const AIMatchResult& match) {
+AISectionBoard::AISectionBoard(const AIMatchResult& match, bool players_page) {
     if (!script_manager.lua) {
         return;
     }
@@ -10,7 +10,8 @@ AISectionBoard::AISectionBoard(const AIMatchResult& match) {
         sections.add(
             lua.create_table_with("good", s.good, "ok", s.ok, "bad", s.bad, "drumroll", s.drumroll, "won", s.won));
     }
-    if (!load("AISectionBoard", "ai_section_result", lua.create_table_with("sections", sections, "won", match.won))) {
+    if (!load("AISectionBoard", "ai_section_result",
+              lua.create_table_with("sections", sections, "won", match.won, "players_page", players_page))) {
         return;
     }
     fn_begin = lua_object["begin"];
@@ -20,6 +21,10 @@ AISectionBoard::AISectionBoard(const AIMatchResult& match) {
     fn_draw_background = lua_object["draw_background"];
     fn_draw = lua_object["draw"];
     fn_is_done = lua_object["is_done"];
+}
+
+bool AISectionBoard::showing_players() {
+    return lua_object.valid() && lua_object["mode"].get_or<std::string>("") == "players";
 }
 
 void AISectionBoard::begin(const AIBattleProgress& progress) {

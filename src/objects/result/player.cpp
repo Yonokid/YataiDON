@@ -8,11 +8,11 @@
 #include "../../libs/file/scores.h"
 #include "../../libs/network/network.h"
 
-ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p)
+ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const PlayerData* profile)
     : player_num(player_num), has_2p(has_2p), is_2p(is_2p) {
     PlayerSoundScope audio_owner(player_num);
     std::string player_id = get_player_id(player_num);
-    auto pd = scores_manager.get_player_data(player_id);
+    auto pd = profile ? std::optional(*profile) : scores_manager.get_player_data(player_id);
 
     chara = make_chara_from_player_data(pd ? &*pd : nullptr); // 2P stands below 1P, facing the same way
     if (pd) {

@@ -40,7 +40,8 @@ class ResultPlayer : public LuaScript {
 
 public:
     ResultPlayer() = default;
-    ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p);
+    // profile: a player who isn't on this machine
+    ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const PlayerData* profile = nullptr);
     void update(double current_ms, bool fade_in_finished, bool is_skipped);
     void draw();
     void draw_song_info(const std::string& title, const std::string& subtitle, int song_number);

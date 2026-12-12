@@ -14,12 +14,13 @@ class AISectionBoard : public LuaScript {
     sol::protected_function fn_is_done;
 
 public:
-    explicit AISectionBoard(const AIMatchResult& match);
+    explicit AISectionBoard(const AIMatchResult& match, bool players_page = false);
     bool unavailable() const { return !fn_update.valid(); }
     void begin(const AIBattleProgress& progress);
     void update(double current_ms);
     bool decide();
     bool toggle();
+    bool showing_players();
     void draw_background();
     void draw();
     bool is_done();
