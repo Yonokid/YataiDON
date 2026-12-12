@@ -725,6 +725,11 @@ if(NOT EMSCRIPTEN)  # no curl/SSL on web; browser build has no cpr users
   # cannot build against OpenSSL 4. iOS keeps it: Secure Transport is gone from newer curl.
   if(NOT IOS)
     set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
+    # HTTP_ONLY also disables WebSockets in newer curl, so list the protocols to drop instead
+    set(CPR_ENABLE_CURL_HTTP_ONLY OFF CACHE BOOL "" FORCE)
+    foreach(proto DICT FILE FTP GOPHER IMAP LDAP LDAPS MQTT POP3 RTSP SMTP TELNET TFTP)
+      set(CURL_DISABLE_${proto} ON CACHE BOOL "" FORCE)
+    endforeach()
     FetchContent_Declare(curl
         URL        https://github.com/curl/curl/releases/download/curl-8_21_0/curl-8.21.0.tar.xz
         URL_HASH   SHA256=aa1b66a70eace83dc624508745646c08ae561de512ab403adffb93ac87fc72e6
