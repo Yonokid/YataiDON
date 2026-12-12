@@ -81,6 +81,11 @@ public:
 class OnlineResultScreen : public ResultScreen {
     std::optional<AISectionBoard> board;
     bool board_started = false;
+    // the board's third page: both score panels, laid out as a 2P result
+    std::deque<ResultPlayer> versus;
+    std::optional<ResultBackground> versus_background;
+
+    void make_versus();
 
 protected:
     bool owns_back_key() const override { return board.has_value(); }

@@ -838,6 +838,12 @@ Screens OnlineGameScreen::on_screen_end(Screens next_screen) {
         update_tallies();
         close_finished_sections();
     }
+    if (next_screen == Screens::ONLINE_RESULT && players.size() == 2) {
+        // end_song read the opponent's lane while their last hits could still be on the way
+        ResultData result = opponent()->get_result_score();
+        result.prev_score = result.score; // no high score mark for them
+        global_data.session_data[static_cast<int>(opponent()->player_num)].result_data = result;
+    }
     match_socket.close(); // a match left before its end is the opponent's forfeit win
     left_text.reset();
     audio.mute_player_sounds(0);
@@ -856,12 +862,14 @@ void OnlineResultScreen::on_screen_start() {
     allow_retry = false;
     board.reset();
     board_started = false;
+    versus.clear();
+    versus_background.reset();
     if (online_result.sections.empty() || !script_manager.has_lua_script("ai_section_result")) {
         return;
     }
     audio.stop_sound("bgm");
     audio.load_screen_sounds("ai_section_result");
-    board.emplace(online_result);
+    board.emplace(online_result, true);
     if (board->unavailable()) {
         board.reset();
         audio.play_sound("bgm", VolumePreset::MUSIC);
@@ -875,8 +883,18 @@ void OnlineResultScreen::on_screen_start() {
 
 Screens OnlineResultScreen::on_screen_end(Screens next_screen) {
     board.reset();
+    versus.clear();
+    versus_background.reset();
     online_result = {};
     return ResultScreen::on_screen_end(next_screen);
+}
+
+void OnlineResultScreen::make_versus() {
+    versus_background.emplace(PlayerNum::TWO_PLAYER, tex.screen_width);
+    for (const PlayerNum seat : {PlayerNum::P1, PlayerNum::P2}) {
+        versus.emplace_back(seat, true, seat == PlayerNum::P2,
+                            seat == global_data.player_num ? nullptr : &online.opponent);
+    }
 }
 
 std::optional<Screens> OnlineResultScreen::update() {
@@ -908,6 +926,14 @@ std::optional<Screens> OnlineResultScreen::update() {
     } else if ((is_l_kat_pressed(seat) || is_r_kat_pressed(seat)) && board->toggle()) {
         audio.play_sound("kat", VolumePreset::HITSOUND);
     }
+    if (board->showing_players()) {
+        if (versus.empty()) {
+            make_versus();
+        }
+        for (auto& player : versus) {
+            player.update(now, true, true);
+        }
+    }
     if (board->is_done()) {
         begin_exit();
         clear_input_buffers();
@@ -920,9 +946,17 @@ void OnlineResultScreen::draw() {
         ResultScreen::draw();
         return;
     }
-    board->draw_background();
-    draw_song_info();
-    draw_players();
+    if (board->showing_players() && !versus.empty()) {
+        versus_background->draw();
+        draw_song_info();
+        for (auto& player : versus) {
+            player.draw();
+        }
+    } else {
+        board->draw_background();
+        draw_song_info();
+        draw_players();
+    }
     board->draw();
     draw_overlay();
 }

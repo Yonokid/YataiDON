@@ -103,7 +103,8 @@ public:
         Screens::CAMPAIGN,      Screens::TOTAL_RESULT,  Screens::REWARD_SHOP,     Screens::WAIWAI_SONG_SELECT,
         Screens::WAIWAI_GAME,   Screens::WAIWAI_RESULT, Screens::WAIWAI_TUTORIAL, Screens::WAIWAI_RETRY_GAME,
         Screens::AI_SELECT,     Screens::AI_GAME,       Screens::AI_RESULT,       Screens::BATTLE_SELECT,
-        Screens::BATTLE_GAME,   Screens::BATTLE_RESULT};
+        Screens::BATTLE_GAME,   Screens::BATTLE_RESULT, Screens::ONLINE_SELECT,   Screens::ONLINE_GAME,
+        Screens::ONLINE_RESULT};
 
     void clear_selection() {
         commit_edit();
