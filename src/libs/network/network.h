@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <rapidjson/document.h>
 #include <set>
 #include <string>
 #include <thread>

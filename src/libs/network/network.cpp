@@ -976,7 +976,8 @@ void NetworkClient::submit_score(const std::string& hash, int difficulty, const 
         cpr::Response response = pending_score_submit->get();
         pending_score_submit.reset();
         if (response.status_code != 200) {
-            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message, response.text);
+            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message,
+                          response.text);
         }
     }
     pending_score_submit =
@@ -1899,7 +1900,8 @@ void NetworkClient::update(double current_ms) {
         cpr::Response response = pending_score_submit->get();
         pending_score_submit.reset();
         if (response.status_code != 200) {
-            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message, response.text);
+            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message,
+                          response.text);
         }
     }
 }
@@ -1939,7 +1941,8 @@ void NetworkClient::shutdown() {
         cpr::Response response = pending_score_submit->get();
         pending_score_submit.reset();
         if (response.status_code != 200) {
-            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message, response.text);
+            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message,
+                          response.text);
         }
     }
 }
