@@ -721,6 +721,12 @@ if(NOT EMSCRIPTEN)  # no curl/SSL on web; browser build has no cpr users
   endif()
 
   set(ENABLE_WEBSOCKETS ON CACHE BOOL "" FORCE)
+  # cpr pins curl 8.10.1, whose curl_ws_send corrupts frames when the socket buffer fills
+  FetchContent_Declare(curl
+      URL        https://github.com/curl/curl/releases/download/curl-8_15_0/curl-8.15.0.tar.xz
+      URL_HASH   SHA256=6cd0a8a5b126ddfda61c94dc2c3fc53481ba7a35461cf7c5ab66aa9d6775b609
+      USES_TERMINAL_DOWNLOAD TRUE
+  )
   FetchContent_Declare(
       cpr
       GIT_REPOSITORY https://github.com/libcpr/cpr.git
