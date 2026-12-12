@@ -355,6 +355,7 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS="-L$(brew --prefix)/lib" \
             -DYATAIDON_LIBNFC=${{ secrets.NETWORK_URL != '' && secrets.NETWORK_AUTH_KEY != '' && 'ON' || 'OFF' }} \
             -DYATAIDON_UPDATE_CHECK=ON \
+            -DYATAIDON_GFX_BACKEND=bgfx \
             -DNETWORK_URL="${{ secrets.NETWORK_URL }}" \
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
