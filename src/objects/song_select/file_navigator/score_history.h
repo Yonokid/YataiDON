@@ -20,4 +20,5 @@ public:
 private:
     sol::protected_function fn_update, fn_draw, fn_set_ranking;
     std::vector<std::pair<int, std::string>> rank_queue; // (difficulty, hash) still to fetch
+    bool panel_shown = false;
 };

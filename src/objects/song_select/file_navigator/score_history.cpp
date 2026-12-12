@@ -51,7 +51,7 @@ ScoreHistory::ScoreHistory(const std::array<std::optional<Score>, 5>& scores, co
 }
 
 void ScoreHistory::update(double current_ms) {
-    if (!rank_queue.empty() && fn_set_ranking.valid()) {
+    if (panel_shown && !rank_queue.empty() && fn_set_ranking.valid()) {
         const auto& [diff, hash] = rank_queue.front();
         if (auto board = network.song_leaderboard(hash)) {
             sol::state& lua = *script_manager.lua;
@@ -68,5 +68,6 @@ void ScoreHistory::update(double current_ms) {
     call(fn_update, "ScoreHistory:update", current_ms);
 }
 void ScoreHistory::draw(double open_ms) {
+    panel_shown = open_ms >= 3000; // same delay as score_history.lua
     call(fn_draw, "ScoreHistory:draw", open_ms);
 }
