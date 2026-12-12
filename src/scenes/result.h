@@ -43,6 +43,7 @@ protected:
     virtual void handle_input(double current_ms);
 
     virtual bool run_failed() const;
+    virtual bool owns_back_key() const { return false; } // a result board reads it instead
     virtual Screens select_screen() const { return Screens::SONG_SELECT; }
     bool retry_pending() const;
     bool exiting() const;

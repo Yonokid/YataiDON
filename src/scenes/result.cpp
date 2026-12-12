@@ -142,7 +142,7 @@ void ResultScreen::update_input_and_timeout(double current_ms) {
     }
 
     if (skip_enabled_ms > 0 && current_ms >= skip_enabled_ms) {
-        if (check_key_pressed(global_data.config->keys.back_key) && reveal_end_ms() > 0) {
+        if (!owns_back_key() && check_key_pressed(global_data.config->keys.back_key) && reveal_end_ms() > 0) {
             quitting = true;
             start_fade_out();
             audio.play_sound("don", VolumePreset::HITSOUND);

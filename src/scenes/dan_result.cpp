@@ -9,6 +9,7 @@
 #include "../libs/input/input.h"
 #include "../libs/network/network.h"
 #include "../objects/entry/player.h"
+#include "total_result.h"
 
 // the shoudan celebration and the congrats popup are skin art: a skin without the folder skips them
 static bool has_dan_result_art(const char* subset) {
@@ -57,6 +58,7 @@ void DanResultScreen::on_screen_start() {
     audio.play_sound("announce", VolumePreset::VOICE);
     audio.play_sound("partial_intro", VolumePreset::SOUND);
 
+    credit_next.reset();
     fade_out = tex.require_animation<FadeAnimation>(0);
     page2_fade = tex.require_animation<FadeAnimation>(1);
     is_page2 = false;
@@ -258,7 +260,19 @@ void DanResultScreen::handle_input(double current_ms) {
     const int song_count = static_cast<int>(sd.dan_result_data.songs.size());
     const double page1_end = song_count > 0 ? (40 + (song_count - 1) * 25) * FRAME_MS + SONG_SLIDE_MS : 0.0;
 
-    if (on_page < WAIT_TIME_MS) {
+    if (on_page < WAIT_TIME_MS || credit_next || fade_out->is_started) {
+        return;
+    }
+
+    if (check_key_pressed(global_data.config->keys.back_key)) {
+        credit_next = begin_total_result();
+        audio.play_sound("don", VolumePreset::HITSOUND);
+        if (*credit_next == Screens::GAME_OVER && game_over_overlay()) {
+            game_over.start();
+            audio.stop_sound("bgm");
+        } else {
+            fade_out->start();
+        }
         return;
     }
 
@@ -464,12 +478,13 @@ std::optional<Screens> DanResultScreen::update() {
     }
 
     const double congrats_end_ms = has_staffroll ? STAFFROLL_END_MS : CONGRATS_END_MS;
-    if (congrats_showing && current_ms - congrats_start_ms >= congrats_end_ms && !fade_out->is_started) {
+    if (congrats_showing && current_ms - congrats_start_ms >= congrats_end_ms && !credit_next &&
+        !fade_out->is_started) {
         fade_out->start();
     }
 
     if (fade_out->is_finished) {
-        return on_screen_end(Screens::DAN_SELECT);
+        return on_screen_end(credit_next.value_or(Screens::DAN_SELECT));
     }
 
     return std::nullopt;

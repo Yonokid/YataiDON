@@ -336,7 +336,7 @@ public:
     }
     const DonSeat& don_seat(int seat) const { return don_seats[seat]; }
     void reset_don_points() { don_seats[0] = {}, don_seats[1] = {}; }
-    void submit_medals(int seat, const std::string& access_code);
+    void submit_medals(int seat, const std::string& access_code, bool online_battle);
     void submit_revive_result(const std::string& access_code, bool success);
     const MedalSeat& medal_seat(int seat) const { return medal_seats[seat]; }
     void reset_medals() { medal_seats[0] = {}, medal_seats[1] = {}; }
