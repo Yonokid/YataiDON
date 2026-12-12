@@ -28,7 +28,7 @@
 #include "../../src/libs/input/ime_ui.h"
 #include "../../src/platform/platform.h"
 
-extern "C" PFN_vkVoidFunction vk_icdGetInstanceProcAddr(VkInstance instance, const char* name) {
+extern "C" __attribute__((weak)) PFN_vkVoidFunction vk_icdGetInstanceProcAddr(VkInstance instance, const char* name) {
     return vkGetInstanceProcAddr(instance, name);
 }
 
