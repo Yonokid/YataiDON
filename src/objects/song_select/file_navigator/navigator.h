@@ -115,7 +115,7 @@ private:
     void setup_back_box(const fs::path& path, bool has_children, const BaseBox* from = nullptr);
 
     void request_directory(const fs::path& path);
-    void clear_directory_state();
+    void clear_directory_state(bool keep_genre_bg = false);
     void load_all_roots();
     fs::path resolve_start_path();
     void load_start_folder();
@@ -139,6 +139,7 @@ public:
     bool hide_collections = false;       // guests only: no collection folders, favorites or recent
     bool ai_assigned = false;            // AI battle rank 10: show the assigned songs folder
     std::vector<fs::path> online_shared; // online battle host: songs both players own
+    bool remote = false;                 // online battle guest: boxes built from the host's view, not from disk
     bool waiwai = false;
     bool is_2p = false;
     bool inline_streaming = false;
@@ -167,6 +168,16 @@ public:
     void cancel_diff_sort();
     void load_current_directory(fs::path path);
     bool close_folder(); // false: not inside one
+    // folder: the inline-open folder whose songs are boxes[first, first + count), drawn inside its genre frame
+    void show_remote(std::vector<std::unique_ptr<BaseBox>> boxes, int cursor,
+                     std::unique_ptr<FolderBox> folder = nullptr, int first = 0, int count = 0);
+    void end_remote();
+    const std::vector<std::unique_ptr<BaseBox>>& boxes() const { return items; }
+    int cursor() const { return open_index; }
+    bool folder_closing() const { return inline_state && inline_state->fading_out; }
+    const InlineState* open_folder() const {
+        return inline_state && !inline_state->fading_out ? &*inline_state : nullptr;
+    }
     bool jump_to_song(const std::string& hash);
     bool jump_to_song_path(const fs::path& song_path);
     void enter_diff_select();

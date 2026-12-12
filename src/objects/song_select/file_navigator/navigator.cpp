@@ -105,13 +105,15 @@ bool Navigator::swap_is_early(int begin_id) const {
     return (get_current_ms() - wheel_leg_ms) < kSwapDelayMs * duration_scale;
 }
 
-void Navigator::clear_directory_state() {
+void Navigator::clear_directory_state(bool keep_genre_bg) {
     cancel_loading();
     is_inline = false;
     inline_state.reset();
     pending_inline_path.reset();
     pending_inline_folder = nullptr;
-    genre_bg.reset();
+    if (!keep_genre_bg) {
+        genre_bg.reset();
+    }
     inline_streaming = false;
     items.clear();
     open_index = 0;
@@ -632,7 +634,7 @@ void Navigator::invalidate_folder_summaries() {
 }
 
 void Navigator::request_folder_summaries() {
-    if (is_processing || inline_streaming || pending_inline_path || summary_loading || synchronous_load) {
+    if (remote || is_processing || inline_streaming || pending_inline_path || summary_loading || synchronous_load) {
         return;
     }
 
@@ -1088,6 +1090,51 @@ bool Navigator::close_folder() {
         return true;
     }
     return false;
+}
+
+void Navigator::show_remote(std::vector<std::unique_ptr<BaseBox>> boxes, int cursor, std::unique_ptr<FolderBox> folder,
+                            int first, int count) {
+    const bool already_open = folder && inline_state && !inline_state->fading_out && genre_bg;
+    const bool popping_out = !folder && genre_bg && genre_bg->phase() == GenreBG::Phase::POP_OUT;
+    clear_directory_state(popping_out);
+    remote = true;
+    items = std::move(boxes);
+    open_index = items.empty() ? 0 : std::clamp(cursor, 0, static_cast<int>(items.size()) - 1);
+    bg_genre_pending = true;
+    if (folder && first >= 0 && count >= 0 && first + count <= std::ssize(items)) {
+        genre_bg.emplace(folder->text_name, folder->back_color, folder->texture_index);
+        if (already_open) {
+            genre_bg->settle();
+        } else {
+            for (int i = first; i < first + count; i++) {
+                items[i]->fade_in(450); // after the frame pops in, as the host's songs stream in
+            }
+        }
+        InlineState state;
+        state.folder_index = std::max(0, first - 1);
+        state.first_song_index = first;
+        state.songs_count = count;
+        state.saved_folder_box = std::move(folder);
+        inline_state = std::move(state);
+        is_inline = true;
+        genre_bg_start = std::max(0, first - 1);
+        genre_bg_end = first + count - 1;
+    }
+    set_positions(true, 0);
+    if (!items.empty()) {
+        items[open_index]->expand_box();
+    }
+    is_processing = false;
+}
+
+void Navigator::end_remote() {
+    if (!remote) {
+        return;
+    }
+    clear_directory_state();
+    is_processing = false;
+    remote = false;
+    is_init = false;
 }
 
 bool Navigator::jump_to_song(const std::string& hash) {

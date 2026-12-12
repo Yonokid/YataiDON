@@ -13,8 +13,8 @@ NetworkMsg::NetworkMsg() {
     fn_hide = lua_object["hide"];
 }
 
-void NetworkMsg::show(const std::string& label) {
-    set_modal_input_lock(available);
+void NetworkMsg::show(const std::string& label, bool lock_input) {
+    set_modal_input_lock(available && lock_input);
     call(fn_show, "NetworkMsg:show", label);
 }
 void NetworkMsg::hide() {
