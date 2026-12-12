@@ -3,6 +3,12 @@
 #include "../libs/gfx.h"
 #include "../libs/input/ime_ui.h"
 #include "platform.h"
+#ifdef YATAIDON_HAS_WINDOW_ICON
+#include "../libs/gfx/sdl_compat.h"
+
+extern const unsigned char window_icon_png[];
+extern const size_t window_icon_png_size;
+#endif
 #if defined(__GLIBC__) || defined(__ANDROID__)
 #include <malloc.h>
 #elif defined(__APPLE__)
@@ -67,6 +73,15 @@ float platform_supersample() {
 void platform_init_window() {
     ime_ui_set_hint();
     init_window(1280, 720, "YataiDON");
+#ifdef YATAIDON_HAS_WINDOW_ICON
+    Image icon = load_image_from_memory({window_icon_png, window_icon_png_size});
+    if (SDL_Surface* surface =
+            SDL_CreateSurfaceFrom(icon.width, icon.height, SDL_PIXELFORMAT_RGBA32, icon.data, icon.width * 4)) {
+        SDL_SetWindowIcon(main_window(), surface);
+        SDL_DestroySurface(surface);
+    }
+    unload_image(icon);
+#endif
     ime_ui_install();
 }
 

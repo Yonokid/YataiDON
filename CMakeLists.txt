@@ -265,6 +265,24 @@ add_custom_command(
 )
 target_sources(${PROJECT_NAME} PRIVATE ${_default_font_cpp})
 
+# Executable icon: Windows embeds it in the .exe; Linux/macOS binaries cannot, so the window sets it
+if(WIN32)
+  enable_language(RC)
+  target_sources(${PROJECT_NAME} PRIVATE platform/desktop/icon.rc)
+elseif(UNIX AND NOT ANDROID AND NOT IOS AND NOT EMSCRIPTEN AND NOT YATAIDON_USE_SDL2)
+  set(_icon ${CMAKE_SOURCE_DIR}/platform/desktop/icon.png)
+  set(_icon_cpp ${CMAKE_BINARY_DIR}/generated/window_icon_png.cpp)
+  add_custom_command(
+    OUTPUT ${_icon_cpp}
+    COMMAND ${CMAKE_COMMAND} -DIN=${_icon} -DOUT=${_icon_cpp} -DNAME=window_icon_png
+            -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${_icon} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+    VERBATIM
+  )
+  target_sources(${PROJECT_NAME} PRIVATE ${_icon_cpp})
+  target_compile_definitions(${PROJECT_NAME} PRIVATE YATAIDON_HAS_WINDOW_ICON)
+endif()
+
 if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
   target_link_libraries(${PROJECT_NAME} PRIVATE raylib)
 else()
