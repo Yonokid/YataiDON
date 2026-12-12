@@ -13,6 +13,8 @@
 #include "../libs/input/input.h"
 #include "../libs/network/network.h"
 #include "../libs/network/online_socket.h"
+#include "../objects/song_select/file_navigator/box_back.h"
+#include "../objects/song_select/file_navigator/box_folder.h"
 
 namespace {
     constexpr double SYNC_INTERVAL_MS = 50.0;
@@ -34,6 +36,7 @@ namespace {
         std::optional<std::chrono::steady_clock::time_point> start_at;
         InputLog inputs; // chart time without start_delay, as sent
         double through_ms = NO_PROGRESS;
+        std::vector<std::string> views; // guest: the host's song select, applied in order
     };
 
     OnlineSocket match_socket;
@@ -89,6 +92,8 @@ namespace {
                 online.song.emplace(doc["hash"].GetString(), doc["difficulty"].GetInt());
             } else if (type == "start" && is_int(doc, "in_ms")) {
                 online.start_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(doc["in_ms"].GetInt());
+            } else if (type == "view") {
+                online.views.push_back(raw);
             } else if (type == "inputs") {
                 read_inputs(doc);
             } else if (type == "opponent_left") {
@@ -114,6 +119,208 @@ namespace {
         return buffer.GetString();
     }
 
+    using JsonWriter = rapidjson::Writer<rapidjson::StringBuffer>;
+
+    void write_string(JsonWriter& writer, const std::string& text) {
+        writer.String(text.c_str(), static_cast<rapidjson::SizeType>(text.size()));
+    }
+
+    void write_color(JsonWriter& writer, const Color& color) {
+        writer.StartArray();
+        for (uint8_t channel : {color.r, color.g, color.b, color.a}) {
+            writer.Int(channel);
+        }
+        writer.EndArray();
+    }
+
+    void write_texts(JsonWriter& writer, const std::map<std::string, std::string>& texts) {
+        writer.StartObject();
+        for (const auto& [lang, text] : texts) {
+            write_string(writer, lang);
+            write_string(writer, text);
+        }
+        writer.EndObject();
+    }
+
+    void write_box(JsonWriter& writer, const BaseBox& box) {
+        const auto* song = dynamic_cast<const SongBox*>(&box);
+        const auto* folder = dynamic_cast<const FolderBox*>(&box);
+        writer.StartObject();
+        writer.Key("kind");
+        writer.String(song ? "song" : dynamic_cast<const BackBox*>(&box) ? "back" : "folder");
+        writer.Key("name");
+        write_string(writer, box.text_name);
+        writer.Key("genre_index");
+        writer.Int(static_cast<int>(box.genre_index));
+        writer.Key("genre_label");
+        write_string(writer, box.genre_label);
+        writer.Key("texture_index");
+        writer.Int(box.texture_index);
+        writer.Key("collection");
+        write_string(writer, box.collection);
+        writer.Key("collab");
+        writer.Bool(box.collab);
+        writer.Key("is_new");
+        writer.Bool(box.is_new);
+        writer.Key("explanation");
+        writer.StartArray();
+        for (const std::string& line : box.explanation) {
+            write_string(writer, line);
+        }
+        writer.EndArray();
+        writer.Key("back_color");
+        writer.StartArray();
+        for (const Color& color : box.back_color) {
+            write_color(writer, color);
+        }
+        writer.EndArray();
+        writer.Key("fore_color");
+        write_color(writer, box.fore_color);
+        writer.Key("text_color");
+        write_color(writer, box.text_color);
+        if (song) {
+            const TJAMetadata& metadata = song->parser.metadata;
+            writer.Key("title");
+            write_texts(writer, metadata.title);
+            writer.Key("subtitle");
+            write_texts(writer, metadata.subtitle);
+            writer.Key("genre");
+            write_string(writer, metadata.genre);
+            writer.Key("bpm");
+            writer.Double(metadata.bpm);
+            writer.Key("song_genre_index");
+            writer.Int(static_cast<int>(song->song_genre_index));
+            writer.Key("song_genre_label");
+            write_string(writer, song->song_genre_label);
+            writer.Key("courses");
+            writer.StartArray();
+            for (const auto& [difficulty, course] : metadata.course_data) {
+                writer.StartArray();
+                writer.Int(difficulty);
+                writer.Double(course.level);
+                writer.Bool(course.is_branching);
+                writer.EndArray();
+            }
+            writer.EndArray();
+            writer.Key("hashes");
+            writer.StartArray();
+            for (const std::string& hash : song->hashes) {
+                write_string(writer, hash);
+            }
+            writer.EndArray();
+        }
+        if (folder) {
+            writer.Key("tja_count");
+            writer.Int(folder->tja_count);
+        }
+        writer.EndObject();
+    }
+
+    std::string read_string(const rapidjson::Value& doc, const char* key) {
+        return doc.HasMember(key) && doc[key].IsString() ? doc[key].GetString() : "";
+    }
+
+    int read_int(const rapidjson::Value& doc, const char* key, int lo, int hi, int fallback) {
+        return is_int(doc, key) ? std::clamp(doc[key].GetInt(), lo, hi) : fallback;
+    }
+
+    Color read_color(const rapidjson::Value& value) {
+        if (!value.IsArray() || value.Size() != 4) {
+            return Color::WHITE;
+        }
+        auto channel = [&](rapidjson::SizeType i) {
+            return static_cast<uint8_t>(value[i].IsInt() ? std::clamp(value[i].GetInt(), 0, 255) : 255);
+        };
+        return {channel(0), channel(1), channel(2), channel(3)};
+    }
+
+    void read_texts(const rapidjson::Value& doc, const char* key, std::map<std::string, std::string>& texts) {
+        if (!doc.HasMember(key) || !doc[key].IsObject() || doc[key].MemberCount() == 0) {
+            return;
+        }
+        texts.clear();
+        for (const auto& member : doc[key].GetObject()) {
+            if (member.value.IsString()) {
+                texts[member.name.GetString()] = member.value.GetString();
+            }
+        }
+    }
+
+    std::unique_ptr<BaseBox> read_box(const rapidjson::Value& doc, size_t index) {
+        constexpr int last_genre = static_cast<int>(GenreIndex::DIFFICULTY);
+        BoxDef def;
+        def.name = read_string(doc, "name");
+        def.genre_index =
+            GenreIndex(read_int(doc, "genre_index", 0, last_genre, static_cast<int>(GenreIndex::DEFAULT)));
+        def.genre_label = read_string(doc, "genre_label");
+        def.texture_index = read_int(doc, "texture_index", TEXTURE_FLAT, TEXTURE_FAVORITE, TEXTURE_FLAT);
+        def.collection = read_string(doc, "collection");
+        def.collab = doc.HasMember("collab") && doc["collab"].IsBool() && doc["collab"].GetBool();
+        if (doc.HasMember("explanation") && doc["explanation"].IsArray()) {
+            const auto& lines = doc["explanation"];
+            for (rapidjson::SizeType i = 0; i < std::min<rapidjson::SizeType>(lines.Size(), 3); i++) {
+                def.explanation[i] = lines[i].IsString() ? lines[i].GetString() : "";
+            }
+        }
+        const fs::path path = fs::path("online") / std::to_string(index); // nothing on disk: no images or preview
+        const std::string kind = read_string(doc, "kind");
+        std::unique_ptr<BaseBox> box;
+        if (kind == "song") {
+            SongParser parser;
+            TJAMetadata& metadata = parser.metadata;
+            read_texts(doc, "title", metadata.title);
+            read_texts(doc, "subtitle", metadata.subtitle);
+            metadata.genre = read_string(doc, "genre");
+            if (doc.HasMember("bpm") && doc["bpm"].IsNumber() && std::isfinite(doc["bpm"].GetDouble())) {
+                metadata.bpm = doc["bpm"].GetDouble();
+            }
+            if (doc.HasMember("courses") && doc["courses"].IsArray()) {
+                for (const auto& course : doc["courses"].GetArray()) {
+                    if (course.IsArray() && course.Size() == 3 && course[0].IsInt() && course[0].GetInt() >= 0 &&
+                        course[0].GetInt() <= static_cast<int>(Difficulty::URA) && course[1].IsNumber() &&
+                        course[2].IsBool()) {
+                        CourseData& data = metadata.course_data[course[0].GetInt()];
+                        data.level = course[1].GetDouble();
+                        data.is_branching = course[2].GetBool();
+                    }
+                }
+            }
+            std::array<std::string, 5> hashes;
+            if (doc.HasMember("hashes") && doc["hashes"].IsArray()) {
+                const auto& list = doc["hashes"];
+                for (rapidjson::SizeType i = 0; i < std::min<rapidjson::SizeType>(list.Size(), 5); i++) {
+                    hashes[i] = list[i].IsString() ? list[i].GetString() : "";
+                }
+            }
+            auto song = std::make_unique<SongBox>(path, def, std::move(parser), std::move(hashes));
+            song->song_genre_index =
+                GenreIndex(read_int(doc, "song_genre_index", 0, last_genre, static_cast<int>(song->genre_index)));
+            song->song_genre_label = read_string(doc, "song_genre_label");
+            box = std::move(song);
+        } else if (kind == "back") {
+            box = std::make_unique<BackBox>(path, def);
+        } else {
+            auto folder = std::make_unique<FolderBox>(path, def);
+            folder->tja_count = read_int(doc, "tja_count", 0, std::numeric_limits<int>::max(), 0);
+            box = std::move(folder);
+        }
+        box->is_new = doc.HasMember("is_new") && doc["is_new"].IsBool() && doc["is_new"].GetBool();
+        if (doc.HasMember("back_color") && doc["back_color"].IsArray() && !doc["back_color"].Empty()) {
+            box->back_color.clear();
+            for (const auto& color : doc["back_color"].GetArray()) {
+                box->back_color.push_back(read_color(color));
+            }
+            box->gradients = GradientTextures(box->back_color);
+        }
+        if (doc.HasMember("fore_color")) {
+            box->fore_color = read_color(doc["fore_color"]);
+        }
+        if (doc.HasMember("text_color")) {
+            box->text_color = read_color(doc["text_color"]);
+        }
+        return box;
+    }
+
     std::unique_ptr<OutlinedText> make_text(const char* key) {
         const SkinInfo* info = font_manager.get_text_info(key);
         const std::string label = font_manager.get_text_label(key);
@@ -130,6 +337,7 @@ namespace {
 
 void OnlineSongSelectScreen::on_screen_start() {
     navigator.online_shared.clear();
+    navigator.end_remote();
     SongSelectScreen::on_screen_start();
     search();
 }
@@ -141,8 +349,15 @@ void OnlineSongSelectScreen::search() {
     set_status(nullptr);
     opponent_chara.reset();
     opponent_nameplate.reset();
-    if (!navigator.online_shared.empty()) {
+    sent_boxes.clear();
+    sent_cursor = -1;
+    sent_diff.reset();
+    sent_folder_open = false;
+    if (!navigator.online_shared.empty() || navigator.remote) {
         navigator.online_shared.clear();
+        navigator.end_remote();
+        state = SongSelectState::BROWSING;
+        player->reset_selection();
         navigator.init(global_data.config->paths.tja_path);
     }
     match_socket.connect(own_access_code());
@@ -155,7 +370,7 @@ void OnlineSongSelectScreen::set_status(const char* label) {
     }
     shown_status = label;
     if (label) {
-        network_msg.show(label);
+        network_msg.show(label, false);
     } else {
         network_msg.hide();
     }
@@ -175,10 +390,143 @@ Screens OnlineSongSelectScreen::on_screen_end(Screens next_screen) {
     if (next_screen != Screens::ONLINE_GAME) {
         match_socket.close();
     }
-    set_status(nullptr); // releases the banner's input lock
+    set_status(nullptr);
     opponent_chara.reset();
     opponent_nameplate.reset();
-    return SongSelectScreen::on_screen_end(next_screen);
+    const Screens next = SongSelectScreen::on_screen_end(next_screen);
+    navigator.end_remote();
+    return next;
+}
+
+void OnlineSongSelectScreen::send_view() {
+    if (sent_folder_open && navigator.folder_closing()) {
+        sent_folder_open = false;
+        match_socket.send(R"({"type":"view","close":true})");
+    }
+    // an inline folder still opening its sides is settled enough to mirror; the guest plays the opening itself
+    if (navigator.inline_streaming || (navigator.is_processing && !navigator.open_folder())) {
+        return;
+    }
+    const auto& boxes = navigator.boxes();
+    rapidjson::StringBuffer buffer;
+    JsonWriter writer(buffer);
+    writer.StartObject();
+    writer.Key("type");
+    writer.String("view");
+    bool changed = false;
+    if (!std::ranges::equal(boxes, sent_boxes,
+                            [](const auto& box, const BaseBox* sent) { return box.get() == sent; })) {
+        sent_boxes.clear();
+        writer.Key("list");
+        writer.StartArray();
+        for (const auto& box : boxes) {
+            sent_boxes.push_back(box.get());
+            write_box(writer, *box);
+        }
+        writer.EndArray();
+        sent_folder_open = false;
+        if (const InlineState* open = navigator.open_folder(); open && open->saved_folder_box) {
+            sent_folder_open = true;
+            writer.Key("folder");
+            write_box(writer, *open->saved_folder_box);
+            writer.Key("first");
+            writer.Int(open->first_song_index);
+            writer.Key("count");
+            writer.Int(open->songs_count);
+        }
+        sent_cursor = -1;
+        sent_diff.reset(); // the guest rebuilds its list outside difficulty select
+        changed = true;
+    }
+    if (navigator.cursor() != sent_cursor) {
+        sent_cursor = navigator.cursor();
+        writer.Key("cursor");
+        writer.Int(sent_cursor);
+        changed = true;
+    }
+    std::optional<int> diff;
+    if (state == SongSelectState::SONG_SELECTED && player->selected_song) {
+        diff = static_cast<int>(player->selected_difficulty);
+    }
+    if (diff != sent_diff) {
+        sent_diff = diff;
+        if (diff) {
+            writer.Key("diff");
+            writer.Int(*diff);
+        } else {
+            writer.Key("diff_closed");
+            writer.Bool(true);
+        }
+        changed = true;
+    }
+    writer.EndObject();
+    if (changed) {
+        match_socket.send(buffer.GetString());
+    }
+}
+
+void OnlineSongSelectScreen::apply_view(const rapidjson::Document& view) {
+    if (view.HasMember("list") && view["list"].IsArray()) {
+        std::vector<std::unique_ptr<BaseBox>> boxes;
+        for (const auto& box : view["list"].GetArray()) {
+            if (box.IsObject()) {
+                boxes.push_back(read_box(box, boxes.size()));
+            }
+        }
+        if (state != SongSelectState::BROWSING) {
+            state = SongSelectState::BROWSING;
+            player->reset_selection();
+        }
+        std::unique_ptr<FolderBox> folder;
+        if (view.HasMember("folder") && view["folder"].IsObject() && is_int(view, "first") && is_int(view, "count")) {
+            std::unique_ptr<BaseBox> box = read_box(view["folder"], boxes.size());
+            if (auto* opened = dynamic_cast<FolderBox*>(box.get())) {
+                box.release();
+                folder.reset(opened);
+            }
+        }
+        const int first = folder ? view["first"].GetInt() : 0;
+        const int count = folder ? view["count"].GetInt() : 0;
+        navigator.show_remote(std::move(boxes), is_int(view, "cursor") ? view["cursor"].GetInt() : 0, std::move(folder),
+                              first, count);
+    }
+    if (!navigator.remote) {
+        return;
+    }
+    if (view.HasMember("close") && navigator.open_folder()) {
+        navigator.close_folder();
+    }
+    if (const int count = static_cast<int>(navigator.boxes().size()); count > 0 && is_int(view, "cursor")) {
+        int delta = ((view["cursor"].GetInt() - navigator.cursor()) % count + count) % count;
+        if (delta > count / 2) {
+            delta -= count;
+        }
+        if (delta != 0) {
+            navigator.move_by(delta);
+        }
+    }
+    if (view.HasMember("diff_closed")) {
+        if (state == SongSelectState::SONG_SELECTED) {
+            navigator.exit_diff_select();
+            state = SongSelectState::BROWSING;
+            player->reset_selection();
+        }
+    } else if (is_int(view, "diff")) {
+        const auto target = Difficulty(
+            std::clamp(view["diff"].GetInt(), static_cast<int>(Difficulty::BACK), static_cast<int>(Difficulty::URA)));
+        if (state == SongSelectState::BROWSING && dynamic_cast<SongBox*>(navigator.get_current_item())) {
+            state = player->select_song();
+        }
+        if (state != SongSelectState::SONG_SELECTED) {
+            return;
+        }
+        player->walk_difficulty_to(target);
+        const Difficulty shown = player->selected_difficulty;
+        if ((target == Difficulty::ONI && shown == Difficulty::URA) ||
+            (target == Difficulty::URA && shown == Difficulty::ONI)) {
+            player->toggle_ura_mode();
+        }
+    }
 }
 
 std::optional<Screens> OnlineSongSelectScreen::update() {
@@ -226,6 +574,19 @@ std::optional<Screens> OnlineSongSelectScreen::update() {
         std::ranges::sort(navigator.online_shared);
         navigator.init(global_data.config->paths.tja_path);
     }
+    if (online.matched && online.host && !online.opponent_left && !navigator.online_shared.empty()) {
+        send_view();
+    }
+    if (online.matched && !online.host) {
+        for (const std::string& raw : online.views) {
+            rapidjson::Document view;
+            view.Parse(raw.c_str(), raw.size());
+            if (!view.HasParseError() && view.IsObject()) {
+                apply_view(view);
+            }
+        }
+        online.views.clear();
+    }
     if (online.matched && !online.host && online.song) {
         const auto& [hash, difficulty] = *online.song;
         auto path = scores_manager.get_path_by_diff_hash(hash);
@@ -267,6 +628,9 @@ void OnlineSongSelectScreen::handle_input(double current_ms) {
 void OnlineSongSelectScreen::on_select_timeout() {}
 
 void OnlineSongSelectScreen::select_song(SongBox* song) {
+    if (!online.host) {
+        return; // the guest's screen only mirrors the host's; the diff select timer must not pick
+    }
     const int difficulty = static_cast<int>(player->selected_difficulty);
     const std::string hash = song->hash_for(difficulty);
     if (!online.shared.contains(hash)) {
@@ -336,9 +700,10 @@ double OnlineGameScreen::shared_start_ms() const {
     return start_delay + std::min(-travel, parser->metadata.offset * 1000.0 - AUDIO_OFFSET_ROOM_MS);
 }
 
-// the chart waits, paused, until the server's start lands on both sides
+// the chart waits, paused, until the server's start lands on both sides; a skin's loading card has to be gone
+// first, or its own hold would pause the chart again after the start
 void OnlineGameScreen::hold_until_start() {
-    if (!loaded_sent) {
+    if (!loaded_sent && !loading_card_up()) {
         match_socket.send(R"({"type":"loaded"})");
         loaded_sent = true;
     }

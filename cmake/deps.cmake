@@ -727,6 +727,7 @@ if(NOT EMSCRIPTEN)  # no curl/SSL on web; browser build has no cpr users
     set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
     # HTTP_ONLY also disables WebSockets in newer curl, so list the protocols to drop instead
     set(CPR_ENABLE_CURL_HTTP_ONLY OFF CACHE BOOL "" FORCE)
+    set(HTTP_ONLY OFF CACHE INTERNAL "" FORCE) # cpr caches it ON in build trees configured before this
     foreach(proto DICT FILE FTP GOPHER IMAP LDAP LDAPS MQTT POP3 RTSP SMTP TELNET TFTP)
       set(CURL_DISABLE_${proto} ON CACHE BOOL "" FORCE)
     endforeach()

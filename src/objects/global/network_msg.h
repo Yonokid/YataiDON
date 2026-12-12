@@ -11,7 +11,7 @@ class NetworkMsg : public LuaScript {
 public:
     NetworkMsg();
     bool available = false;
-    void show(const std::string& label);
+    void show(const std::string& label, bool lock_input = true);
     void hide();
     void update(double current_ms);
     void draw();

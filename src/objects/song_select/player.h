@@ -84,6 +84,9 @@ public:
     void try_lua_selector(bool is_half, float fade_in, int pass);
     void draw_background_diffs(SongSelectState state);
     void draw(SongSelectState state, bool is_half, float diff_fade_in);
+    void toggle_ura_mode();
+    // Walks the cursor to a slot with the normal left/right moves, stopping at the last available course.
+    void walk_difficulty_to(Difficulty target);
 
 private:
     bool voice_played;
@@ -93,9 +96,6 @@ private:
     void open_oni();
     void navigate_difficulty_left();
     void navigate_difficulty_right();
-    void toggle_ura_mode();
-    // Walks the cursor to a slot with the normal left/right moves, stopping at the last available course.
-    void walk_difficulty_to(Difficulty target);
     void start_background_diffs();
     // The panel just closed: keep the account's server-side copy in step
     void push_modifiers();

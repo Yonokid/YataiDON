@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <optional>
+#include <rapidjson/document.h>
 
 #include "../libs/gfx/text.h"
 #include "../objects/global/network_msg.h"
@@ -17,8 +18,14 @@ class OnlineSongSelectScreen : public SongSelectScreen {
     double choosing_since_ms = -1.0;
     std::unique_ptr<Chara3D> opponent_chara;
     std::optional<Nameplate> opponent_nameplate;
+    std::vector<const BaseBox*> sent_boxes;
+    int sent_cursor = -1;
+    std::optional<int> sent_diff;
+    bool sent_folder_open = false;
 
     void search();
+    void send_view();
+    void apply_view(const rapidjson::Document& view);
     void show_opponent();
     void set_status(const char* label);
 

@@ -205,8 +205,12 @@ void SectionBattleGame::close_finished_sections() {
 
 // screen option ai_wait_loading_card: the chart waits behind the loading card, and nothing typed meanwhile reaches the
 // drums
+bool SectionBattleGame::loading_card_up() const {
+    return tex.options[SCO::AI_WAIT_LOADING_CARD] && transition && !transition->is_finished();
+}
+
 void SectionBattleGame::update_loading_hold() {
-    const bool card_up = tex.options[SCO::AI_WAIT_LOADING_CARD] && transition && !transition->is_finished();
+    const bool card_up = loading_card_up();
     if (card_up != card_hold) {
         card_hold = card_up;
         card_up ? clock.pause(get_current_ms()) : clock.resume(get_current_ms());

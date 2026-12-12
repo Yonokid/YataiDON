@@ -46,6 +46,7 @@ protected:
 
     void update_tallies();
     void close_finished_sections();
+    bool loading_card_up() const;
 
 private:
     bool card_hold = false;
