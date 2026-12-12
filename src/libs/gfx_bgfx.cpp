@@ -1649,7 +1649,8 @@ void retain_texture_pixels(Texture tex, Image image) {
     }
     Image rgba = image_copy(image);
     image_format(&rgba, pixel_format::RGBA8);
-    t->cpu_rgba.assign(static_cast<uint8_t*>(rgba.data), static_cast<uint8_t*>(rgba.data) + rgba.width * rgba.height * 4);
+    t->cpu_rgba.assign(static_cast<uint8_t*>(rgba.data),
+                       static_cast<uint8_t*>(rgba.data) + rgba.width * rgba.height * 4);
     unload_image(rgba);
 }
 
