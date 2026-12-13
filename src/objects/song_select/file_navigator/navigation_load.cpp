@@ -258,6 +258,7 @@ public:
         if (!online_shared.empty() && !abort_loading &&
             (reloading_roots || std::ranges::contains(root_paths, request.path))) {
             add_mode_box("online_shared_folder", "00 Shared Songs", ONLINE_SHARED_COLLECTION, "#ff6a3c", "#a8381a");
+            add_mode_box("online_pass_folder", "00 Opponent Picks", ONLINE_PASS_COLLECTION, "#9a6cff", "#52309c");
         }
         if (is_2p && !abort_loading && (reloading_roots || std::ranges::contains(root_paths, request.path))) {
             if (waiwai) {

@@ -24,6 +24,8 @@ class OnlineSongSelectScreen : public SongSelectScreen {
     bool sent_folder_open = false;
 
     void search();
+    void pass_pick();
+    void reset_sent_view();
     void send_view();
     void apply_view(const rapidjson::Document& view);
     void show_opponent();
