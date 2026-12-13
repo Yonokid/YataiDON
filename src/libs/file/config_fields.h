@@ -31,6 +31,7 @@ void visit_config_fields(ConfigType& config, Visitor&& visit) {
         field("auto_update", &GeneralConfig::auto_update, false);
         field("fast_transitions", &GeneralConfig::fast_transitions, false);
         field("ignore_account_appearance", &GeneralConfig::ignore_account_appearance, false);
+        field("discord_rpc", &GeneralConfig::discord_rpc);
     });
 
     section("limits", config.limits, [](auto field) {

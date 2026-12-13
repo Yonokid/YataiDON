@@ -18,6 +18,9 @@
 #include "libs/math/animation.h"
 #include "libs/network/network.h"
 #include "libs/network/updater.h"
+#ifdef YATAIDON_HAS_DISCORD
+#include "libs/optional/discord_rpc.h"
+#endif
 #include "libs/parsers/song_parser.h"
 #include "libs/profiler.h"
 #include "libs/screen.h"
@@ -416,6 +419,93 @@ static std::chrono::steady_clock::duration frame_duration(double fps) {
                      : std::chrono::steady_clock::duration::zero();
 }
 
+#ifdef YATAIDON_HAS_DISCORD
+static DiscordActivity discord_activity(Screens screen) {
+    const SessionData& sd = global_data.session_data[global_data.player_num == PlayerNum::P2 ? 2 : 1];
+    const auto playing = [&sd](const std::string& mode) {
+        static constexpr const char* NAMES[] = {"Easy", "Normal", "Hard", "Oni", "Ura", "Tower"};
+        std::string course;
+        if (sd.selected_difficulty >= 0 && sd.selected_difficulty < static_cast<int>(std::size(NAMES))) {
+            course = NAMES[sd.selected_difficulty];
+            if (sd.song_level > 0) {
+                course += " ★" + std::to_string(sd.song_level);
+            }
+        }
+        const std::string separator = mode.empty() || course.empty() ? "" : " · ";
+        const std::string url = sd.song_hash.empty() ? "" : "https://yataidon.tjadataba.se/songs/" + sd.song_hash;
+        return DiscordActivity{sd.song_title, mode + separator + course, true, url};
+    };
+
+    switch (screen) {
+    case Screens::GAME:
+        return playing("");
+    case Screens::GAME_2P:
+        return playing("2 Players");
+    case Screens::GAME_PRACTICE:
+        return playing("Practice");
+    case Screens::AI_GAME:
+        return playing("AI Battle");
+    case Screens::BATTLE_GAME:
+        return playing("Enso Battle");
+    case Screens::ONLINE_GAME:
+        return playing("Online Battle");
+    case Screens::WAIWAI_GAME:
+        return playing("Waiwai");
+    case Screens::GAME_DAN:
+        return {sd.song_title, "Dan-i Dojo", true};
+    case Screens::TUTORIAL:
+    case Screens::WAIWAI_TUTORIAL:
+        return {"Tutorial", ""};
+    case Screens::SONG_SELECT:
+        return {"Selecting a song", ""};
+    case Screens::SONG_SELECT_2P:
+        return {"Selecting a song", "2 Players"};
+    case Screens::PRACTICE_SELECT:
+        return {"Selecting a song", "Practice"};
+    case Screens::AI_SELECT:
+        return {"Selecting a song", "AI Battle"};
+    case Screens::BATTLE_SELECT:
+        return {"Selecting a song", "Enso Battle"};
+    case Screens::ONLINE_SELECT:
+        return {"Selecting a song", "Online Battle"};
+    case Screens::WAIWAI_SONG_SELECT:
+        return {"Selecting a song", "Waiwai"};
+    case Screens::DAN_SELECT:
+        return {"Selecting a song", "Dan-i Dojo"};
+    case Screens::RESULT:
+        return {"Results", ""};
+    case Screens::RESULT_2P:
+        return {"Results", "2 Players"};
+    case Screens::AI_RESULT:
+        return {"Results", "AI Battle"};
+    case Screens::BATTLE_RESULT:
+        return {"Results", "Enso Battle"};
+    case Screens::ONLINE_RESULT:
+        return {"Results", "Online Battle"};
+    case Screens::WAIWAI_RESULT:
+        return {"Results", "Waiwai"};
+    case Screens::DAN_RESULT:
+        return {"Results", "Dan-i Dojo"};
+    default:
+        return {"In menus", ""};
+    }
+}
+
+// Song info is filled in by a screen's start, so only call this for a started screen.
+static void update_discord_presence(Screens screen) {
+    static double last_update_ms = -1e9;
+    if (g_frame_ms - last_update_ms < 2000.0) {
+        return;
+    }
+    last_update_ms = g_frame_ms;
+    if (global_data.config->general.discord_rpc) {
+        discord_update(discord_activity(screen));
+    } else {
+        discord_shutdown();
+    }
+}
+#endif
+
 static void run_frame() {
     PROFILE_FRAME();
     PROFILE_SCOPE();
@@ -521,6 +611,11 @@ static void run_frame() {
         }
     }
     sync_text_input();
+#ifdef YATAIDON_HAS_DISCORD
+    if (screen->screen_init && !next_screen.has_value()) {
+        update_discord_presence(L.current_screen);
+    }
+#endif
 
     if (debug_menu.reload_scripts) {
         debug_menu.reload_scripts = false;
@@ -780,6 +875,9 @@ static int game_main(int argc, char* argv[]) {
         input_thread.join();
     }
     network.shutdown();
+#ifdef YATAIDON_HAS_DISCORD
+    discord_shutdown();
+#endif
     skin_updater.shutdown();
     game_updater.shutdown();
     shutdown_sdl_joysticks();

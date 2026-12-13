@@ -35,6 +35,7 @@ struct GeneralConfig {
     bool auto_update = true;
     bool fast_transitions = false;
     bool ignore_account_appearance = true;
+    bool discord_rpc = true;
 };
 
 struct LimitsConfig {
