@@ -254,6 +254,9 @@ SongSelectState SongSelectPlayer::select_song() {
         return SongSelectState::TUTORIAL_SELECTED;
     }
 
+    if (navigator.is_directory(item) && item->collection == ONLINE_PASS_COLLECTION) {
+        return SongSelectState::OPPONENT_PICK_SELECTED;
+    }
     if (navigator.is_directory(item) && item->collection == WAIWAI_NORMAL_COLLECTION) {
         return SongSelectState::NORMAL_MODE_SELECTED;
     }

@@ -50,7 +50,8 @@ enum SongSelectState {
     TUTORIAL_SELECTED = 5,
     NORMAL_MODE_SELECTED = 6,
     WAIWAI_TUTORIAL_SELECTED = 7,
-    WAIWAI_MODE_SELECTED = 8
+    WAIWAI_MODE_SELECTED = 8,
+    OPPONENT_PICK_SELECTED = 9
 };
 
 inline std::string branch_diff_to_string(BranchDifficulty difficulty) {
@@ -138,6 +139,7 @@ inline GenreIndex get_genre_index(const std::string& genreString) {
 inline const std::string WAIWAI_NORMAL_COLLECTION = "WAIWAI_NORMAL";
 inline const std::string AI_ASSIGNED_COLLECTION = "AI_ASSIGNED";
 inline const std::string ONLINE_SHARED_COLLECTION = "ONLINE_SHARED";
+inline const std::string ONLINE_PASS_COLLECTION = "ONLINE_PASS";
 inline const std::string WAIWAI_TUTORIAL_COLLECTION = "WAIWAI_TUTORIAL";
 // On the normal 2P select: into waiwai, for pairs where someone is logged in.
 inline const std::string WAIWAI_MODE_COLLECTION = "WAIWAI_MODE";

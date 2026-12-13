@@ -92,6 +92,14 @@ namespace {
                 online.song.emplace(doc["hash"].GetString(), doc["difficulty"].GetInt());
             } else if (type == "start" && is_int(doc, "in_ms")) {
                 online.start_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(doc["in_ms"].GetInt());
+            } else if (type == "pick" && doc.HasMember("shared") && doc["shared"].IsArray()) {
+                online.host = true; // from here on "host" is whoever picks the song
+                online.views.clear();
+                for (const auto& hash : doc["shared"].GetArray()) {
+                    if (hash.IsString()) {
+                        online.shared.insert(hash.GetString());
+                    }
+                }
             } else if (type == "view") {
                 online.views.push_back(raw);
             } else if (type == "inputs") {
@@ -349,10 +357,7 @@ void OnlineSongSelectScreen::search() {
     set_status(nullptr);
     opponent_chara.reset();
     opponent_nameplate.reset();
-    sent_boxes.clear();
-    sent_cursor = -1;
-    sent_diff.reset();
-    sent_folder_open = false;
+    reset_sent_view();
     if (!navigator.online_shared.empty() || navigator.remote) {
         navigator.online_shared.clear();
         navigator.end_remote();
@@ -362,6 +367,21 @@ void OnlineSongSelectScreen::search() {
     }
     match_socket.connect(own_access_code());
     match_socket.send(hello_message());
+}
+
+void OnlineSongSelectScreen::reset_sent_view() {
+    sent_boxes.clear();
+    sent_cursor = -1;
+    sent_diff.reset();
+    sent_folder_open = false;
+}
+
+void OnlineSongSelectScreen::pass_pick() {
+    match_socket.send(R"({"type":"pass"})");
+    online.host = false;
+    choosing_since_ms = -1.0;
+    navigator.online_shared.clear();
+    reset_sent_view();
 }
 
 void OnlineSongSelectScreen::set_status(const char* label) {
@@ -546,6 +566,12 @@ std::optional<Screens> OnlineSongSelectScreen::update() {
         spdlog::warn("Online: connection to Hiroba lost");
         return on_screen_end(Screens::ENTRY);
     }
+    if (state == SongSelectState::OPPONENT_PICK_SELECTED) {
+        state = SongSelectState::BROWSING;
+        if (online.host && !online.opponent_left) {
+            pass_pick();
+        }
+    }
     if (game_transition.has_value()) {
         return std::nullopt; // the host's song is on its way; the game screen handles a vanished opponent
     }
@@ -572,6 +598,7 @@ std::optional<Screens> OnlineSongSelectScreen::update() {
             }
         }
         std::ranges::sort(navigator.online_shared);
+        navigator.end_remote();
         navigator.init(global_data.config->paths.tja_path);
     }
     if (online.matched && online.host && !online.opponent_left && !navigator.online_shared.empty()) {
