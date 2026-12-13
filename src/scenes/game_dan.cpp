@@ -727,8 +727,10 @@ void DanGameScreen::push_dan_state() {
         return;
     }
 
-    sol::state& lua = *script_manager.lua;
-    sol::table st = lua.create_table();
+    if (!dan_state.valid()) {
+        dan_state = script_manager.lua->create_table();
+    }
+    sol::table& st = dan_state;
     const SessionData& sd = global_data.session_data[static_cast<int>(global_data.player_num)];
 
     st["dan_color"] = dan_color;
@@ -740,32 +742,28 @@ void DanGameScreen::push_dan_state() {
     st["gauge"] = dan_gauge ? dan_gauge->get_length() : 0.0f; // 0-100%
     st["gauge_max"] = 100.0f;
 
-    sol::table rows = lua.create_table();
+    sol::table rows = lua_subtable(st, "exams");
     const auto& exams = sd.dan.exams;
     for (int i = 0; i < std::ssize(dan_info_cache->exam_data); i++) {
         const DanExamInfo& info = dan_info_cache->exam_data[i];
-        sol::table row = lua.create_table();
+        sol::table row = lua_subtable(rows, i + 1);
         row["type"] = info.exam_type;
         row["range"] = info.exam_range;
         row["red"] = info.red_value;
         row["gold"] =
             (i < std::ssize(exams)) ? exam_for(exams[i], exams[i].gothrough ? -1 : std::min(song_index, 2)).gold : 0;
         if (i < std::ssize(exams) && exams[i].per_song()) {
-            sol::table sr = lua.create_table(), sg = lua.create_table();
+            sol::table sr = lua_subtable(row, "song_red"), sg = lua_subtable(row, "song_gold");
             for (int j = 0; j < std::ssize(exams[i].song_red); j++) {
                 sr[j + 1] = exams[i].song_red[j];
                 sg[j + 1] = exam_for(exams[i], j).gold;
             }
-            row["song_red"] = sr;
-            row["song_gold"] = sg;
         }
         row["value"] = info.counter_value;
         row["progress"] = info.progress;
         row["bar"] = info.bar_texture;
         row["failed"] = (i < std::ssize(exam_failed)) ? exam_failed[i] : false;
-        rows[i + 1] = row;
     }
-    st["exams"] = rows;
 
     background->handle_dan(global_data.player_num, st);
 }

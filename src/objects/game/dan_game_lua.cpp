@@ -17,18 +17,20 @@ void DanGameLua::draw(const DanInfoCache& cache, const std::vector<bool>& exam_f
     if (!fn_draw.valid()) {
         return;
     }
-    sol::state& lua = *script_manager.lua;
-    sol::table t = lua.create_table();
+    if (!state.valid()) {
+        state = script_manager.lua->create_table();
+    }
+    sol::table& t = state;
     t["song_index"] = song_index;
     t["dan_color"] = dan_color;
     t["dan_rank"] = dan_rank;
     t["frame_ms"] = frame_ms;
     t["remaining_notes"] = cache.remaining_notes;
 
-    sol::table rows = lua.create_table();
+    sol::table rows = lua_subtable(t, "rows");
     for (size_t i = 0; i < cache.exam_data.size(); i++) {
         const DanExamInfo& d = cache.exam_data[i];
-        sol::table r = lua.create_table();
+        sol::table r = lua_subtable(rows, i + 1);
         r["exam_type"] = d.exam_type;
         r["exam_range"] = d.exam_range;
         r["red_value"] = d.red_value;
@@ -40,17 +42,13 @@ void DanGameLua::draw(const DanInfoCache& cache, const std::vector<bool>& exam_f
         r["gothrough"] = d.gothrough;
         r["song_count"] = d.song_count;
         r["failed"] = i < exam_failed.size() && exam_failed[i];
-        sol::table ss = lua.create_table(), sv = lua.create_table(), sp = lua.create_table();
+        sol::table ss = lua_subtable(r, "song_state"), sv = lua_subtable(r, "song_value");
+        sol::table sp = lua_subtable(r, "song_progress");
         for (size_t j = 0; j < 3; j++) {
             ss[j + 1] = d.song_state[j];
             sv[j + 1] = d.song_value[j];
             sp[j + 1] = d.song_progress[j];
         }
-        r["song_state"] = ss;
-        r["song_value"] = sv;
-        r["song_progress"] = sp;
-        rows[i + 1] = r;
     }
-    t["rows"] = rows;
     call(fn_draw, "DanGameLua:draw", t);
 }

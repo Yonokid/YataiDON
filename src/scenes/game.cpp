@@ -90,6 +90,8 @@ Screens GameScreen::on_screen_end(Screens next_screen) {
     pause_menu = PauseMenu();
     background.reset();
     transition.reset();
+    skip_state = sol::table(); // never outlive the Lua state across a skin reload
+    dan_state = sol::table();
     global_data.camera = CameraConfig(); // TJA camera commands must not leak out of the song
 
     return Screen::on_screen_end(next_screen);
@@ -648,8 +650,10 @@ void GameScreen::push_skip_state() {
         return;
     }
 
-    sol::state& lua = *script_manager.lua;
-    sol::table st = lua.create_table();
+    if (!skip_state.valid()) {
+        skip_state = script_manager.lua->create_table();
+    }
+    sol::table& st = skip_state;
     st["count"] = skip_count;
     st["total"] = SKIP_HITS;
     st["remaining"] = SKIP_HITS - skip_count;

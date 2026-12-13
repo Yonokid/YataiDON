@@ -113,6 +113,7 @@ public:
     size_t skip_play_hits = 0;
     bool skipped = false;
     std::unique_ptr<OutlinedText> skip_text;
+    sol::table skip_state, dan_state; // Lua background payloads, refilled every frame
     void init_skip();
     void update_skip();
     void poll_skip();

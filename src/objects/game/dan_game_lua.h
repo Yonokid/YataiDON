@@ -7,6 +7,7 @@ struct DanInfoCache;
 
 class DanGameLua : public LuaScript {
     sol::protected_function fn_draw;
+    sol::table state;
 
 public:
     DanGameLua() = default;

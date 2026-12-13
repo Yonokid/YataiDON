@@ -86,6 +86,18 @@ public:
 
 extern ScriptManager script_manager;
 
+// parent[key], created on first use so a per-frame push refills the same Lua table
+template<typename Key>
+sol::table lua_subtable(sol::table& parent, Key key) {
+    sol::optional<sol::table> existing = parent[key];
+    if (existing) {
+        return *existing;
+    }
+    sol::table created = script_manager.lua->create_table();
+    parent[key] = created;
+    return created;
+}
+
 inline lua_State* script_lua_state() {
     return script_manager.lua ? script_manager.lua->lua_state() : nullptr;
 }
