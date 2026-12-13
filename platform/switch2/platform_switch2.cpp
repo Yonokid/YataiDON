@@ -494,3 +494,7 @@ void platform_trim_heap() {}
 bool platform_touch_back_button() {
     return false;
 }
+
+bool platform_sync_file(const std::filesystem::path&) {
+    return true;
+}

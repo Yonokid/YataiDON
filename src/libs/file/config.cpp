@@ -497,6 +497,9 @@ void save_config(const Config& config) {
             return;
         }
     }
+    if (!platform_sync_file(tmp_path)) {
+        spdlog::warn("Could not flush {} to disk", tmp_path.string());
+    }
 
     std::error_code ec;
     // std::filesystem::rename replacing an existing destination is only
