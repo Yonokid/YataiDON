@@ -194,6 +194,13 @@ if(YATAIDON_LIBNFC STREQUAL "ON" AND NOT CARD_READER_ENABLED)
   message(FATAL_ERROR "libnfc requires networking and a supported desktop platform")
 endif()
 
+# Discord Rich Presence talks to the desktop client over local IPC
+if(WIN32 OR (UNIX AND NOT ANDROID AND NOT IOS AND NOT EMSCRIPTEN))
+  set(DISCORD_ENABLED ON)
+  file(GLOB DISCORD_SOURCES src/libs/optional/discord_rpc.cpp)
+  list(APPEND CppFiles ${DISCORD_SOURCES})
+endif()
+
 list(APPEND CppFiles ${PLATFORM_SOURCES})
 
 message(STATUS "C++ files found: ${CppFiles}")
@@ -351,6 +358,10 @@ endif()
 if(YATAIDON_LIBNFC_TARGET)
   target_link_libraries(${PROJECT_NAME} PRIVATE ${YATAIDON_LIBNFC_TARGET})
   target_compile_definitions(${PROJECT_NAME} PRIVATE YATAIDON_HAS_LIBNFC)
+endif()
+
+if(DISCORD_ENABLED)
+  target_compile_definitions(${PROJECT_NAME} PRIVATE YATAIDON_HAS_DISCORD)
 endif()
 
 if(CARD_READER_ENABLED)

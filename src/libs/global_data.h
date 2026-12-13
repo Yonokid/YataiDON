@@ -68,6 +68,7 @@ struct SessionData {
     std::string selected_collection; // the song select folder it was picked from, sent with the score
     std::string song_hash;
     int selected_difficulty = 0;
+    int song_level = 0; // stars of the selected course, 0 = unknown
     int subdiff = 0;
     std::string song_title = "default_title";
     std::string song_subtitle = "default_subtitle";

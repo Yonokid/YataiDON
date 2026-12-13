@@ -125,6 +125,11 @@ SettingsBox::SettingsBox(std::string name, const std::string& label_text, const 
                 !platform_offers_setting(opt["path"].GetString(), "")) {
                 continue;
             }
+#ifndef YATAIDON_HAS_DISCORD
+            if (opt.IsObject() && opt.HasMember("path") && opt["path"] == "general/discord_rpc") {
+                continue;
+            }
+#endif
             try {
                 options.push_back(make_option_box(it->value));
             } catch (const std::exception& e) {
