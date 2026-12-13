@@ -20,6 +20,7 @@
 
 #include <cpr/cpr.h>
 
+#include "../../platform/platform.h"
 #include "../../platform/platform_windows.h"
 #include "miniz.h" // IWYU pragma: keep
 
@@ -453,7 +454,7 @@ bool Updater::update(const Target& target) {
                 for (size_t i = 0; i < jobs.size() && complete && !stop_; i++) {
                     const fs::path tmp = target.tmp / "new" / std::to_string(i);
                     const std::string entry = fs::path(jobs[i].rel_path).lexically_normal().generic_string();
-                    if (extract_entry(zip, entry, tmp) && sha256_file(tmp) == jobs[i].hash) {
+                    if (extract_entry(zip, entry, tmp) && sha256_file(tmp) == jobs[i].hash && platform_sync_file(tmp)) {
                         accept(jobs[i], tmp);
                     } else {
                         failed(jobs[i], "extract");

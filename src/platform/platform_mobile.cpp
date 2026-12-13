@@ -3,7 +3,9 @@
 #include "platform_mobile.h"
 
 #include <chrono>
+#include <fcntl.h>
 #include <mutex>
+#include <unistd.h>
 
 #include "../libs/audio/audio.h"
 #include "../libs/input/input.h"
@@ -63,4 +65,14 @@ void mobile_install_lifecycle_handlers() {
 // Phones can be low on memory and the OS kills apps that hold too much.
 bool platform_retains_assets() {
     return false;
+}
+
+bool platform_sync_file(const std::filesystem::path& path) {
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    const bool synced = fsync(fd) == 0;
+    close(fd);
+    return synced;
 }

@@ -110,6 +110,10 @@ bool platform_list_directory(const std::filesystem::path& path, std::vector<Plat
 // "no native path", and the caller uses the portable reader.
 bool platform_read_file(const char* path, std::vector<unsigned char>& out);
 
+// Forces a closed file's contents to disk. Call it before renaming the file over one that matters:
+// a power cut can otherwise keep the rename and lose the data, leaving an empty file.
+bool platform_sync_file(const std::filesystem::path& path);
+
 // Resolves native device paths that the portable filesystem cannot canonicalize.
 // False keeps portable symlink resolution in the caller.
 bool platform_resolve_file_path(const std::filesystem::path& path, std::filesystem::path& resolved);
