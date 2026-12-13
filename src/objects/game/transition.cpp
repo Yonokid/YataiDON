@@ -126,11 +126,15 @@ void Transition::draw_dan_rainbow(float total_offset) {
 }
 
 void Transition::start() {
+    finished = false;
     call(fn_start, "SongTransition:start");
     dan_start_ms = get_current_ms();
 }
 
 void Transition::update(double current_ms) {
+    if (finished) {
+        return;
+    }
     // dan course with neither loading art nor a rainbow backdrop: no transition at all
     if ((dan_color >= 0 && !global_tex.has_texture("loading_dan/night") && !t_rainbow_bg) ||
         (rainbow_only && !t_rainbow_bg)) {
