@@ -169,6 +169,7 @@ People (in no particular order):
 - [RyutoSetsujin](https://github.com/RyutoSetsujin/)
 - [Nyannurs](https://github.com/nyannurs) (testing)
 - [fehpizza](https://github.com/fehh44) (logo)
+- WilliamDavi (icon)
 - Radix (testing)
 - Thonktheta (testing)
 - SomehowScarlet (nix os)
