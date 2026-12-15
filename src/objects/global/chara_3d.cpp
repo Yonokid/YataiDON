@@ -1485,5 +1485,5 @@ std::unique_ptr<Chara3D> make_chara_from_player_data(const PlayerData* pd, bool 
 }
 
 AnimIndex Chara3D::get_animindex() {
-    return anim_index;
+    return requested_anim;
 }

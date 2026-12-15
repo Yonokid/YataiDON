@@ -276,8 +276,10 @@ void Player::update_resolved_animation() {
 
     // Only call set_anim if animation needs to change (avoid restarting)
     if (chara->get_animindex() != target) {
-        // Set default first as fallback, then on_demand on top
-        if (default_state_anim.has_value()) {
+        // Set the fallback first then on_demand
+        if (target == AnimIndex::DON_KUSU1P_IN || target == AnimIndex::DON_KUSU1P_LOOP) {
+            chara->set_anim(AnimIndex::DON_KUSU1P_NOBEAT);
+        } else if (default_state_anim.has_value()) {
             chara->set_anim(default_state_anim->index);
         }
         if (on_demand_state_anim.has_value()) {
@@ -637,10 +639,11 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
     if (on_demand_state_anim.has_value()) {
         AnimIndex current_anim = chara->get_animindex();
         if (current_anim != on_demand_state_anim->index) {
-            // Only clear if chara fell back to a DEFAULT animation, not another ON_DEMAND
             auto [state, priority] = lookup_anim_priority(current_anim);
             if (state == AnimState::DEFAULT) {
                 on_demand_anim_finished();
+            } else {
+                on_demand_state_anim = AnimationEntry{current_anim, state, priority};
             }
         }
     }
@@ -1468,6 +1471,7 @@ void Player::cut_to_end(double now, int prev_good, int prev_ok, int prev_bad) {
     balloon_counter.reset();
     kusudama_counter.reset();
     kusu_anim = false;
+    on_demand_state_anim.reset();
     end_time = now - 1000.0;
 
     skipped_run = true;
@@ -2139,6 +2143,8 @@ void Player::seek_to(double resume_time) {
     drumroll_counter.reset();
     balloon_counter.reset();
     kusudama_counter.reset();
+    kusu_anim = false;
+    on_demand_state_anim.reset();
     combo_announce.reset();
     is_drumroll = false;
     is_balloon = false;
