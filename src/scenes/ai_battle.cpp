@@ -67,6 +67,7 @@ std::optional<Screens> AISongSelectScreen::update() {
         return next;
     }
     const double current_ms = get_current_ms();
+    poll_touch_drum_taps();
     if (menu_left_pressed()) {
         intro->input(StoryScript::LEFT);
     } else if (menu_right_pressed()) {
@@ -261,6 +262,7 @@ std::optional<Screens> AIResultScreen::update() {
         skipped_time = skipped_time > 0 ? skipped_time : now;
         board->begin(network.ai_battle_progress());
         clear_input_buffers();
+        clear_touch_pointer(); // a reveal skip tap is not a board hit
         return next;
     }
     // the base back-key check is gated on reveal_end_ms(), which is 0 while the board is up
@@ -270,6 +272,7 @@ std::optional<Screens> AIResultScreen::update() {
         audio.play_sound("don", VolumePreset::HITSOUND);
         return next;
     }
+    poll_touch_drum_taps();
     const PlayerNum seat = global_data.player_num;
     const bool don = menu_confirm_pressed(seat);
     const bool kat = is_l_kat_pressed(seat) || is_r_kat_pressed(seat);

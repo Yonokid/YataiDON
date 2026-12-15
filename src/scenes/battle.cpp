@@ -84,6 +84,7 @@ std::optional<Screens> BattleSongSelectScreen::update() {
         return next;
     }
     const double current_ms = get_current_ms();
+    poll_touch_drum_taps();
     if (menu_left_pressed()) {
         story->input(StoryScript::LEFT);
     } else if (menu_right_pressed()) {

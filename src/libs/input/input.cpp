@@ -716,6 +716,12 @@ void press_touch_drum(Vec2 world) {
     released_keys.insert(vkey);
 }
 
+void poll_touch_drum_taps() {
+    if (const auto touch = take_touch_pointer_world(); touch && touch_is_tap(*touch)) {
+        press_touch_drum(touch->start);
+    }
+}
+
 // 1280x720 canvas values like the skins. Top right stays clear of the landscape notch, which sits mid-side.
 static constexpr float BACK_WIDTH_BASE = 150.0f;
 static constexpr float BACK_HEIGHT_BASE = 52.0f;

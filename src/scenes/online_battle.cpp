@@ -939,6 +939,7 @@ std::optional<Screens> OnlineResultScreen::update() {
         skipped_time = skipped_time > 0 ? skipped_time : now;
         board->begin(AIBattleProgress{});
         clear_input_buffers();
+        clear_touch_pointer(); // a reveal skip tap is not a board hit
         return next;
     }
     if (fade_out && check_key_pressed(global_data.config->keys.back_key)) {
@@ -947,6 +948,7 @@ std::optional<Screens> OnlineResultScreen::update() {
         audio.play_sound("don", VolumePreset::HITSOUND);
         return next;
     }
+    poll_touch_drum_taps();
     const PlayerNum seat = global_data.player_num;
     if (menu_confirm_pressed(seat) && board->decide()) {
         audio.play_sound("don", VolumePreset::HITSOUND);

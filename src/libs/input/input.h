@@ -98,6 +98,8 @@ bool touch_is_tap(const TouchPointer& pointer);
 // Feeds a tap at a canvas position to drum-driven menus: left third = left kat, right third = right kat,
 // middle = don (player 1).
 void press_touch_drum(Vec2 world);
+// For drum-driven overlays on a TouchInput::SCREEN screen: call each frame to turn taps into drum hits.
+void poll_touch_drum_taps();
 
 // Also draws the touch back button where platform_touch_back_button() asks for one.
 void draw_touch_drum(Camera2D camera);
