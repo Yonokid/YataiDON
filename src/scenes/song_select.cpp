@@ -6,6 +6,7 @@
 #include "../libs/input/input.h"
 #include "../libs/network/network.h"
 #include "../libs/network/online_songs.h"
+#include "../libs/notify.h"
 #include "../objects/global/practice_timer.h"
 
 void SongSelectScreen::update_box_bgm() {
@@ -140,6 +141,20 @@ bool SongSelectScreen::song_download_pending() const {
     return song_download.valid() && song_download.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
 }
 
+std::optional<Screens> SongSelectScreen::on_download_failed() {
+    spdlog::error("Song download failed, not starting");
+    notify("Song download failed");
+    game_transition.reset();
+    navigator.exit_diff_select();
+    state = SongSelectState::BROWSING;
+    for (SongSelectPlayer* p : {player.get(), second_player()}) {
+        if (p != nullptr) {
+            p->reset_selection();
+        }
+    }
+    return std::nullopt;
+}
+
 void SongSelectScreen::on_select_timeout() {
     if (state == SongSelectState::BROWSING) {
         state = player->select_song();
@@ -248,6 +263,10 @@ std::optional<Screens> SongSelectScreen::take_replay_jump() {
     }
     if (pending_replay && !song_download_pending()) {
         const auto replay = std::move(pending_replay);
+        if (song_download.valid() && !song_download.get()) {
+            notify("Song download failed");
+            return std::nullopt;
+        }
         return start_replay(*replay);
     }
     return std::nullopt;
@@ -564,7 +583,7 @@ std::optional<Screens> SongSelectScreen::update() {
     if (game_transition.has_value() && join_request_ms < 0.0) {
         game_transition->update(current_time);
         if (game_transition->is_finished() && !player->is_voice_playing() && !song_download_pending()) {
-            return on_screen_end(get_game_screen_target());
+            return song_download.get() ? on_screen_end(get_game_screen_target()) : on_download_failed();
         }
     }
 

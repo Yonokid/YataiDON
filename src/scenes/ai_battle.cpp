@@ -104,6 +104,11 @@ void AISongSelectScreen::handle_input_selecting() {
     picker.open_if_decided(picker.hovered_course(state, *player), *player, diff_select_timer, get_current_ms());
 }
 
+std::optional<Screens> AISongSelectScreen::on_download_failed() {
+    picker.reset();
+    return SongSelectScreen::on_download_failed();
+}
+
 void AISongSelectScreen::select_song(SongBox* song) {
     if (picker.blocks_select()) {
         return;

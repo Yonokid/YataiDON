@@ -60,6 +60,7 @@ protected:
     virtual void select_song(SongBox* song);
     void start_song_download(const fs::path& song);
     bool song_download_pending() const;
+    virtual std::optional<Screens> on_download_failed();
     virtual void on_select_timeout();
     void on_diff_select_timeout();
     virtual SongSelectPlayer* second_player() { return nullptr; }

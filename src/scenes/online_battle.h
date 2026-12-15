@@ -38,6 +38,7 @@ protected:
     void handle_input(double current_ms) override;
     void on_select_timeout() override;
     void select_song(SongBox* song) override;
+    std::optional<Screens> on_download_failed() override;
     void draw_overlays() override;
 
 public:

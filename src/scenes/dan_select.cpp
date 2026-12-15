@@ -8,6 +8,7 @@
 #include "../libs/file/script.h"
 #include "../libs/input/input.h"
 #include "../libs/network/online_songs.h"
+#include "../libs/notify.h"
 #include "../objects/song_select/song_select_script.h"
 
 static constexpr double DAN_INTRO_MS = 80.0 * 1000.0 / 60.0;
@@ -161,9 +162,11 @@ void DanSelectScreen::start_dan_download() {
         }
     }
     dan_download = std::async(std::launch::async, [songs = std::move(songs)] {
+        bool complete = true;
         for (const fs::path& song : songs) {
-            online_songs::fetch_song(song);
+            complete &= online_songs::fetch_song(song);
         }
+        return complete;
     });
 }
 
@@ -359,8 +362,14 @@ std::optional<Screens> DanSelectScreen::update() {
         if (dan_download.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             return std::nullopt;
         }
-        dan_download.get();
-        return on_screen_end(Screens::GAME_DAN);
+        if (dan_download.get()) {
+            return on_screen_end(Screens::GAME_DAN);
+        }
+        spdlog::error("Dan: song download failed, not starting");
+        notify("Song download failed");
+        state = SongSelectState::BROWSING;
+        select_timer = std::make_unique<Timer>(100, current_ms, [this] { timer_fired = true; });
+        return std::nullopt;
     }
     if (auto next = tick_timer(current_ms)) {
         return next;

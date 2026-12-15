@@ -35,6 +35,7 @@ protected:
     }
     void handle_input_selecting() override;
     void select_song(SongBox* song) override;
+    std::optional<Screens> on_download_failed() override;
 
 public:
     void on_screen_start() override;

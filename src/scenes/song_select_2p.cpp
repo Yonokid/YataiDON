@@ -117,7 +117,7 @@ std::optional<Screens> SongSelect2PScreen::update() {
         game_transition->update(current_time);
         if (game_transition->is_finished() && !player->is_voice_playing() && !player_2->is_voice_playing() &&
             !song_download_pending()) {
-            return on_screen_end(get_game_screen_target());
+            return song_download.get() ? on_screen_end(get_game_screen_target()) : on_download_failed();
         }
     }
 

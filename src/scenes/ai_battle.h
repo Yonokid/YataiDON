@@ -33,6 +33,7 @@ protected:
     bool shows_ai_assigned() override { return status.answered && status.rank == AI_ASSIGNED_RANK; }
     bool allows_second_player_join() override { return false; }
     void select_song(SongBox* song) override;
+    std::optional<Screens> on_download_failed() override;
     void handle_input_selecting() override;
     void draw_overlays() override;
     bool popup_open() override { return SongSelectScreen::popup_open() || picker.hovered_course(state, *player) >= 0; }

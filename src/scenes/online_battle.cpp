@@ -13,6 +13,7 @@
 #include "../libs/input/input.h"
 #include "../libs/network/network.h"
 #include "../libs/network/online_socket.h"
+#include "../libs/notify.h"
 #include "../objects/song_select/file_navigator/box_back.h"
 #include "../objects/song_select/file_navigator/box_folder.h"
 
@@ -653,6 +654,13 @@ void OnlineSongSelectScreen::handle_input(double current_ms) {
 }
 
 void OnlineSongSelectScreen::on_select_timeout() {}
+
+// the guest is already on its way to the game, so the host cannot just pick again
+std::optional<Screens> OnlineSongSelectScreen::on_download_failed() {
+    spdlog::error("Online: song download failed, leaving the match");
+    notify("Song download failed");
+    return on_screen_end(Screens::ENTRY);
+}
 
 void OnlineSongSelectScreen::select_song(SongBox* song) {
     if (!online.host) {

@@ -144,6 +144,11 @@ void BattleSongSelectScreen::handle_input_selecting() {
     }
 }
 
+std::optional<Screens> BattleSongSelectScreen::on_download_failed() {
+    picker.reset();
+    return SongSelectScreen::on_download_failed();
+}
+
 void BattleSongSelectScreen::select_song(SongBox* song) {
     if (picker.blocks_select()) {
         return;
