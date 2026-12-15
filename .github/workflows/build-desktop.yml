@@ -503,39 +503,8 @@ jobs:
           make_latest: false
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Get skin heads
-        id: skins
-        run: |
-          for s in PyTaikoGreen YataiDONRed YataiDONNijiiro; do
-            echo "$s=$(git ls-remote https://ese.tjadataba.se/Yonokid/$s.git HEAD | cut -f1)" >> "$GITHUB_OUTPUT"
-          done
-
-      - name: Cache skins
-        id: cache-skins
-        uses: actions/cache@v4
-        with:
-          path: |
-            Skins/PyTaikoGreen
-            Skins/YataiDONRed
-            Skins/YataiDONNijiiro
-          key: skins-${{ steps.skins.outputs.PyTaikoGreen }}-${{ steps.skins.outputs.YataiDONRed }}-${{ steps.skins.outputs.YataiDONNijiiro }}
-
-      - name: Clone skins
-        if: steps.cache-skins.outputs.cache-hit != 'true'
-        run: |
-          for s in PyTaikoGreen YataiDONRed YataiDONNijiiro; do
-            git clone --depth 1 https://ese.tjadataba.se/Yonokid/$s.git Skins/$s
-          done
-
       - name: Package full release
         run: |
-          # Skins are bundled here, not in the build jobs (the binary doesn't need them to compile)
-          # Drop each skin's .git (a full pack of the content, doubles the zip past GitHub's 2 GiB asset limit)
-          for d in linux windows macos; do
-            cp -r Skins $d/
-            find $d/Skins -maxdepth 2 -name .git -prune -exec rm -rf {} +
-          done
-
           # Full zips for manual download
           (cd linux   && zip -r ../YataiDON-Linux.zip .)
           (cd windows && zip -r ../YataiDON-Windows.zip .)
