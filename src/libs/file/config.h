@@ -120,6 +120,7 @@ struct VideoConfig {
     int target_fps = -1;
     bool vsync = false;
     std::string renderer = "auto";
+    bool song_videos = true;
 };
 
 struct Config {

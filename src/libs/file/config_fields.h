@@ -84,5 +84,6 @@ void visit_config_fields(ConfigType& config, Visitor&& visit) {
         field("target_fps", &VideoConfig::target_fps);
         field("vsync", &VideoConfig::vsync);
         field("renderer", &VideoConfig::renderer);
+        field("song_videos", &VideoConfig::song_videos);
     });
 }

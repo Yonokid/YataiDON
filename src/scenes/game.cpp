@@ -139,7 +139,8 @@ void GameScreen::initialize_chart(const fs::path& song) {
 
 void GameScreen::initialize_song_movie() {
     movie.reset();
-    if (!parser->metadata.bgmovie.empty() && fs::is_regular_file(parser->metadata.bgmovie)) {
+    if (global_data.config->video.song_videos && !parser->metadata.bgmovie.empty() &&
+        fs::is_regular_file(parser->metadata.bgmovie)) {
         movie.emplace(parser->metadata.bgmovie);
     }
 }
