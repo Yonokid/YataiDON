@@ -159,27 +159,9 @@ void ModifierSelector::start_text_animation(int dir) {
 
 static int speed_step(int value, int dir) {
     if (dir > 0) {
-        if (value >= 40) {
-            return 1;
-        }
-        if (value >= 30) {
-            return 40;
-        }
-        if (value >= 20) {
-            return 30;
-        }
-        return value + 1;
+        return value >= 40 ? 1 : value + 1;
     }
-    if (value <= 1) {
-        return 40;
-    }
-    if (value <= 20) {
-        return value - 1;
-    }
-    if (value <= 30) {
-        return 20;
-    }
-    return 30;
+    return value <= 1 ? 40 : value - 1;
 }
 
 void ModifierSelector::step(int dir) {
