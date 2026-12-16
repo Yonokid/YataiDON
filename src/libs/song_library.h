@@ -62,6 +62,7 @@ public:
     bool begin_loading();
     void finish_loading();
     void fail_loading();
+    void reset();
     bool wait(const std::atomic<bool>& cancel) const;
     std::shared_ptr<const SongIndex> snapshot() const;
     void add(const std::filesystem::path& path, const SongMetadata& metadata);

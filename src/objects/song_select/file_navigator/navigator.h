@@ -156,6 +156,8 @@ public:
     void release_text();
 
     void reset_for_skin_reload();
+    // The song folders changed on disk: the next init() rescans everything.
+    void reset_library();
     void add_to_recent(const SongBox* song);
     void toggle_favorite(SongBox* song);
     void refresh_scores();

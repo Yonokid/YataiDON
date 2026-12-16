@@ -40,6 +40,10 @@ std::unique_ptr<BaseOptionBox> SettingsBox::make_option_box(const rapidjson::Val
         }
     }
 
+    if (type == "songfiles") {
+        return std::make_unique<ScreenOptionBox>(
+            name, desc, path, values_map.contains("open") ? values_map["open"] : "Open", Screens::SONG_FILES);
+    }
     if (type == "audiooffset") {
         return std::make_unique<AudioOffsetOptionBox>(name, desc, path, Screens::INPUT_CALI);
     }
@@ -281,10 +285,9 @@ void SettingsBox::select() {
 
 std::optional<Screens> SettingsBox::pending_screen_change() {
     for (auto& opt : options) {
-        auto* ao = dynamic_cast<AudioOffsetOptionBox*>(opt.get());
-        if (ao && ao->wants_screen_change) {
-            ao->wants_screen_change = false;
-            return ao->pending_screen;
+        if (opt->wants_screen_change) {
+            opt->wants_screen_change = false;
+            return opt->pending_screen;
         }
     }
     return std::nullopt;

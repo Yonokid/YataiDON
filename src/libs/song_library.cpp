@@ -139,6 +139,13 @@ void SongLibrary::fail_loading() {
     }
 }
 
+void SongLibrary::reset() {
+    std::scoped_lock lock(mutex);
+    building.reset();
+    published.reset();
+    load_state = LoadState::IDLE;
+}
+
 bool SongLibrary::wait(const std::atomic<bool>& cancel) const {
     while (is_loading() && !cancel) {
         std::this_thread::sleep_for(std::chrono::milliseconds(4));

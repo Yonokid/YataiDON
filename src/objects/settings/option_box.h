@@ -67,6 +67,8 @@ public:
     virtual ~BaseOptionBox() = default;
 
     bool is_highlighted{false};
+    bool wants_screen_change = false;
+    Screens pending_screen = Screens::INPUT_CALI;
 
     BaseOptionBox(const std::string& name, const std::string& description, const std::string& path);
 
@@ -260,9 +262,6 @@ public:
     void draw() override;
     void update(double current_time) override;
 
-    bool wants_screen_change = false;
-    Screens pending_screen = Screens::INPUT_CALI;
-
 private:
     int value;
     Screens calibrate_screen;
@@ -274,4 +273,17 @@ private:
     std::unique_ptr<FadeAnimation> flicker_fade;
 
     void rebuild_text();
+};
+
+class ScreenOptionBox : public BaseOptionBox {
+public:
+    ScreenOptionBox(const std::string& name, const std::string& description, const std::string& path,
+                    const std::string& label, Screens screen);
+
+    void confirm() override;
+    void draw() override;
+
+private:
+    Screens screen;
+    std::unique_ptr<OutlinedText> label_text;
 };

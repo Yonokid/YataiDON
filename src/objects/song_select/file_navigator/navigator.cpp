@@ -196,6 +196,22 @@ void Navigator::reset_for_skin_reload() {
     is_init = false;
 }
 
+void Navigator::reset_library() {
+    reset_for_skin_reload();
+    reopen_folder_path.reset();
+    reopen_song_path.reset();
+    restore_cursor_path.reset();
+    open_start_folder.reset();
+    recent_folder_path.reset();
+    favorite_folder_path.reset();
+    folder_scanner.clear();
+    box_def_cache.clear();
+    invalidate_folder_summaries();
+    get_song_library_loader().stop();
+    get_song_library().reset();
+    is_preloaded = false;
+}
+
 void Navigator::preload(std::vector<fs::path> songs_paths) {
     if (is_preloaded) {
         return;

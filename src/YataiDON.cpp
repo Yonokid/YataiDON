@@ -63,6 +63,7 @@
 #include "scenes/retry_game.h"
 #include "scenes/reward_shop.h"
 #include "scenes/settings.h"
+#include "scenes/song_files.h"
 #include "scenes/song_select.h"
 #include "scenes/song_select_2p.h"
 #include "scenes/song_select_practice.h"
@@ -341,6 +342,7 @@ static void populate_screens(std::unordered_map<Screens, std::unique_ptr<Screen>
         {Screens::INPUT_CALI, make_screen<InputCaliScreen>},
         {Screens::GAME_OVER, make_screen<GameOverScreen>},
         {Screens::INPUT_TEST, make_screen<InputTestScreen>},
+        {Screens::SONG_FILES, make_screen<SongFilesScreen>},
         {Screens::RETRY_GAME, make_screen<RetryGameScreen>},
         {Screens::ONBOARDING, make_screen<OnboardingScreen>},
         {Screens::TUTORIAL, make_screen<TutorialScreen>},

@@ -929,3 +929,19 @@ void AudioOffsetOptionBox::draw() {
         calibrate_text->draw({.x = tx, .y = ty});
     }
 }
+
+ScreenOptionBox::ScreenOptionBox(const std::string& name, const std::string& description, const std::string& path,
+                                 const std::string& label, Screens screen)
+    : BaseOptionBox(name, description, path), screen(screen),
+      label_text(std::make_unique<OutlinedText>(label, option_font_size(), Color::WHITE, Color::BLACK, false, 4, -4)) {}
+
+void ScreenOptionBox::confirm() {
+    is_highlighted = false;
+    wants_screen_change = true;
+    pending_screen = screen;
+}
+
+void ScreenOptionBox::draw() {
+    draw_base();
+    draw_value_button(*label_text, 1.0);
+}

@@ -8,7 +8,7 @@
 #include "../../libs/global_data.h"
 
 struct ConfigRef {
-    std::variant<bool*, int*, float*, std::string*, std::vector<int>*, fs::path*> ptr;
+    std::variant<bool*, int*, float*, std::string*, std::vector<int>*, fs::path*, std::vector<fs::path>*> ptr;
 
     ConfigRef(bool* p) : ptr(p) {}
     ConfigRef(int* p) : ptr(p) {}
@@ -16,6 +16,7 @@ struct ConfigRef {
     ConfigRef(std::string* p) : ptr(p) {}
     ConfigRef(std::vector<int>* p) : ptr(p) {}
     ConfigRef(fs::path* p) : ptr(p) {}
+    ConfigRef(std::vector<fs::path>* p) : ptr(p) {}
 
     bool get_bool() const {
         if (auto* p = std::get_if<bool*>(&ptr)) {
@@ -123,6 +124,9 @@ inline ConfigRef get_config_ref(const std::string& path) {
     // paths
     if (path == "paths/skin") {
         return &c->paths.skin;
+    }
+    if (path == "paths/tja_path") {
+        return &c->paths.tja_path;
     }
     // network
     if (path == "network/access_code_1") {

@@ -103,6 +103,9 @@ std::optional<Screens> SettingsScreen::handle_input() {
     if (key_pressed(SDL_SCANCODE_F3)) {
         return on_screen_end(Screens::INPUT_TEST);
     }
+    if (key_pressed(SDL_SCANCODE_F4)) {
+        return on_screen_end(Screens::SONG_FILES);
+    }
     const bool typing = box_manager->editing_text();
     if (const auto touch = take_touch_pointer_world(); touch && !typing) {
         if (box_manager->touch(touch->start, touch->pos, touch->down)) {
