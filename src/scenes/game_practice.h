@@ -89,10 +89,13 @@ public:
     // Check if practice mode is currently paused
     bool is_paused() const { return clock.is_paused(); }
 
-    // Handle mouse/touch input for practice mode UI buttons
+    // Pointer input for the pause menu; the on-screen buttons go through take_click()
     std::optional<Screens> handle_mouse_input();
 
 private:
+    std::optional<Vec2> click_; // this frame's mouse click or finger down, in render pixels
+    bool take_click(const TextureObject* button, int index);
+
     void release_chart_resources() override;
     float song_playback_rate() const override { return song_speed / 10.0f; }
 
