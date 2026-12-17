@@ -63,6 +63,8 @@ include(sdl.cmake)
 
 file(GLOB_RECURSE game_sources CONFIGURE_DEPENDS "${game_root}/src/*.cpp")
 list(FILTER game_sources EXCLUDE REGEX "/src/platform/|/src/libs/optional/|/gfx_raylib\\.cpp$")
+list(FILTER game_sources EXCLUDE REGEX "/src/libs/network/http_[a-z]+\\.cpp$")
+list(APPEND game_sources "${game_root}/src/libs/network/http_none.cpp")
 add_executable(YataiDON ${game_sources} "${game_root}/src/platform/platform_switch.cpp" sqlite-vfs.c heap.c input.cpp keyboard.cpp)
 target_link_options(YataiDON PRIVATE "-Wl,--wrap=__nx_exit")
 target_include_directories(YataiDON PRIVATE
