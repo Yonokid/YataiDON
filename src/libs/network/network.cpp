@@ -1387,6 +1387,7 @@ OwnedCosmetics NetworkClient::fetch_owned_cosmetics(const std::string& access_co
         !doc.HasMember("force_unlock") || !doc["force_unlock"].IsBool()) {
         return owned;
     }
+    owned.account = true;
     if (doc.HasMember("outfits") && doc["outfits"].IsArray()) {
         for (const auto& o : doc["outfits"].GetArray()) {
             const auto is_int = [&o](const char* key) { return o.HasMember(key) && o[key].IsInt(); };

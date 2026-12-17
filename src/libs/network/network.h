@@ -248,6 +248,7 @@ struct Outfit {
 
 struct OwnedCosmetics {
     bool all = true;
+    bool account = false; // read from the server; false for guests and offline
     std::set<int> costume;
     std::set<int> head;
     std::set<int> body;

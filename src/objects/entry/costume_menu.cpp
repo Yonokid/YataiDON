@@ -20,7 +20,7 @@ CostumeMenu::CostumeMenu(PlayerNum player_num, bool collabo_bonus)
 
     t_item_box = is_2p ? tex.get_texture("costume_select/item_box_2p") : tex.get_texture("costume_select/item_box_1p");
 
-    if (!load("CostumeMenu", "costume_menu", is_2p, text_str, title_x, title_y, collabo_bonus)) {
+    if (!load("CostumeMenu", "costume_menu", is_2p, text_str, title_x, title_y, collabo_bonus, owned().account)) {
         return;
     }
     fn_update = lua_object["update"];
@@ -32,25 +32,19 @@ CostumeMenu::CostumeMenu(PlayerNum player_num, bool collabo_bonus)
         pos_y = (*pos)[2].get_or(0.0f);
     }
     fn_is_ready = lua_object["is_ready"];
-
-    // Skins without set_outfits keep the fixed item list
-    sol::protected_function fn_set_outfits = lua_object["set_outfits"];
-    if (!fn_set_outfits.valid() || owned().outfits.empty()) {
-        return;
-    }
-    sol::table names = script_manager.lua->create_table();
-    for (const Outfit& outfit : owned().outfits) {
-        names.add(outfit.name);
-        items.emplace_back("outfit");
-    }
-    call(fn_set_outfits, "CostumeMenu:set_outfits", names);
 }
 
-const Outfit* CostumeMenu::get_outfit() const {
-    if (costume_select_mode || selected_index < NUM_ITEMS) {
+bool CostumeMenu::is_outfit_item() {
+    const int slot = selected_index - FIRST_OUTFIT_ITEM;
+    return slot >= 0 && slot < OUTFIT_ITEMS && owned().account;
+}
+
+const Outfit* CostumeMenu::get_outfit() {
+    if (costume_select_mode || !is_outfit_item()) {
         return nullptr;
     }
-    return &owned_cosmetics->outfits[selected_index - NUM_ITEMS];
+    const auto it = std::ranges::find(owned().outfits, selected_index - FIRST_OUTFIT_ITEM, &Outfit::slot);
+    return it == owned().outfits.end() ? nullptr : &*it;
 }
 
 CostumeMenu::~CostumeMenu() {
@@ -306,20 +300,19 @@ void CostumeMenu::handle_input() {
             }
         }
     } else {
-        const int count = static_cast<int>(items.size());
         const int prev_index = selected_index;
         const bool was_outfit = get_outfit() != nullptr;
         if (menu_left_pressed(player_num)) {
-            selected_index = (selected_index - 1 + count) % count;
+            selected_index = (selected_index - 1 + NUM_ITEMS) % NUM_ITEMS;
             audio.play_player_sound("kat", player_num, VolumePreset::HITSOUND);
         }
         if (menu_right_pressed(player_num)) {
-            selected_index = (selected_index + 1) % count;
+            selected_index = (selected_index + 1) % NUM_ITEMS;
             audio.play_player_sound("kat", player_num, VolumePreset::HITSOUND);
         }
         if (selected_index != prev_index) {
-            if (is_preset_item(items[selected_index])) {
-                apply_preset(items[selected_index]);
+            if (is_preset_item(ITEMS[selected_index]) && !is_outfit_item()) {
+                apply_preset(ITEMS[selected_index]);
             } else if (preset_cos_id || was_outfit || get_outfit()) {
                 preset_cos_id.reset();
                 preset_seq++;
@@ -327,10 +320,12 @@ void CostumeMenu::handle_input() {
         }
 
         if (menu_confirm_pressed(player_num)) {
-            if (get_outfit()) {
-                confirmed = true;
-                audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
-            } else if (items[selected_index] == "costume_select/costume") {
+            if (is_outfit_item()) {
+                if (get_outfit()) { // an empty slot does nothing
+                    confirmed = true;
+                    audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
+                }
+            } else if (std::string(ITEMS[selected_index]) == "costume_select/costume") {
                 pick_stage = CostumePickStage::NONE;
                 load_costume_icons("costume_icon", "costume");
                 if (costume_icons.empty()) {
@@ -340,7 +335,7 @@ void CostumeMenu::handle_input() {
                 costume_select_mode = true;
                 audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
                 play_voice("costume_kigurumi");
-            } else if (items[selected_index] == "costume_select/head_body") {
+            } else if (std::string(ITEMS[selected_index]) == "costume_select/head_body") {
                 pick_stage = CostumePickStage::HEAD;
                 picked_head_id = -1;
                 load_costume_icons("costume_head_icon", "head");
@@ -351,9 +346,9 @@ void CostumeMenu::handle_input() {
                 costume_select_mode = true;
                 audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
                 play_voice("costume_head");
-            } else if (is_preset_item(items[selected_index])) {
+            } else if (is_preset_item(ITEMS[selected_index])) {
                 if (!preset_cos_id) {
-                    apply_preset(items[selected_index]);
+                    apply_preset(ITEMS[selected_index]);
                 }
                 if (preset_cos_id) {
                     confirmed = true;
