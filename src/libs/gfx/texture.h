@@ -74,6 +74,7 @@ struct Chara3DConfig {
     float rot_x = 181.25f;
     float rot_y = 27.5f;
     float rot_z = 0.0f;
+    float game_puchi_scale = 1.0f; // puchi size and offset in the game lanes
 };
 
 struct TextureObject {

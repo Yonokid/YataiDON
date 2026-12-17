@@ -11,5 +11,5 @@ for f in "$STAGE"/YataiDON.{js,wasm,data}; do
   zstd -q -T0 -12 -k "$f" -o "$f.zst"
   gzip -k -6 "$f"
 done
-rsync -az --delete --chmod=D755,F644 "$STAGE/" hiroba:/srv/yataidon-play/
+rsync -az --delete --chmod=D755,F644 "$STAGE/" hiroba:/srv/static/yataidon-play/
 echo "deployed $(git log --oneline -1)"

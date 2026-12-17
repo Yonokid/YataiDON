@@ -306,6 +306,7 @@ public:
     void set_body_texture(fs::path& texture_path);
     void set_face_rim_texture(fs::path& texture_path);
     void set_puchi(int index);
+    float puchi_scale = 1.0f;
 
     void set_don_colors(Color body, Color face, Color rim);
 

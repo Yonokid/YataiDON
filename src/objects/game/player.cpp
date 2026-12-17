@@ -46,6 +46,7 @@ Player::Player(std::optional<SongParser>& parser_ref, PlayerNum player_num_param
     nameplate = Nameplate(pd ? pd->username : "", pd ? pd->title : "", global_data.player_num, pd ? pd->dan : -1,
                           pd ? pd->gold : false, pd ? pd->rainbow : false, pd ? pd->title_bg : 0);
     chara = make_chara_from_player_data(pd ? &*pd : nullptr, false, true);
+    chara->puchi_scale = tex.chara_3d_config.game_puchi_scale;
     if (pd) {
         chara->set_don_colors(pd->chara_color_1, pd->chara_color_2, pd->chara_color_3);
         chara->apply_face(pd->chara_face_index);
@@ -62,6 +63,7 @@ Player::Player(std::optional<SongParser>& parser_ref, PlayerNum player_num_param
 void Player::apply_replay_appearance(const PlayerData& pd) {
     nameplate = Nameplate(pd.username, pd.title, player_num, pd.dan, pd.gold, pd.rainbow, pd.title_bg);
     chara = make_chara_from_player_data(&pd, false, true);
+    chara->puchi_scale = tex.chara_3d_config.game_puchi_scale;
     chara->set_don_colors(pd.chara_color_1, pd.chara_color_2, pd.chara_color_3);
     chara->apply_face(pd.chara_face_index);
     chara->set_anim(AnimIndex::DON_NORMAL);
@@ -71,6 +73,7 @@ void Player::use_costume(int cos_index) {
     PlayerData pd;
     pd.chara_cos_index = cos_index;
     chara = make_chara_from_player_data(&pd, false, true);
+    chara->puchi_scale = tex.chara_3d_config.game_puchi_scale;
     chara->set_anim(AnimIndex::DON_NORMAL);
 }
 

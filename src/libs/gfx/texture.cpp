@@ -182,6 +182,7 @@ void TextureWrapper::init(const fs::path& skin_path) {
                     {"rot_x", &Chara3DConfig::rot_x},
                     {"rot_y", &Chara3DConfig::rot_y},
                     {"rot_z", &Chara3DConfig::rot_z},
+                    {"game_puchi_scale", &Chara3DConfig::game_puchi_scale},
                 };
 
                 const auto field = std::ranges::find(fields, name, &CharaField::name);

@@ -1277,7 +1277,7 @@ void Chara3D::draw_puchi(float x, float y) {
     constexpr float PUCHI_Y = -120.0f;
     constexpr float PUCHI_SIZE = 150.0f;
     constexpr float PUCHI_BOB = 6.0f;
-    const float s = tex.screen_scale * draw_scale;
+    const float s = tex.screen_scale * draw_scale * puchi_scale;
     const float fw = static_cast<float>(puchi_tex.width);
     const float fh = static_cast<float>(puchi_tex.height) / 2.0f;
     const int frame = static_cast<int>(puchi_ms / FRAME_MS) % 2;
