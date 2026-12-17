@@ -72,6 +72,11 @@
     if (fsButton.parentElement !== document.body) document.body.appendChild(fsButton);
   }).observe(document.body, { childList: true });
   window.onerror = () => { statusEl.textContent = 'Something went wrong. See the browser console.'; };
+  const getContext = Module.canvas.getContext;
+  Module.canvas.getContext = function (type, attrs) {
+    if (type.startsWith('webgl')) attrs = { ...attrs, preserveDrawingBuffer: true };
+    return getContext.call(this, type, attrs);
+  };
   Module.canvas.addEventListener('webglcontextlost', (e) => {
     statusEl.textContent = 'WebGL context lost. Reload the page.';
     e.preventDefault();

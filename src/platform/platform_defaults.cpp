@@ -89,12 +89,6 @@ int platform_apply_target_fps(int fps) {
     return fps;
 }
 
-PlatformAudioDevice* platform_open_audio(PlatformMixCallback, void*, double&, unsigned long&) {
-    return nullptr;
-}
-
-void platform_close_audio(PlatformAudioDevice*) {}
-
 std::unique_ptr<PlatformVideoDecoder> platform_open_video_decoder(const std::filesystem::path&,
                                                                   const std::atomic<bool>&) {
     return nullptr;

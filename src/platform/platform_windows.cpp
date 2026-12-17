@@ -669,6 +669,12 @@ bool platform_retains_assets() {
     return true;
 }
 
+PlatformAudioDevice* platform_open_audio(PlatformMixCallback, void*, double&, unsigned long&) {
+    return nullptr;
+}
+
+void platform_close_audio(PlatformAudioDevice*) {}
+
 bool platform_threaded_renderer() {
     return false;
 }

@@ -67,6 +67,12 @@ bool platform_retains_assets() {
     return false;
 }
 
+PlatformAudioDevice* platform_open_audio(PlatformMixCallback, void*, double&, unsigned long&) {
+    return nullptr;
+}
+
+void platform_close_audio(PlatformAudioDevice*) {}
+
 bool platform_sync_file(const std::filesystem::path& path) {
     const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
