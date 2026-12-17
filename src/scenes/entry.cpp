@@ -622,10 +622,22 @@ void EntryScreen::join_player(PlayerNum player_num, bool do_login) {
 // Side and mode boards are tapped directly; anything else still runs on the drum, so taps there stand in for it.
 void EntryScreen::handle_touch() {
     const auto touch = take_touch_pointer_world();
-    if (!touch || !touch_is_tap(*touch)) {
+    if (!touch) {
         return;
     }
     const Vec2 p = touch->start;
+    if (!touch_is_tap(*touch)) {
+        // a swipe steps the mode boards, which reaches the ones past the first page
+        static constexpr float SWIPE_MIN_BASE = 80.0f;
+        const float dx = touch->pos.x - p.x;
+        if (!touch->down && state == EntryState::SELECT_MODE && mode_select_ready() &&
+            !box_manager->is_box_selected() && std::abs(dx) > SWIPE_MIN_BASE * tex.screen_scale &&
+            std::abs(dx) > std::abs(touch->pos.y - p.y)) {
+            audio.play_sound("kat", VolumePreset::HITSOUND);
+            box_manager->move_to(box_manager->selected_index() + (dx < 0 ? 1 : -1));
+        }
+        return;
+    }
     if (state == EntryState::WAITING) {
         press_touch_drum({tex.screen_width / 2.0f, 0.0f});
     } else if (state == EntryState::SELECT_SIDE) {

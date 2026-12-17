@@ -101,6 +101,14 @@ void BoxManager::build_board_list() {
     }
 
     num_boxes = boxes.size();
+
+    // Settings never goes past the first page
+    const auto settings = std::ranges::find(box_locations, Screens::SETTINGS) - box_locations.begin();
+    if (settings < num_boxes && settings >= MAX_VISIBLE) {
+        std::rotate(box_locations.begin() + MAX_VISIBLE - 1, box_locations.begin() + settings,
+                    box_locations.begin() + settings + 1);
+        std::rotate(boxes.begin() + MAX_VISIBLE - 1, boxes.begin() + settings, boxes.begin() + settings + 1);
+    }
     first_visible = 0;
     scroll_x = 0;
 
