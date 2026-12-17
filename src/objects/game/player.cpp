@@ -1916,6 +1916,56 @@ void Player::use_ai_lane(bool show_name) {
     }
 }
 
+// Hit error bar: the width is the bad window either side of a perfect hit
+void Player::draw_offset_bar() const {
+    if (!global_data.config->general.offset_bar || modifiers.auto_play) {
+        return;
+    }
+    const bool easy = difficulty <= 1;
+    const float good = easy ? Timing::GOOD_EASY : Timing::GOOD;
+    const float ok = easy ? Timing::OK_EASY : Timing::OK;
+    const float bad = easy ? Timing::BAD_EASY : Timing::BAD;
+    static constexpr Color GOOD_COLOR{80, 200, 255, 255}, OK_COLOR{100, 220, 60, 255}, BAD_COLOR{220, 170, 70, 255};
+
+    const float s = tex.screen_scale;
+    const float half = 180.0f * s;
+    const float mid_x = tex.screen_width * (is_2p ? 0.8f : 0.5f);
+    const float mid_y = tex.screen_height - 24.0f * s;
+    const auto span = [&](float window, float height, Color color) {
+        const float w = half * window / bad;
+        draw_rectangle(Rect{mid_x - w, mid_y - height / 2.0f, w * 2.0f, height}, color);
+    };
+    const auto mark = [&](double offset_ms, float top, float height, Color color) {
+        const float x = mid_x + half * static_cast<float>(std::clamp(offset_ms / bad, -1.0, 1.0));
+        draw_rectangle(Rect{x - 1.5f * s, top, 3.0f * s, height}, color);
+    };
+
+    draw_rectangle(Rect{mid_x - half - 4.0f * s, mid_y - 16.0f * s, half * 2.0f + 8.0f * s, 32.0f * s},
+                   fade(Color::BLACK, 0.5f));
+    span(bad, 6.0f * s, BAD_COLOR);
+    span(ok, 6.0f * s, OK_COLOR);
+    span(good, 6.0f * s, GOOD_COLOR);
+    mark(0.0, mid_y - 14.0f * s, 28.0f * s, Color::WHITE);
+
+    if (recent_hit_offsets.empty()) {
+        return;
+    }
+    static constexpr double FADE_MS = 4000.0;
+    double sum = 0.0;
+    for (const HitOffset& hit : recent_hit_offsets) {
+        sum += hit.offset_ms;
+        const double alpha = 1.0 - (get_frame_ms() - hit.hit_at_ms) / FADE_MS;
+        if (alpha <= 0.0) {
+            continue;
+        }
+        const double distance = std::abs(hit.offset_ms);
+        const Color color = distance <= good ? GOOD_COLOR : distance <= ok ? OK_COLOR : BAD_COLOR;
+        mark(hit.offset_ms, mid_y - 11.0f * s, 22.0f * s, fade(color, static_cast<float>(alpha)));
+    }
+    // average of the recent hits
+    mark(sum / static_cast<double>(recent_hit_offsets.size()), mid_y - 22.0f * s, 7.0f * s, Color::WHITE);
+}
+
 void Player::draw_overlays(float y) {
     tex.draw_texture(t_drum, {.y = y});
     if (ending_anim.has_value() && !hide_ending_anim) {
@@ -1961,6 +2011,7 @@ void Player::draw_overlays(float y) {
     if (judge_counter.has_value()) {
         judge_counter->draw();
     }
+    draw_offset_bar();
 
     if (show_lane_name && modifiers.auto_play) {
         tex.draw_texture(t_auto_icon, {.y = y, .index = is_2p});

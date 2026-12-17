@@ -623,12 +623,16 @@ void JudgeCore::check_note(double ms_from_start, DrumType drum_type, double curr
         return;
     }
 
-    auto record_hit_offset = [this, ms_from_start](const Note& note) {
+    auto record_hit_offset = [this, ms_from_start, current_ms](const Note& note) {
         if (modifiers.auto_play) {
             return;
         }
         hit_offset_sum_ms += ms_from_start - note.hit_ms;
         hit_offset_count++;
+        recent_hit_offsets.push_back({ms_from_start - note.hit_ms, current_ms});
+        if (recent_hit_offsets.size() > 30) {
+            recent_hit_offsets.pop_front();
+        }
     };
 
     float good_window_ms;

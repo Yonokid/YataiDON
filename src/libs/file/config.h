@@ -24,6 +24,7 @@ struct GeneralConfig {
     bool song_timer = false;
     bool judge_counter = false;
     bool show_timing_offset = false;
+    bool offset_bar = false;
     std::string log_level = "info";
     int practice_mode_bar_delay = 1;
     std::string score_method = "shinuchi";

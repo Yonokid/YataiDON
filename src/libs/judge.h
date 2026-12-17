@@ -180,6 +180,11 @@ protected:
     int total_drumroll{0};
     double hit_offset_sum_ms = 0.0;
     int hit_offset_count = 0;
+    struct HitOffset {
+        double offset_ms; // negative is early
+        double hit_at_ms;
+    };
+    std::deque<HitOffset> recent_hit_offsets;
     std::unordered_map<int, Judgments> note_judgments;
     std::unordered_map<int, int> roll_hits;
 

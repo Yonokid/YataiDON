@@ -20,6 +20,7 @@ void visit_config_fields(ConfigType& config, Visitor&& visit) {
         field("song_timer", &GeneralConfig::song_timer);
         field("judge_counter", &GeneralConfig::judge_counter);
         field("show_timing_offset", &GeneralConfig::show_timing_offset);
+        field("offset_bar", &GeneralConfig::offset_bar);
         field("log_level", &GeneralConfig::log_level);
         field("practice_mode_bar_delay", &GeneralConfig::practice_mode_bar_delay);
         field("score_method", &GeneralConfig::score_method);

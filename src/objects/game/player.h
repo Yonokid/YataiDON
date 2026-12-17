@@ -173,6 +173,7 @@ public:
         total_drumroll = 0;
         hit_offset_sum_ms = 0.0;
         hit_offset_count = 0;
+        recent_hit_offsets.clear();
         was_gauge_full = false;
         was_gauge_clear = false;
         miss_streak = 0;
@@ -210,6 +211,7 @@ public:
     void draw_lyric(float y); // practice scene draws it after the large drums
 
     void draw_overlays(float y);
+    void draw_offset_bar() const;
     void draw_shared_kusudama() {
         if (kusudama_counter.has_value() && kusudama_partner != nullptr) {
             kusudama_counter->draw();
