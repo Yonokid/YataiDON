@@ -29,6 +29,10 @@ YataiDON.data
 YataiDON.html
 YataiDON.js
 YataiDON.wasm
+/play.data
+/play-data.js
+/replay.data
+/replay-data.js
 /build-em
 /build-vita
 /build-ios-*

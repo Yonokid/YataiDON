@@ -86,7 +86,11 @@ struct ReplayData {
     int difficulty = 0;
     std::vector<std::pair<double, int>> input_log;
     PlayerData player_data;
+    Modifiers modifiers;
+    std::string chart;
 };
+
+ReplayData parse_replay(const std::string& json);
 
 struct GachaResult {
     int puchichara = -1;
@@ -307,14 +311,10 @@ public:
     void update_costume(const std::string& access_code, int head_index, int body_index, int cos_index, bool is_costume);
     void apply_outfit(const std::string& access_code, int slot);
 
-    // One GET /poll_jump fills both the song and replay jump results
     void poll_jump(const std::string& access_code);
     std::optional<std::string> take_song_jump_result();
-    std::optional<int> take_replay_jump_result();
 
     std::vector<RemoteScore> fetch_scores(const std::string& access_code);
-    void request_replay(int score_id);
-    std::optional<ReplayData> take_replay_result();
 
     std::optional<std::vector<RankingEntry>> song_leaderboard(const std::string& hash);
 
@@ -420,10 +420,6 @@ private:
 
     std::optional<cpr::AsyncResponse> pending_jump;
     std::optional<std::string> song_jump_result;
-    std::optional<int> replay_jump_result;
-
-    std::optional<cpr::AsyncResponse> pending_replay_fetch;
-    std::optional<ReplayData> replay_fetch_result;
 
     std::optional<cpr::AsyncResponse> pending_score_submit;
 

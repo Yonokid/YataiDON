@@ -58,6 +58,7 @@
 #include "scenes/loading.h"
 #include "scenes/onboarding.h"
 #include "scenes/online_battle.h"
+#include "scenes/replay_viewer.h"
 #include "scenes/result.h"
 #include "scenes/result_2p.h"
 #include "scenes/retry_game.h"
@@ -304,6 +305,10 @@ static std::unique_ptr<Screen> make_screen() {
     return std::make_unique<T>();
 }
 
+static std::unique_ptr<Screen> make_game_screen() {
+    return global_data.replay_viewer ? make_screen<ReplayViewerScreen>() : make_screen<GameScreen>();
+}
+
 static void populate_screens(std::unordered_map<Screens, std::unique_ptr<Screen>>& screens,
                              std::optional<Screens> except = std::nullopt) {
     static constexpr struct {
@@ -329,7 +334,7 @@ static void populate_screens(std::unordered_map<Screens, std::unique_ptr<Screen>
         {Screens::ONLINE_GAME, make_screen<OnlineGameScreen>},
         {Screens::ONLINE_RESULT, make_screen<OnlineResultScreen>},
         {Screens::LOADING, make_screen<LoadingScreen>},
-        {Screens::GAME, make_screen<GameScreen>},
+        {Screens::GAME, make_game_screen},
         {Screens::GAME_2P, make_screen<Game2PScreen>},
         {Screens::GAME_PRACTICE, make_screen<PracticeGameScreen>},
         {Screens::PRACTICE_SELECT, make_screen<PracticeSongSelectScreen>},
@@ -564,7 +569,9 @@ static void run_frame() {
             L.toast->update(g_frame_ms);
         }
         notify_skin_update_finished();
-        debug_menu.update(L.camera);
+        if (!global_data.replay_viewer) {
+            debug_menu.update(L.camera);
+        }
     }
 
     begin_drawing();
@@ -767,6 +774,11 @@ static int game_main(int argc, char* argv[]) {
     save_config(*global_data.config);
     ensure_config_file(*global_data.config);
     Screens initial_screen = check_args(argc, argv);
+    if (auto replay = platform_replay_file()) {
+        global_data.replay_viewer = true;
+        ReplayViewerScreen::load(*replay);
+        initial_screen = Screens::GAME;
+    }
     init_scores_manager(global_data.config->general.score_method == ScoreMethod::GEN3);
     unsigned int flags = platform_window_flags(0);
     if (global_data.config->video.vsync) {

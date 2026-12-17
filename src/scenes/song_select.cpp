@@ -251,46 +251,6 @@ void SongSelectScreen::poll_song_jump(double current_ms) {
     }
 }
 
-std::optional<Screens> SongSelectScreen::take_replay_jump() {
-    if (auto score_id = network.take_replay_jump_result()) {
-        network.request_replay(*score_id);
-    }
-    if (auto replay = network.take_replay_result()) {
-        if (auto song_path = replay->ok ? scores_manager.get_path_by_diff_hash(replay->hash) : std::nullopt) {
-            start_song_download(*song_path);
-        }
-        pending_replay = std::make_shared<const ReplayData>(std::move(*replay));
-    }
-    if (pending_replay && !song_download_pending()) {
-        const auto replay = std::move(pending_replay);
-        if (song_download.valid() && !song_download.get()) {
-            notify("Song download failed");
-            return std::nullopt;
-        }
-        return start_replay(*replay);
-    }
-    return std::nullopt;
-}
-
-std::optional<Screens> SongSelectScreen::start_replay(const ReplayData& replay) {
-    if (!replay.ok) {
-        spdlog::error("Replay: failed to fetch from server");
-        return std::nullopt;
-    }
-    auto song_path = scores_manager.get_path_by_diff_hash(replay.hash);
-    if (!song_path.has_value()) {
-        spdlog::error("Replay: chart {} not found in local library", replay.hash);
-        return std::nullopt;
-    }
-
-    SessionData& session_data = global_data.session_data[static_cast<int>(global_data.player_num)];
-    session_data.selected_song = *song_path;
-    session_data.selected_difficulty = replay.difficulty;
-    session_data.song_hash = replay.hash;
-    session_data.replay = std::make_shared<const ReplayData>(replay);
-    return on_screen_end(Screens::GAME);
-}
-
 std::optional<Screens> SongSelectScreen::poll_second_player_join(double current_ms) {
     static constexpr double JOIN_WAIT_MS = 1.5 * 1000.0;
     if (join_request_ms >= 0.0) {
@@ -550,9 +510,6 @@ std::optional<Screens> SongSelectScreen::update() {
     update_diff_sort(current_time);
 
     poll_song_jump(current_time);
-    if (auto replay_screen = take_replay_jump()) {
-        return replay_screen;
-    }
     if (auto join = poll_second_player_join(current_time)) {
         return join;
     }

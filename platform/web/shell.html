@@ -39,6 +39,7 @@
   const MB = (n) => (n / 1048576).toFixed(0);
   var Module = {
     canvas: document.getElementById('canvas'),
+    replayId: new URLSearchParams(location.search).get('replay'), // see replay.js
     setStatus(text) {
       const m = text.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
       if (m) {
@@ -81,6 +82,9 @@
     statusEl.textContent = 'WebGL context lost. Reload the page.';
     e.preventDefault();
   });
+</script>
+<script>
+  document.write(`<script src="${Module.replayId ? 'replay' : 'play'}-data.js"><\/script>`);
 </script>
 {{{ SCRIPT }}}
 </body>

@@ -175,12 +175,13 @@ void GameScreen::apply_personal_best(Player& player) {
 
 void GameScreen::create_players() {
     const auto player_index = static_cast<int>(global_data.player_num);
-    players.push_back(std::make_unique<Player>(parser, global_data.player_num,
-                                               global_data.session_data[player_index].selected_difficulty, false,
-                                               get_player_modifiers(global_data.player_num)));
+    const auto& replay = global_data.session_data[player_index].replay;
+    players.push_back(std::make_unique<Player>(
+        parser, global_data.player_num, global_data.session_data[player_index].selected_difficulty, false,
+        replay ? replay->modifiers : get_player_modifiers(global_data.player_num)));
     players.back()->allow_papamama();
 
-    if (const auto& replay = global_data.session_data[player_index].replay) {
+    if (replay) {
         InputLog typed_log;
         for (const auto& [ms, type] : replay->input_log) {
             typed_log.emplace_back(ms, static_cast<InputLogType>(type));

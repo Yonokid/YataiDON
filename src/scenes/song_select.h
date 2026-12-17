@@ -16,8 +16,6 @@
 #include "../objects/song_select/search_box.h"
 #include "../objects/song_select/song_select_script.h"
 
-struct ReplayData;
-
 class SongSelectScreen : public Screen {
 protected:
     FadeAnimation* diff_fade_out = nullptr;
@@ -38,7 +36,6 @@ protected:
     std::stop_source stats_stop;
     std::future<Statistics> stats_future;
     std::future<bool> song_download;
-    std::shared_ptr<const ReplayData> pending_replay;
 
     Shader shader;
     Color color;
@@ -84,12 +81,8 @@ protected:
     virtual void handle_input_diff_sorting();
     virtual void handle_input_search();
 
-    // Polls /poll_jump; song jumps are applied here, replay jumps are left for take_replay_jump()
     void poll_song_jump(double current_ms);
     double last_jump_poll_ms = -1e9;
-
-    std::optional<Screens> take_replay_jump();
-    std::optional<Screens> start_replay(const ReplayData& replay);
 
     virtual bool allows_second_player_join() { return true; }
     double join_request_ms = -1.0;

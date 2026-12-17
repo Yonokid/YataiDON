@@ -202,6 +202,12 @@ bool platform_touch_back_button() {
     return false;
 }
 
+std::optional<std::filesystem::path> platform_replay_file() {
+    const std::filesystem::path file = "/replay/replay.json"; // written by platform/web/replay.js
+    std::error_code ec;
+    return std::filesystem::is_regular_file(file, ec) ? std::optional(file) : std::nullopt;
+}
+
 bool platform_sync_file(const std::filesystem::path&) {
     return true;
 }

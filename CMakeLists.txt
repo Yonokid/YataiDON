@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(YataiDON VERSION 1.1.1 LANGUAGES C CXX)
+project(YataiDON VERSION 1.1.2 LANGUAGES C CXX)
 
 cmake_policy(SET CMP0002 NEW)  # Logical target names must be globally unique
 cmake_policy(SET CMP0079 NEW)  # Allow target_link_libraries() everywhere
@@ -124,6 +124,13 @@ list(FILTER CppFiles EXCLUDE REGEX "/src/platform/")
 # One graphics backend (src/libs/gfx_<backend>.cpp) implements src/libs/gfx.h
 list(FILTER CppFiles EXCLUDE REGEX "/src/libs/gfx_[a-z0-9]+\\.cpp$")
 list(APPEND CppFiles ${CMAKE_SOURCE_DIR}/src/libs/gfx_${YATAIDON_GFX_BACKEND}.cpp)
+
+list(FILTER CppFiles EXCLUDE REGEX "/src/libs/network/http_[a-z]+\\.cpp$")
+if(EMSCRIPTEN)
+  list(APPEND CppFiles ${CMAKE_SOURCE_DIR}/src/libs/network/http_fetch.cpp)
+else()
+  list(APPEND CppFiles ${CMAKE_SOURCE_DIR}/src/libs/network/http_cpr.cpp)
+endif()
 
 # Platform-specific sources; each set implements src/platform/platform.h
 if(WIN32)

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -138,6 +139,8 @@ void platform_trim_heap();
 
 // True where the OS has no back gesture or button of its own (iOS): a touch back button is drawn top right.
 bool platform_touch_back_button();
+
+std::optional<std::filesystem::path> platform_replay_file();
 
 void* platform_second_screen(int& w, int& h);
 

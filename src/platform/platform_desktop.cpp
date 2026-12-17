@@ -24,3 +24,7 @@ bool platform_hold_second_screen(void* window) {
 bool platform_touch_back_button() {
     return false;
 }
+
+std::optional<std::filesystem::path> platform_replay_file() {
+    return std::nullopt;
+}

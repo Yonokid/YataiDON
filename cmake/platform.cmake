@@ -82,7 +82,7 @@ elseif(ANDROID)
   target_link_options(${PROJECT_NAME} PRIVATE -Wl,-z,max-page-size=16384)
 elseif(EMSCRIPTEN)
   set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX ".html" LINK_DEPENDS
-    "${CMAKE_SOURCE_DIR}/platform/web/worklet_env.js;${CMAKE_SOURCE_DIR}/platform/web/persist.js;${CMAKE_SOURCE_DIR}/platform/web/shell.html")
+    "${CMAKE_SOURCE_DIR}/platform/web/worklet_env.js;${CMAKE_SOURCE_DIR}/platform/web/persist.js;${CMAKE_SOURCE_DIR}/platform/web/replay.js;${CMAKE_SOURCE_DIR}/platform/web/shell.html")
   target_compile_definitions(${PROJECT_NAME} PRIVATE PLATFORM_WEB)
   if(TARGET SDL3::SDL3-static)
     target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3-static)
@@ -95,6 +95,7 @@ elseif(EMSCRIPTEN)
     -sUSE_SDL=3
     -sAUDIO_WORKLET=1
     -sWASM_WORKERS=1
+    -sFETCH=1
     -sMAX_WEBGL_VERSION=2
     -sALLOW_MEMORY_GROWTH=1
     -sPTHREAD_POOL_SIZE=32
@@ -104,13 +105,9 @@ elseif(EMSCRIPTEN)
     -lidbfs.js
     "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/worklet_env.js"
     "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/persist.js"
+    "SHELL:--pre-js ${CMAKE_SOURCE_DIR}/platform/web/replay.js"
     "SHELL:--shell-file ${CMAKE_SOURCE_DIR}/platform/web/shell.html"
-    "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/shader@/shader"
-    "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/Songs@/Songs"
-    "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/Skins/PyTaikoGreen@/Skins/PyTaikoGreen"
-    "SHELL:--exclude-file */Videos/*"
-    "SHELL:--exclude-file */.git/*"
-    "SHELL:--exclude-file */checksums.sha256"
+    -sFORCE_FILESYSTEM=1
   )
 elseif(UNIX)
   target_link_libraries(${PROJECT_NAME} PRIVATE

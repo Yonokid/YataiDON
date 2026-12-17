@@ -44,6 +44,8 @@ file(GLOB_RECURSE game_sources CONFIGURE_DEPENDS ${game_root}/src/*.cpp)
 list(FILTER game_sources EXCLUDE REGEX "/src/platform/")
 list(FILTER game_sources EXCLUDE REGEX "/gfx_raylib\\.cpp$")
 list(FILTER game_sources EXCLUDE REGEX "/src/libs/optional/")
+list(FILTER game_sources EXCLUDE REGEX "/src/libs/network/http_[a-z]+\\.cpp$")
+list(APPEND game_sources ${game_root}/src/libs/network/http_none.cpp)
 add_library(yataidon_ps5_game STATIC ${game_sources}
     ${CMAKE_CURRENT_SOURCE_DIR}/native-file-data.c
   ${game_root}/src/platform/platform_ps5.cpp ${game_root}/src/platform/platform_ps5_audio.cpp

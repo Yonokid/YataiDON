@@ -447,6 +447,10 @@ bool platform_touch_back_button() {
     return false;
 }
 
+std::optional<std::filesystem::path> platform_replay_file() {
+    return std::nullopt;
+}
+
 void platform_configure_allocator() {}
 void platform_trim_heap() {}
 
