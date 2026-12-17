@@ -57,6 +57,7 @@
                 (err) => {
                     console.error("replay:", err);
                     Module.setStatus("This replay can't be played.");
+                    Module.setStatus = () => {}; // keep it over the data package's progress
                 },
             );
         });

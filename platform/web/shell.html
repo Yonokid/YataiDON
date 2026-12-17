@@ -43,8 +43,9 @@
     setStatus(text) {
       const m = text.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
       if (m) {
-        fillEl.style.width = (100 * m[1] / m[2]) + '%';
-        statusEl.textContent = `Downloading… ${MB(m[1])} / ${MB(m[2])} MB`;
+        // m[2] is the compressed size the server sent, m[1] counts unpacked bytes
+        fillEl.style.width = Math.min(100, 100 * m[1] / m[2]) + '%';
+        statusEl.textContent = `Downloading… ${MB(m[1])} MB`;
       } else if (text) {
         statusEl.textContent = text;
       }
