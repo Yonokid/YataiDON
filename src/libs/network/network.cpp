@@ -1218,6 +1218,20 @@ void NetworkClient::buy_shop_good(int seat, const std::string& access_code, int 
                        cpr::Timeout{5000} NETWORK_CA_OPT));
 }
 
+void NetworkClient::apply_outfit(const std::string& access_code, int slot) {
+    if (!network_enabled() || is_guest_id(access_code)) {
+        return;
+    }
+    cpr::Response response = cpr::Post(
+        cpr::Url{network_url("/apply_outfit")},
+        signed_headers("POST", "/apply_outfit", {{"access_code", access_code}, {"slot", std::to_string(slot)}}),
+        cpr::Parameters{{"access_code", access_code}}, cpr::Payload{{"slot", std::to_string(slot)}},
+        cpr::Timeout{5000} NETWORK_CA_OPT);
+    if (response.status_code != 200) {
+        spdlog::error("Failed to apply outfit: HTTP {} - {}", response.status_code, response.text);
+    }
+}
+
 std::optional<ShopBuyResult> NetworkClient::take_shop_buy_result() {
     return std::exchange(shop_buy_result, std::nullopt);
 }
@@ -1370,7 +1384,24 @@ OwnedCosmetics NetworkClient::fetch_owned_cosmetics(const std::string& access_co
                                       cpr::Timeout{3000} NETWORK_CA_OPT);
     rapidjson::Document doc;
     if (response.status_code != 200 || doc.Parse(response.text.c_str()).HasParseError() || !doc.IsObject() ||
-        !doc.HasMember("force_unlock") || !doc["force_unlock"].IsBool() || doc["force_unlock"].GetBool()) {
+        !doc.HasMember("force_unlock") || !doc["force_unlock"].IsBool()) {
+        return owned;
+    }
+    if (doc.HasMember("outfits") && doc["outfits"].IsArray()) {
+        for (const auto& o : doc["outfits"].GetArray()) {
+            const auto is_int = [&o](const char* key) { return o.HasMember(key) && o[key].IsInt(); };
+            if (!o.IsObject() || !is_int("slot") || !is_int("chara_head_index") || !is_int("chara_body_index") ||
+                !is_int("chara_cos_index") || !o.HasMember("name") || !o["name"].IsString() ||
+                !o.HasMember("chara_is_costume") || !o["chara_is_costume"].IsBool()) {
+                continue;
+            }
+            owned.outfits.push_back({o["slot"].GetInt(), o["name"].GetString(), o["chara_head_index"].GetInt(),
+                                     o["chara_body_index"].GetInt(), o["chara_cos_index"].GetInt(),
+                                     o["chara_is_costume"].GetBool(),
+                                     is_int("chara_paint") ? o["chara_paint"].GetInt() : 0});
+        }
+    }
+    if (doc["force_unlock"].GetBool()) {
         return owned;
     }
     owned.all = false;
@@ -2026,6 +2057,7 @@ std::optional<ShopBuyResult> NetworkClient::take_shop_buy_result() {
     return std::exchange(shop_buy_result, std::nullopt);
 }
 void NetworkClient::unlock_campaign_costume(const std::string&, int) {}
+void NetworkClient::apply_outfit(const std::string&, int) {}
 OwnedCosmetics NetworkClient::fetch_owned_cosmetics(const std::string&) {
     return {};
 }

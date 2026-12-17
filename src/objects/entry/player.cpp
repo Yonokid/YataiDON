@@ -72,6 +72,14 @@ void EntryPlayer::refresh_from_player_data() {
     apply_pd_look(*chara, pd_ptr, player_num);
 }
 
+static void wear_outfit(PlayerData& pd, const Outfit& outfit) {
+    pd.chara_head_index = outfit.head_index;
+    pd.chara_body_index = outfit.body_index;
+    pd.chara_cos_index = outfit.cos_index;
+    pd.chara_is_costume = outfit.is_costume;
+    pd.chara_paint_index = outfit.paint_index;
+}
+
 void save_player_costume(const PlayerData& pd) {
     scores_manager.save_player_data(pd);
     spdlog::info("costume_save: player_id={} is_costume={} head={} body={} cos={}", pd.player_id, pd.chara_is_costume,
@@ -166,13 +174,18 @@ void EntryPlayer::handle_input() {
             std::string player_id = get_player_id(player_num);
             auto pd = scores_manager.get_player_data(player_id);
             PlayerData* pd_ptr = pd ? &*pd : nullptr;
-            if (auto cos = costume_menu->get_preset_cos_id()) {
+            std::optional<PlayerData> look;
+            if (const Outfit* outfit = costume_menu->get_outfit(); outfit && pd_ptr) {
+                look = *pd_ptr;
+                wear_outfit(*look, *outfit);
+                chara = make_chara_from_player_data(&*look, mirror);
+            } else if (auto cos = costume_menu->get_preset_cos_id()) {
                 std::string cos_name = std::to_string(*cos);
                 chara = std::make_unique<Chara3D>(cos_name, mirror);
             } else {
                 chara = make_chara_from_player_data(pd_ptr, mirror); // preview dropped
             }
-            apply_pd_look(*chara, pd_ptr, player_num);
+            apply_pd_look(*chara, look ? &*look : pd_ptr, player_num);
         }
         if (auto selection = costume_menu->get_index()) {
             int selected_index = *selection;
@@ -202,7 +215,15 @@ void EntryPlayer::handle_input() {
         if (costume_menu->confirmed) {
             std::string player_id = get_player_id(player_num);
             bool parsed = false;
-            if (auto pd = scores_manager.get_player_data(player_id)) {
+            auto pd = scores_manager.get_player_data(player_id);
+            if (const Outfit* outfit = costume_menu->get_outfit(); outfit && pd) {
+                parsed = true;
+                wear_outfit(*pd, *outfit);
+                scores_manager.save_player_data(*pd);
+                network.apply_outfit(player_num == PlayerNum::P2 ? global_data.config->network.access_code_2
+                                                                 : global_data.config->network.access_code_1,
+                                     outfit->slot);
+            } else if (pd) {
                 parsed = true;
                 try {
                     if (costume_menu->get_pick_stage() == CostumePickStage::BODY) {

@@ -39,6 +39,8 @@ public:
 
     std::optional<int> get_preset_cos_id() const { return preset_cos_id; }
     int get_preset_seq() const { return preset_seq; }
+    // The highlighted saved outfit, if the cursor is on one
+    const Outfit* get_outfit() const;
 
 private:
     sol::protected_function fn_update;
@@ -84,7 +86,8 @@ private:
     static bool is_preset_item(const std::string& item);
 
     static constexpr int NUM_ITEMS = 7;
-    static constexpr std::array<const char*, NUM_ITEMS> ITEMS = {
+    // Saved outfits are appended as "outfit" entries, in owned().outfits order
+    std::vector<std::string> items = {
         "costume_select/costume",  "costume_select/default",  "costume_select/head_body",   "costume_select/preset_1",
         "costume_select/preset_2", "costume_select/preset_3", "costume_select/random_item",
     };

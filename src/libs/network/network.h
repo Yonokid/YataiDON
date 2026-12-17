@@ -236,11 +236,22 @@ struct ShopBuyResult {
     int medals = 0;
 };
 
+struct Outfit {
+    int slot = 0;
+    std::string name;
+    int head_index = 0;
+    int body_index = 0;
+    int cos_index = 0;
+    bool is_costume = true;
+    int paint_index = 0;
+};
+
 struct OwnedCosmetics {
     bool all = true;
     std::set<int> costume;
     std::set<int> head;
     std::set<int> body;
+    std::vector<Outfit> outfits;
 };
 
 std::string modifiers_to_json(const Modifiers& modifiers);
@@ -293,6 +304,7 @@ public:
     void start_probe();
     bool probing() const { return probing_; }
     void update_costume(const std::string& access_code, int head_index, int body_index, int cos_index, bool is_costume);
+    void apply_outfit(const std::string& access_code, int slot);
 
     // One GET /poll_jump fills both the song and replay jump results
     void poll_jump(const std::string& access_code);

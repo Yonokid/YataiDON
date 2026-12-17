@@ -32,6 +32,25 @@ CostumeMenu::CostumeMenu(PlayerNum player_num, bool collabo_bonus)
         pos_y = (*pos)[2].get_or(0.0f);
     }
     fn_is_ready = lua_object["is_ready"];
+
+    // Skins without set_outfits keep the fixed item list
+    sol::protected_function fn_set_outfits = lua_object["set_outfits"];
+    if (!fn_set_outfits.valid() || owned().outfits.empty()) {
+        return;
+    }
+    sol::table names = script_manager.lua->create_table();
+    for (const Outfit& outfit : owned().outfits) {
+        names.add(outfit.name);
+        items.emplace_back("outfit");
+    }
+    call(fn_set_outfits, "CostumeMenu:set_outfits", names);
+}
+
+const Outfit* CostumeMenu::get_outfit() const {
+    if (costume_select_mode || selected_index < NUM_ITEMS) {
+        return nullptr;
+    }
+    return &owned_cosmetics->outfits[selected_index - NUM_ITEMS];
 }
 
 CostumeMenu::~CostumeMenu() {
@@ -287,26 +306,31 @@ void CostumeMenu::handle_input() {
             }
         }
     } else {
-        int prev_index = selected_index;
+        const int count = static_cast<int>(items.size());
+        const int prev_index = selected_index;
+        const bool was_outfit = get_outfit() != nullptr;
         if (menu_left_pressed(player_num)) {
-            selected_index = (selected_index - 1 + NUM_ITEMS) % NUM_ITEMS;
+            selected_index = (selected_index - 1 + count) % count;
             audio.play_player_sound("kat", player_num, VolumePreset::HITSOUND);
         }
         if (menu_right_pressed(player_num)) {
-            selected_index = (selected_index + 1) % NUM_ITEMS;
+            selected_index = (selected_index + 1) % count;
             audio.play_player_sound("kat", player_num, VolumePreset::HITSOUND);
         }
         if (selected_index != prev_index) {
-            if (is_preset_item(ITEMS[selected_index])) {
-                apply_preset(ITEMS[selected_index]);
-            } else if (preset_cos_id) {
+            if (is_preset_item(items[selected_index])) {
+                apply_preset(items[selected_index]);
+            } else if (preset_cos_id || was_outfit || get_outfit()) {
                 preset_cos_id.reset();
                 preset_seq++;
             }
         }
 
         if (menu_confirm_pressed(player_num)) {
-            if (std::string(ITEMS[selected_index]) == "costume_select/costume") {
+            if (get_outfit()) {
+                confirmed = true;
+                audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
+            } else if (items[selected_index] == "costume_select/costume") {
                 pick_stage = CostumePickStage::NONE;
                 load_costume_icons("costume_icon", "costume");
                 if (costume_icons.empty()) {
@@ -316,7 +340,7 @@ void CostumeMenu::handle_input() {
                 costume_select_mode = true;
                 audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
                 play_voice("costume_kigurumi");
-            } else if (std::string(ITEMS[selected_index]) == "costume_select/head_body") {
+            } else if (items[selected_index] == "costume_select/head_body") {
                 pick_stage = CostumePickStage::HEAD;
                 picked_head_id = -1;
                 load_costume_icons("costume_head_icon", "head");
@@ -327,9 +351,9 @@ void CostumeMenu::handle_input() {
                 costume_select_mode = true;
                 audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
                 play_voice("costume_head");
-            } else if (is_preset_item(ITEMS[selected_index])) {
+            } else if (is_preset_item(items[selected_index])) {
                 if (!preset_cos_id) {
-                    apply_preset(ITEMS[selected_index]);
+                    apply_preset(items[selected_index]);
                 }
                 if (preset_cos_id) {
                     confirmed = true;
@@ -383,6 +407,8 @@ void CostumeMenu::draw() {
         if (it != costume_names.end()) {
             name_arg = sol::make_object(*script_manager.lua, it->second);
         }
+    } else if (const Outfit* outfit = get_outfit()) {
+        name_arg = sol::make_object(*script_manager.lua, outfit->name);
     }
     call(fn_draw_fg, "CostumeMenu:draw_fg", x, y, name_arg);
 }
