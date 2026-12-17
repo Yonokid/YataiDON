@@ -11,12 +11,15 @@
 
 #include "../libs/encoding.h"
 #include "../libs/file/config.h"
+#include "../libs/file/filesystem.h"
+#include "../libs/file/scores.h"
 #include "../libs/gfx/camera_utils.h"
 #include "../libs/gfx/color_utils.h"
 #include "../libs/gfx/text.h"
 #include "../libs/global_data.h"
 #include "../libs/input/input.h"
 #include "../libs/network/online_songs.h"
+#include "../libs/parsers/song_parser.h"
 #include "../libs/song_library_loader.h"
 #include "../objects/song_select/file_navigator/navigator.h"
 #include "../objects/song_select/file_navigator/text_layout.h"
@@ -148,6 +151,10 @@ namespace {
             return {};
         }
         return s.substr(first, s.find_last_not_of(" \t") - first + 1);
+    }
+
+    bool is_list_name(const fs::path& path) {
+        return to_utf8(path.filename()).starts_with("song_list") && path.extension() == ".txt";
     }
 
     bool valid_name(const std::string& name) {
@@ -357,6 +364,18 @@ void SongFilesScreen::list(const std::optional<fs::path>& select) {
             }
             entries.push_back(std::move(entry));
         }
+    } else if (view == View::LIST) {
+        for (const SongListEntry& song : read_song_list(list_path)) {
+            std::string name = song.title;
+            if (name.empty()) { // synced account lists hold only hashes
+                const auto path = scores_manager.get_path_by_hash(song.hash);
+                name = path ? to_utf8(path->stem()) : song.hash;
+            }
+            if (!song.subtitle.empty()) {
+                name += "  " + song.subtitle;
+            }
+            entries.push_back({.path = list_path, .name = std::move(name)});
+        }
     } else {
         std::error_code ec;
         for (fs::directory_iterator it(cwd, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end;
@@ -368,6 +387,10 @@ void SongFilesScreen::list(const std::optional<fs::path>& select) {
             }
             entry.box = entry.dir && fs::exists(entry.path / "box.def", entry_ec);
             entry.chart = !entry.dir && is_library_song_file(entry.path);
+            if (view == View::ADD && !entry.dir && entry.path.extension() != ".tja" &&
+                entry.path.extension() != ".osu") {
+                continue;
+            }
             entries.push_back(std::move(entry));
         }
         if (ec) {
@@ -398,8 +421,77 @@ void SongFilesScreen::enter(const fs::path& path) {
     list();
 }
 
+void SongFilesScreen::open_list(const fs::path& file) {
+    view = View::LIST;
+    list_path = file;
+    cwd = file.parent_path();
+    cursor = 0;
+    scroll = 0.0f;
+    list();
+}
+
+void SongFilesScreen::add_to_list(const fs::path& chart) {
+    SongListEntry song;
+    try {
+        SongParser parser(chart);
+        const auto& meta = parser.metadata;
+        song.title = !meta.audio_tagged_title.empty()
+                         ? meta.audio_tagged_title
+                         : localized_text(meta.title, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
+        song.subtitle = localized_text(meta.subtitle, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
+        // hashes are made on first use, so a chart never opened in song select may have none yet
+        auto hashes = scores_manager.get_hashes(chart);
+        for (const auto& [course, data] : meta.course_data) {
+            if (course >= 0 && course < std::ssize(hashes) && hashes[course].empty()) {
+                hashes[course] = parser.get_diff_hash(course);
+            }
+        }
+        scores_manager.add_path_binding(chart, hashes);
+        song.hash = scores_manager.get_single_hash(chart);
+    } catch (const std::exception& e) {
+        spdlog::warn("Cannot read {}: {}", to_utf8(chart), e.what());
+    }
+    if (song.hash.empty()) {
+        fail("Cannot read " + to_utf8(chart.filename()));
+        return;
+    }
+    auto songs = read_song_list(list_path);
+    if (std::ranges::any_of(
+            songs, [&](const SongListEntry& e) { return e.title == song.title && e.subtitle == song.subtitle; })) {
+        info(song.title + " is already in the list");
+        return;
+    }
+    info("Added " + song.title);
+    songs.push_back(std::move(song));
+    queue_song_list_write(list_path, songs);
+    changed = true;
+}
+
+// Moves the selected song to row `to`, or takes it out when `to` is -1.
+void SongFilesScreen::edit_list(int to) {
+    auto songs = read_song_list(list_path);
+    if (cursor >= std::ssize(songs) || to >= std::ssize(songs)) {
+        return;
+    }
+    if (to < 0) {
+        songs.erase(songs.begin() + cursor);
+    } else {
+        std::swap(songs[cursor], songs[to]);
+        cursor = to;
+    }
+    queue_song_list_write(list_path, songs);
+    changed = true;
+    list();
+}
+
 void SongFilesScreen::go_up() {
     const fs::path from = cwd;
+    if (view == View::LIST) {
+        view = View::FOLDER;
+        enter(cwd);
+        list(list_path);
+        return;
+    }
     if (view == View::FOLDER && cwd == root) {
         view = View::ROOTS;
         const auto& roots = global_data.config->paths.tja_path;
@@ -461,12 +553,16 @@ void SongFilesScreen::layout_toolbar() {
         }
         items.emplace_back("Exit", Action::EXIT);
         break;
-    case View::FOLDER:
+    case View::FOLDER: {
         items.emplace_back("Up", Action::UP);
-        if (sel && sel->dir) {
+        if (sel && (sel->dir || is_list_name(sel->path))) {
             items.emplace_back("Open", Action::OPEN);
         }
         items.emplace_back("New box", Action::NEW_BOX);
+        std::error_code list_ec;
+        if (!fs::exists(cwd / "song_list.txt", list_ec)) {
+            items.emplace_back("New song list", Action::NEW_LIST);
+        }
         if (sel && sel->dir) {
             items.emplace_back("Edit box", Action::EDIT_BOX);
         }
@@ -480,6 +576,30 @@ void SongFilesScreen::layout_toolbar() {
             items.emplace_back("Paste", Action::PASTE);
         }
         items.emplace_back("Exit", Action::EXIT);
+        break;
+    }
+    case View::LIST:
+        items.emplace_back("Up", Action::UP);
+        items.emplace_back("Add songs", Action::ADD_SONGS);
+        if (sel) {
+            items.emplace_back("Remove", Action::REMOVE);
+        }
+        if (sel && cursor > 0) {
+            items.emplace_back("Move up", Action::MOVE_ROOT_UP);
+        }
+        if (sel && cursor < std::ssize(entries) - 1) {
+            items.emplace_back("Move down", Action::MOVE_ROOT_DOWN);
+        }
+        items.emplace_back("Exit", Action::EXIT);
+        break;
+    case View::ADD:
+        items.emplace_back("Up", Action::UP);
+        if (sel && sel->dir) {
+            items.emplace_back("Open", Action::OPEN);
+        } else if (sel) {
+            items.emplace_back("Add song", Action::ADD_HERE);
+        }
+        items.emplace_back("Done", Action::EXIT);
         break;
     case View::PICK:
         items.emplace_back("Up", Action::UP);
@@ -666,6 +786,9 @@ void SongFilesScreen::paste() {
 }
 
 void SongFilesScreen::run(Action action) {
+    if (action == Action::OPEN && view == View::ADD && selected() && !selected()->dir) {
+        action = Action::ADD_HERE;
+    }
     if (!std::ranges::contains(toolbar, action, &Button::action)) {
         return;
     }
@@ -677,7 +800,9 @@ void SongFilesScreen::run(Action action) {
         go_up();
         break;
     case Action::OPEN:
-        if (view != View::ROOTS) {
+        if (view == View::FOLDER && !sel->dir) {
+            open_list(sel->path);
+        } else if (view != View::ROOTS) {
             enter(sel->path);
         } else if (fs::is_directory(sel->path, ec)) {
             view = View::FOLDER;
@@ -699,7 +824,23 @@ void SongFilesScreen::run(Action action) {
         input = sel->name;
         set_keyboard_visible(true, input);
         break;
+    case Action::NEW_LIST:
+        if (!std::ofstream(cwd / "song_list.txt")) {
+            fail("Cannot create song_list.txt");
+            break;
+        }
+        changed = true;
+        open_list(cwd / "song_list.txt");
+        break;
+    case Action::ADD_SONGS:
+        view = View::ADD;
+        enter(cwd);
+        break;
     case Action::REMOVE:
+        if (view == View::LIST) {
+            edit_list(-1);
+            break;
+        }
         modal = Modal::CONFIRM;
         confirm_action = Action::REMOVE;
         modal_target = sel->path;
@@ -748,6 +889,10 @@ void SongFilesScreen::run(Action action) {
         break;
     }
     case Action::ADD_HERE:
+        if (view == View::ADD) {
+            add_to_list(sel->path);
+            break;
+        }
         if (std::ranges::any_of(roots, [&](const fs::path& p) { return fs::equivalent(p, cwd, ec); })) {
             fail(to_utf8(cwd) + " is already a song root");
             break;
@@ -762,6 +907,10 @@ void SongFilesScreen::run(Action action) {
     case Action::MOVE_ROOT_UP:
     case Action::MOVE_ROOT_DOWN: {
         const int other = cursor + (action == Action::MOVE_ROOT_UP ? -1 : 1);
+        if (view == View::LIST) {
+            edit_list(other);
+            break;
+        }
         std::swap(roots[cursor], roots[other]);
         roots_changed = changed = true;
         cursor = other;
@@ -772,6 +921,8 @@ void SongFilesScreen::run(Action action) {
         if (view == View::PICK) {
             view = View::ROOTS;
             list();
+        } else if (view == View::ADD) {
+            open_list(list_path);
         } else {
             exit_requested = true;
         }
@@ -1024,7 +1175,8 @@ void SongFilesScreen::handle_keys() {
     const int page = std::max(1, static_cast<int>(list_rect().height / row_height()) - 1);
     const bool back = check_key_pressed(global_data.config->keys.back_key);
     if (back || key_pressed(SDL_SCANCODE_BACKSPACE)) {
-        run(view == View::ROOTS || (view == View::PICK && back) ? Action::EXIT : Action::UP);
+        const bool leave = view == View::ROOTS || ((view == View::PICK || view == View::ADD) && back);
+        run(leave ? Action::EXIT : Action::UP);
     } else if (ctrl && key_pressed(SDL_SCANCODE_UP)) {
         run(Action::MOVE_ROOT_UP);
     } else if (ctrl && key_pressed(SDL_SCANCODE_DOWN)) {
@@ -1252,6 +1404,8 @@ void SongFilesScreen::draw() {
     draw_rectangle(0, 0, tex.screen_width, tex.screen_height, kBackground);
     const std::string heading = view == View::ROOTS  ? "Song roots"
                                 : view == View::PICK ? "Pick a folder: " + to_utf8(cwd)
+                                : view == View::LIST ? to_utf8(list_path)
+                                : view == View::ADD  ? "Add songs: " + to_utf8(cwd)
                                                      : to_utf8(cwd);
     draw_text(heading, 20.0f * s(), 18.0f * s(), 28.0f * s(), Color::WHITE);
     draw_buttons(toolbar);
@@ -1277,6 +1431,8 @@ void SongFilesScreen::draw() {
             label += e.online ? "  (online)" : "";
             label += fs::is_directory(e.path, ec) ? "" : "  (missing)";
             color = Color::WHITE;
+        } else if (view == View::LIST) {
+            color = Color::WHITE;
         } else if (e.dir) {
             label.insert(0, e.box ? "[BOX] " : "[DIR] ");
             color = e.box ? Color::YELLOW : Color::WHITE;
@@ -1290,8 +1446,10 @@ void SongFilesScreen::draw() {
     }
     end_scissor_mode();
     if (entries.empty()) {
-        draw_text(view == View::ROOTS ? "No song roots: add one" : "Empty folder", area.x + 12.0f * s(),
-                  area.y + 8.0f * s(), 22.0f * s(), Color::GRAY);
+        draw_text(view == View::ROOTS  ? "No song roots: add one"
+                  : view == View::LIST ? "Empty list: add songs"
+                                       : "Empty folder",
+                  area.x + 12.0f * s(), area.y + 8.0f * s(), 22.0f * s(), Color::GRAY);
     }
 
     if (modal != Modal::NONE) {

@@ -18,6 +18,8 @@ private:
         ROOTS,
         FOLDER,
         PICK,
+        LIST, // the songs of a song_list.txt
+        ADD,  // browsing for songs to put in that list
     };
     enum class Modal {
         NONE,
@@ -46,6 +48,8 @@ private:
         DOWNLOAD_ALL,
         VERSION_SORT,
         CANCEL_JOB,
+        NEW_LIST,
+        ADD_SONGS,
     };
     struct Entry {
         std::filesystem::path path;
@@ -66,6 +70,7 @@ private:
     View view = View::ROOTS;
     std::filesystem::path cwd;
     std::filesystem::path root;
+    std::filesystem::path list_path; // the song list open in LIST and ADD
     std::vector<Entry> entries;
     int cursor = 0;
     float scroll = 0.0f;
@@ -122,6 +127,9 @@ private:
     void layout_modal();
     void run(Action action);
     void paste();
+    void open_list(const std::filesystem::path& file);
+    void add_to_list(const std::filesystem::path& chart);
+    void edit_list(int to);
     void open_box_modal(const std::filesystem::path& folder);
     void finish_modal(bool ok);
     void start_job(std::function<std::string()> work, std::string done, std::string label = "Working...",
