@@ -434,6 +434,15 @@ void DanGameScreen::save_song_score(DanResultSong& song_res) {
 
     const std::string player_id = get_player_id(global_data.player_num);
 
+    const InputLog& log = players[0]->input_log;
+    size_t first_hit = 0;
+    for (size_t i = 1; i < log.size(); i++) {
+        if (log[i].first < log[i - 1].first) {
+            first_hit = i;
+        }
+    }
+    const InputLog song_log(log.begin() + static_cast<std::ptrdiff_t>(first_hit), log.end());
+
     ScoreSubmissionRequest request{.player_id = player_id,
                                    .hash = hash,
                                    .difficulty = entry.difficulty,
@@ -445,7 +454,7 @@ void DanGameScreen::save_song_score(DanResultSong& song_res) {
                                                                   .max_combo = song_max_combo},
                                                                  skipped, !failed_out),
                                    .modifiers = players[0]->get_modifiers(),
-                                   .input_log = players[0]->input_log,
+                                   .input_log = song_log,
                                    .judge_params = players[0]->judge_params()};
 
     const auto submission =
@@ -630,7 +639,7 @@ std::optional<Screens> DanGameScreen::update() {
 
     SessionData& sd = global_data.session_data[static_cast<int>(global_data.player_num)];
 
-    if (!failed_out && clock.position() >= players[0]->end_time) {
+    if (!failed_out && clock.position() >= players[0]->end_time + 1000) {
         check_exam_failures(false, true);
         {
             bool boundary_failed = std::ranges::any_of(exam_failed, [](bool f) { return f; });
