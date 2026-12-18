@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <rapidjson/istreamwrapper.h>
 #include <stop_token>
@@ -20,7 +21,8 @@ void ensure_skin_extracted(const std::string& skin_name);
 
 std::vector<std::string> list_available_skins();
 
-std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path);
+std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path,
+                                     const std::function<void(size_t)>& on_found = {});
 
 rapidjson::Document read_json_file(const fs::path& file_path);
 

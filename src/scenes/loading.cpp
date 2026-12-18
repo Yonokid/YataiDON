@@ -81,16 +81,18 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
         online_songs::sync(global_data.config->paths.song_manifests, progress);
         progress = 0.0f;
 
-        // Listed here, not in on_screen_start: the screen keeps drawing while a large library is walked
-        songs = get_song_files(global_data.config->paths.tja_path);
+        const std::unordered_map<std::string, SongCacheEntry> cache = scores_manager.load_song_cache();
+        const float listing_share = cache.empty() ? 0.0f : 0.5f;
+        songs = get_song_files(global_data.config->paths.tja_path, [&](size_t found) {
+            if (!cache.empty()) {
+                progress = listing_share * std::min(1.0f, static_cast<float>(found) / cache.size());
+            }
+        });
         std::atomic<int> songs_loaded = 0;
         const unsigned thread_count = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
         std::vector<std::jthread> threads;
         std::mutex scores_mutex;
 
-        // Files whose size and modification time match the cache are not parsed again; the
-        // workers only read `cache`, new or changed entries are written after they finish.
-        const std::unordered_map<std::string, SongCacheEntry> cache = scores_manager.load_song_cache();
         std::vector<std::pair<std::string, SongCacheEntry>> fresh;
         std::atomic<int> cache_hits = 0;
 
@@ -162,7 +164,7 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
                         fresh.emplace_back(path, std::move(stamp));
                     }
 
-                    progress = static_cast<float>(++songs_loaded) / songs.size();
+                    progress = listing_share + (1.0f - listing_share) * ++songs_loaded / songs.size();
                 } catch (const std::exception& e) {
                     spdlog::error("Failed to record song {}: {}", path, e.what());
                 }
