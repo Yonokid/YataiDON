@@ -222,8 +222,13 @@ bool begin_second_screen() {
 
 void end_second_screen() {}
 
+static int s_live_textures = 0;
+
 Texture load_texture_from_image(Image image, bool mipmaps) {
     ray::Texture2D tex = ray::LoadTextureFromImage(to<ray::Image>(image));
+    if (ray::IsTextureValid(tex)) {
+        s_live_textures++;
+    }
     if (mipmaps) {
         ray::GenTextureMipmaps(&tex);
     }
@@ -231,11 +236,14 @@ Texture load_texture_from_image(Image image, bool mipmaps) {
 }
 
 void unload_texture(Texture tex) {
+    if (ray::IsTextureValid(tex)) {
+        s_live_textures--;
+    }
     ray::UnloadTexture(tex);
 }
 
 int live_texture_count() {
-    return -1;
+    return s_live_textures;
 }
 
 void set_texture_filter(Texture tex, int filter) {
