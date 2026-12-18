@@ -44,15 +44,6 @@ public:
         sync = {};
     }
 
-    void follow_audio(double current_ms, double chart_ms) {
-        if (paused) {
-            return;
-        }
-
-        position_ms = chart_ms;
-        origin_ms = current_ms - chart_ms;
-    }
-
     template<typename RefreshRateFn>
     void synchronize(double current_ms, double audio_ms_adjusted, RefreshRateFn&& get_refresh_hz) {
         if (paused) {

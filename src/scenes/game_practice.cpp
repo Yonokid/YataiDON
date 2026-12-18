@@ -770,10 +770,7 @@ std::optional<Screens> PracticeGameScreen::update() {
     transition->update(current_ms);
     clock.update(current_ms);
 
-    if (song_started && song_music && audio.is_sound_playing(*song_music)) {
-        double audio_ms = audio.get_sound_time_played(*song_music) * 1000.0;
-        clock.follow_audio(current_ms, audio_ms + audio_start_ms());
-    }
+    resync_song(current_ms);
 
     poll_pending_song();
     if (transition->is_finished()) {
