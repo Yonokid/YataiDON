@@ -491,6 +491,10 @@ void platform_save_config(const Config&, toml::table& out) {
 void platform_configure_allocator() {}
 void platform_trim_heap() {}
 
+std::optional<std::filesystem::path> platform_replay_file() {
+    return std::nullopt;
+}
+
 bool platform_touch_back_button() {
     return false;
 }
