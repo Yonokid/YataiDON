@@ -340,7 +340,7 @@ void EntryScreen::finish_login(RemoteLogin remote) {
             }
         }
         apply_account_modifiers(pd, u.settings);
-        if (cfg.guest_mode && !is_guest_id(code)) {
+        if (!is_guest_id(code)) {
             write_account_song_lists(code, u.favorites, u.recent);
         }
     }

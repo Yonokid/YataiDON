@@ -388,7 +388,31 @@ namespace {
     }
 } // namespace
 
+namespace {
+    std::string g_song_list_account; // access code whose lists own this credit
+    fs::path g_favorites_folder;
+    fs::path g_recent_folder;
+    std::mutex g_song_list_account_mutex;
+    std::map<fs::path, SongListSnapshot> g_account_lists; // online lists live in memory, never on disk
+
+    bool is_account_folder(const fs::path& folder) {
+        return !g_song_list_account.empty() && ((!g_favorites_folder.empty() && folder == g_favorites_folder) ||
+                                                (!g_recent_folder.empty() && folder == g_recent_folder));
+    }
+
+    bool is_account_file(const fs::path& file) {
+        return is_account_folder(file.parent_path()) && file.filename() == "song_list_" + g_song_list_account + ".txt";
+    }
+} // namespace
+
+
 SongListSnapshot read_song_list_snapshot(const fs::path& path) {
+    {
+        std::scoped_lock lock(g_song_list_account_mutex);
+        if (is_account_file(path)) {
+            return g_account_lists[path];
+        }
+    }
     if (auto destination = resolve_song_list(path)) {
         return song_lists().read(*destination);
     }
@@ -401,6 +425,15 @@ std::vector<SongListEntry> read_song_list(const fs::path& path) {
 }
 
 void queue_song_list_write(const fs::path& path, const std::vector<SongListEntry>& entries) {
+    {
+        std::scoped_lock lock(g_song_list_account_mutex);
+        if (is_account_file(path)) {
+            auto& list = g_account_lists[path];
+            list.entries = entries;
+            ++list.revision;
+            return;
+        }
+    }
     if (auto destination = resolve_song_list(path)) {
         song_lists().write(std::move(*destination), entries);
     }
@@ -408,26 +441,26 @@ void queue_song_list_write(const fs::path& path, const std::vector<SongListEntry
 
 void normalize_song_list(const fs::path& path, SongListSnapshot expected, std::vector<SongListEntry> entries,
                          std::stop_token cancellation) {
+    {
+        std::scoped_lock lock(g_song_list_account_mutex);
+        if (is_account_file(path)) {
+            if (auto& list = g_account_lists[path]; list.revision == expected.revision) {
+                list.entries = std::move(entries);
+            }
+            return;
+        }
+    }
     if (auto destination = resolve_song_list(path)) {
         song_lists().normalize(std::move(*destination), std::move(expected), std::move(entries),
                                std::move(cancellation));
     }
 }
 
-namespace {
-    std::string g_song_list_account; // access code whose lists own this credit
-    fs::path g_favorites_folder;
-    fs::path g_recent_folder;
-    std::mutex g_song_list_account_mutex;
-
-    bool is_account_folder(const fs::path& folder) {
-        return !g_song_list_account.empty() && ((!g_favorites_folder.empty() && folder == g_favorites_folder) ||
-                                                (!g_recent_folder.empty() && folder == g_recent_folder));
-    }
-} // namespace
-
 void set_song_list_account(const std::string& access_code) {
     std::scoped_lock lock(g_song_list_account_mutex);
+    if (g_song_list_account != access_code) {
+        g_account_lists.clear();
+    }
     g_song_list_account = access_code;
 }
 
