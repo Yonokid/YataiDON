@@ -42,6 +42,7 @@ Modifiers DanGameScreen::get_player_modifiers(PlayerNum pn) {
 
 void DanGameScreen::init_dan() {
     SessionData& sd = global_data.session_data[static_cast<int>(global_data.player_num)];
+    sd.dan_result_data = DanResultData();
 
     if (sd.dan.songs.size() > 3) {
         spdlog::warn("DanGameScreen: dan course '{}' has {} songs, only the first 3 are supported; truncating",
@@ -719,7 +720,6 @@ std::optional<Screens> DanGameScreen::update() {
         song_index = 0;
         prev_good = prev_ok = prev_bad = prev_drumroll = prev_score = 0;
         song_stats.clear();
-        sd.dan_result_data = DanResultData();
         result_transition = ResultTransition(PlayerNum::DAN);
         init_dan();
         audio.play_sound("restart", VolumePreset::SOUND);
