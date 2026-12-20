@@ -4,8 +4,41 @@
 
 #include "../libs/input/input.h"
 
-static const fs::path CALI_TJA_PATH = "Songs/Calibration.tja";
+static constexpr std::string_view CALIBRATION_TJA = R"TJA(TITLE:Input Calibration
+BPM:150
+OFFSET:0
+
+COURSE:Hard
+LEVEL:1
+#START
+1111,
+1110,
+1111,
+1110,
+1111,
+1110,
+1111,
+1110,
+1111,
+1110,
+1111,
+1110,
+1111,
+1110,
+1111,
+1110,
+1111,
+1110,
+1111,
+1110,
+1111,
+1110,
+#END)TJA";
 static constexpr double NO_AUTOPLAY_HIT_YET = -1e18;
+
+std::string_view InputCaliScreen::builtin_chart() const {
+    return CALIBRATION_TJA;
+}
 
 Modifiers InputCaliScreen::get_player_modifiers(PlayerNum pn) {
     Modifiers mods = GameScreen::get_player_modifiers(pn);
@@ -15,7 +48,6 @@ Modifiers InputCaliScreen::get_player_modifiers(PlayerNum pn) {
 
 void InputCaliScreen::on_screen_start() {
     SessionData& session_data = global_data.session_data[static_cast<int>(global_data.player_num)];
-    session_data.selected_song = CALI_TJA_PATH;
     session_data.selected_difficulty = 2;
     GameScreen::on_screen_start();
 

@@ -20,6 +20,7 @@ public:
 
     SongParser() = default;
     SongParser(const fs::path& path, int start_delay = 0, PlayerNum player_num = PlayerNum::ALL);
+    static SongParser from_tja_text(std::string_view text, int start_delay = 0);
     void get_metadata() {}
     std::string get_difficulty_name();
 

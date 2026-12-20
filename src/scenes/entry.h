@@ -66,12 +66,16 @@ private:
     NetworkMsg network_msg; // login / probe wait banner
     EntryOverlay entry_overlay;
     std::unique_ptr<Timer> timer;
-    static constexpr int WAIT_SECONDS = 60; // nobody joined: back to title
-    static constexpr int SIDE_SECONDS = 15;
+    static constexpr int WAIT_SECONDS = 60;
+    static constexpr int SIDE_SECONDS = 20;
     static constexpr int MODE_SECONDS = 60;
     bool timer_fired_ = false;
+    bool mode_timed_out_ = false;         // the mode countdown ran out; nobody is choosing
+    bool timeout_select_pending_ = false; // stepping to the Game board to enter it for the timeout
     void start_timer(int seconds);
     std::optional<Screens> on_timeout();
+    bool timeout_enters_selected() const;
+    void select_game_on_timeout();
 
     std::unique_ptr<Chara3D> chara;
     std::unique_ptr<Chara3D> wait_chara[2]; // wait panels, P1 / P2
@@ -120,9 +124,14 @@ private:
     int name_slot_ = 0;
     int name_pending_ = -1; // slot of a new account whose name is asked once its side is chosen
     std::function<void()> name_then_;
+    // Name entry has its own countdown; every input restarts it, so only a player who has walked away runs out
+    static constexpr int NAME_SECONDS = 60;
+    std::unique_ptr<Timer> name_timer_;
+    bool name_timer_fired_ = false;
+    void start_name_timer();
     void complete_login(int slot, const PlayerData& pd, bool fresh, std::function<void()> then);
     void begin_name_entry(int slot, std::function<void()> then);
-    void end_name_entry();
+    void end_name_entry(bool timed_out = false);
     void on_card_login();
 
     std::unique_ptr<CampaignMenu> campaign_menu_;

@@ -47,6 +47,14 @@ SongParser::SongParser(const fs::path& path, int start_delay, PlayerNum player_n
     sync();
 }
 
+SongParser SongParser::from_tja_text(std::string_view text, int start_delay) {
+    SongParser parser;
+    parser.start_delay = start_delay;
+    parser.impl = TJAParser::from_text(text, start_delay);
+    parser.sync();
+    return parser;
+}
+
 void SongParser::sync() {
     std::visit(
         [this](auto& p) {

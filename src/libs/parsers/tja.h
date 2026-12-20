@@ -353,6 +353,7 @@ public:
     TJAParser() = default;
 
     TJAParser(std::filesystem::path path, int start_delay = 0, int player_num = 0);
+    static TJAParser from_text(std::string_view text, int start_delay = 0, int player_num = 0);
 
     std::filesystem::path file_path;
     TJAMetadata metadata;
@@ -387,6 +388,7 @@ private:
     std::deque<NoteList> branch_n;
     static const std::regex complex_number_regex;
 
+    void parse(const std::vector<std::string>& lines);
     std::vector<std::string> read_file_lines(const std::filesystem::path& path, const std::string& encoding);
 
     static std::string to_lower(const std::string& str);

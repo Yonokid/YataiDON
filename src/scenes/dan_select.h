@@ -45,6 +45,7 @@ private:
         CONFIRM_NO = 2
     };
     int confirm_index = CONFIRM_NO;
+    bool no_locked = false; // the confirm opened with under 30 s left: the countdown went up to 30 and NO is closed
     FadeAnimation* confirm_fade = nullptr;
 
     double confirm_opened_at = 0;

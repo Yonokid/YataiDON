@@ -134,15 +134,15 @@ std::optional<Screens> DanSelectScreen::tick_timer(double current_ms) {
     }
     timer_fired = false;
     if (state == SongSelectState::BROWSING) {
-        if (dan_navigator.boxes.empty()) {
-            return std::nullopt;
+        if (dan_navigator.boxes.empty()) { // no course to open, and the countdown is spent
+            return start_dan_transition();
         }
         if (dan_navigator.get_current()->is_back) {
             return start_dan_transition();
         }
         audio.play_sound("don_big", VolumePreset::HITSOUND);
+        select_timer.reset(); // spent; the confirm must not start its 30 s one
         open_confirm(current_ms);
-        return std::nullopt;
     }
     if (modifier_selector.has_value()) {
         modifier_selector.reset();
@@ -176,12 +176,15 @@ void DanSelectScreen::open_confirm(double current_ms) {
     confirm_fade->start();
     state = SongSelectState::SONG_SELECTED;
     confirm_index = CONFIRM_NO;
+    no_locked = false;
     modifier_selector.reset();
     confirm_opened_at = current_ms;
     if (select_timer) {
         const int left = select_timer->time();
         if (left >= 0 && left < 30) {
             select_timer = std::make_unique<Timer>(30, current_ms, [this] { timer_fired = true; });
+            no_locked = true;
+            confirm_index = CONFIRM_YES;
         }
     }
 }
@@ -310,6 +313,7 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
     }();
     const int order[3] = {CONFIRM_OPTION, yes_right ? CONFIRM_NO : CONFIRM_YES, yes_right ? CONFIRM_YES : CONFIRM_NO};
     int slot = static_cast<int>(std::find(order, order + 3, confirm_index) - order);
+    const int prev_slot = slot;
     if (l_kat) {
         audio.play_sound("kat", VolumePreset::HITSOUND);
         slot = std::max(slot - 1, 0);
@@ -317,6 +321,9 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
     if (r_kat) {
         audio.play_sound("kat", VolumePreset::HITSOUND);
         slot = std::min(slot + 1, 2);
+    }
+    if (no_locked && order[slot] == CONFIRM_NO) {
+        slot = prev_slot;
     }
     confirm_index = order[slot];
 

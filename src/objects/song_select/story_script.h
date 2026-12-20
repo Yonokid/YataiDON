@@ -10,6 +10,7 @@ class StoryScript : public LuaScript {
     sol::protected_function fn_played;
 
     void bind();
+    double idle_step_ms = -1.0; // last page turn made by advance_when_idle()
 
 public:
     enum Action {
@@ -27,6 +28,8 @@ public:
     bool unavailable() const { return !fn_input.valid(); }
     void update(double current_ms);
     void input(Action action);
+    static constexpr double IDLE_STEP_MS = 20000.0;
+    void advance_when_idle(double current_ms);
     void draw();
     bool is_done();
     std::vector<std::string> played();

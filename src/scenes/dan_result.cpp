@@ -484,6 +484,9 @@ std::optional<Screens> DanResultScreen::update() {
     }
 
     if (fade_out->is_finished) {
+        if (!credit_next && global_data.config->limits.song_limit > 0) {
+            credit_next = begin_total_result();
+        }
         return on_screen_end(credit_next.value_or(Screens::DAN_SELECT));
     }
 

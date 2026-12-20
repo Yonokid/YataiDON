@@ -15,6 +15,7 @@ class OnlineSongSelectScreen : public SongSelectScreen {
     NetworkMsg network_msg;
     const char* shown_status = nullptr;
     bool fetching_song = false;
+    bool search_timed_out = false; // the countdown ran out before an opponent was found
     double choosing_since_ms = -1.0;
     std::unique_ptr<Chara3D> opponent_chara;
     std::optional<Nameplate> opponent_nameplate;

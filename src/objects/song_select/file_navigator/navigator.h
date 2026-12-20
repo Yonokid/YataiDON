@@ -182,6 +182,9 @@ public:
     }
     bool jump_to_song(const std::string& hash);
     bool jump_to_song_path(const fs::path& song_path);
+    bool move_to_random_song();
+    bool move_to_first_song();
+    bool is_genre_folder(BaseBox* item);
     void enter_diff_select();
     void exit_diff_select();
     float get_diff_fade_in();

@@ -4,6 +4,7 @@
 #include <cctype>
 #include <iterator>
 #include <limits>
+#include <random>
 
 #include "../../../libs/file/filesystem.h"
 #include "../../../libs/gfx/text.h"
@@ -93,8 +94,6 @@ void Navigator::emit_wheel_event(int id) {
     }
 }
 
-// The swap waits for the arcade's leg timing only for a skin that draws the legs from the wheel
-// events; without one the screen sat empty for the rest of that time.
 bool Navigator::swap_is_early(int begin_id) const {
     if (!wheel_events_read || wheel_event != begin_id) {
         return false;
@@ -1295,6 +1294,84 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
     background_fade_change->start();
     is_processing = false;
     return true;
+}
+
+bool Navigator::is_genre_folder(BaseBox* item) {
+    return dynamic_cast<FolderBox*>(item) != nullptr && item->collection.empty() &&
+           item->genre_index != GenreIndex::DAN && item->genre_index != GenreIndex::TUTORIAL;
+}
+
+bool Navigator::move_to_first_song() {
+    if (items.empty() || inline_streaming || remote) {
+        return false;
+    }
+    int first = 0;
+    int end = static_cast<int>(std::ssize(items));
+    if (const InlineState* folder = open_folder()) {
+        first = folder->first_song_index;
+        end = folder->first_song_index + folder->songs_count;
+    }
+    for (int i = std::max(first, 0); i < std::min<int>(end, std::ssize(items)); i++) {
+        auto* song = dynamic_cast<SongBox*>(items[i].get());
+        if (song != nullptr && !song->get_diffs().empty()) {
+            if (i != open_index) {
+                navigate(i - open_index, true);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Navigator::move_to_random_song() {
+    if (items.empty() || inline_streaming || remote) {
+        return false;
+    }
+    static std::mt19937 rng(std::random_device{}());
+    auto playable_in = [&](int first, int end) {
+        std::vector<int> found;
+        for (int i = std::max(first, 0); i < std::min<int>(end, std::ssize(items)); i++) {
+            auto* song = dynamic_cast<SongBox*>(items[i].get());
+            if (song != nullptr && !song->get_diffs().empty()) {
+                found.push_back(i);
+            }
+        }
+        return found;
+    };
+    // an open folder shares the wheel with the boxes around it: pick from the folder's own songs first
+    std::vector<int> playable;
+    if (inline_state && !inline_state->fading_out) {
+        playable =
+            playable_in(inline_state->first_song_index, inline_state->first_song_index + inline_state->songs_count);
+    }
+    if (playable.empty()) {
+        playable = playable_in(0, std::ssize(items));
+    }
+    if (!playable.empty()) {
+        const int target = playable[std::uniform_int_distribution<size_t>(0, playable.size() - 1)(rng)];
+        if (target != open_index) {
+            navigate(target - open_index, true);
+        }
+        return true;
+    }
+
+    // nothing playable on the wheel (genre list, empty collection): take one from the whole library
+    if (!song_library.is_loaded()) {
+        return false;
+    }
+    std::vector<fs::path> songs = song_library.snapshot()->songs_by_title();
+    std::ranges::shuffle(songs, rng);
+    static constexpr int JUMP_ATTEMPTS = 5;
+    for (int i = 0; i < std::min<int>(std::ssize(songs), JUMP_ATTEMPTS); i++) {
+        if (!jump_to_song_path(songs[i])) {
+            continue;
+        }
+        auto* song = dynamic_cast<SongBox*>(get_current_item());
+        if (song != nullptr && !song->get_diffs().empty()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Navigator::setup_back_box(const fs::path& path, bool has_children, const BaseBox* from) {

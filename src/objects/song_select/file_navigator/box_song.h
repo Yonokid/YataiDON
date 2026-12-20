@@ -42,7 +42,8 @@ public:
     double box_opened_at = 0.0;
     FadeAnimation* diff_fade_in;
     bool is_ura = false;
-    bool oni_locked = false; // hidden_oni skin option: the oni slot stays hidden until opened
+    bool oni_locked = false;
+    static inline bool back_locked = false;
     int popular_rank = -1;
     GenreIndex song_genre_index = GenreIndex::DEFAULT;
     std::string song_genre_label;

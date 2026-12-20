@@ -28,7 +28,8 @@ void GameScreen::on_screen_start() {
     JudgePos::Y = tex.get_skin_config(SC::GAME_JUDGE_POS)->y;
     TJAParser::jpos_field_width = (tex.screen_width - JudgePos::X) / tex.screen_scale;
     SessionData& session_data = global_data.session_data[static_cast<int>(global_data.player_num)];
-    if (session_data.selected_song.empty() || !exists(session_data.selected_song)) {
+    const bool builtin = !builtin_chart().empty();
+    if (!builtin && (session_data.selected_song.empty() || !exists(session_data.selected_song))) {
         auto songs = get_song_files(global_data.config->paths.tja_path);
         if (songs.empty()) {
             throw std::runtime_error("No songs found in tja_path, cannot load fallback song");
@@ -62,7 +63,7 @@ void GameScreen::on_screen_start() {
         spdlog::info("Movie initialized");
     }
     transition.emplace(session_data.song_title, session_data.song_subtitle, true);
-    if (exists(session_data.selected_song.parent_path() / "Loading.png")) {
+    if (!builtin && exists(session_data.selected_song.parent_path() / "Loading.png")) {
         transition->add_loading_graphic((session_data.selected_song.parent_path() / "Loading.png").string());
     }
     transition->start();
@@ -127,8 +128,12 @@ void GameScreen::load_hitsounds() {
 }
 
 void GameScreen::initialize_chart(const fs::path& song) {
-    start_delay = (song.extension() == ".osu") ? 0 : start_delay;
-    parser = SongParser(song, start_delay);
+    if (builtin_chart().empty()) {
+        start_delay = (song.extension() == ".osu") ? 0 : start_delay;
+        parser = SongParser(song, start_delay);
+    } else {
+        parser = SongParser::from_tja_text(builtin_chart(), start_delay);
+    }
     initialize_song_movie();
     set_session_song_info(global_data.player_num);
 
