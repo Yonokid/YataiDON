@@ -1,5 +1,10 @@
 #include "story_script.h"
 
+#include <algorithm>
+
+#include "../../libs/global_data.h"
+#include "../../libs/input/input.h"
+
 void StoryScript::bind() {
     fn_update = lua_object["update"];
     fn_input = lua_object["input"];
@@ -14,6 +19,22 @@ void StoryScript::update(double current_ms) {
 
 void StoryScript::input(Action action) {
     call(fn_input, "StoryScript:input", static_cast<int>(action));
+}
+
+void StoryScript::advance_when_idle(double current_ms) {
+    if (global_data.config == nullptr || global_data.config->limits.timer_frozen) {
+        return;
+    }
+    if (idle_step_ms < 0.0) {
+        idle_step_ms = current_ms;
+    }
+    if (current_ms - std::max(idle_step_ms, get_last_input_ms()) < IDLE_STEP_MS) {
+        return;
+    }
+    idle_step_ms = current_ms;
+    // decide only ends the last page and the right kat turns the others, so together they move exactly one step
+    input(DECIDE);
+    input(RIGHT);
 }
 
 void StoryScript::draw() {
