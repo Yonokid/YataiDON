@@ -124,9 +124,14 @@ private:
     int name_slot_ = 0;
     int name_pending_ = -1; // slot of a new account whose name is asked once its side is chosen
     std::function<void()> name_then_;
+    // Name entry has its own countdown; every input restarts it, so only a player who has walked away runs out
+    static constexpr int NAME_SECONDS = 60;
+    std::unique_ptr<Timer> name_timer_;
+    bool name_timer_fired_ = false;
+    void start_name_timer();
     void complete_login(int slot, const PlayerData& pd, bool fresh, std::function<void()> then);
     void begin_name_entry(int slot, std::function<void()> then);
-    void end_name_entry();
+    void end_name_entry(bool timed_out = false);
     void on_card_login();
 
     std::unique_ptr<CampaignMenu> campaign_menu_;

@@ -31,6 +31,8 @@ void EntryScreen::on_screen_start() {
     login_ready_ = false;
     name_pending_ = -1;
     name_entry_.reset();
+    name_timer_.reset();
+    name_timer_fired_ = false;
     campaign_menu_.reset();
     bncoin_popup_.reset();
     access_code_popup_.reset();
@@ -417,14 +419,23 @@ void EntryScreen::begin_name_entry(int slot, std::function<void()> then) {
     name_then_ = std::move(then);
     name_prev_state_ = state;
     state = EntryState::NAME_ENTRY;
+    start_name_timer();
     audio.stop_sound("bgm");
     audio.play_sound("name_select_bgm", VolumePreset::MUSIC);
     audio.play_sound("name_entry_vo", VolumePreset::VOICE);
 }
 
-void EntryScreen::end_name_entry() {
-    const std::string name = name_entry_->get_name();
+void EntryScreen::start_name_timer() {
+    name_timer_fired_ = false;
+    name_timer_ = std::make_unique<Timer>(NAME_SECONDS, get_current_ms(), [this] { name_timer_fired_ = true; });
+}
+
+// timed_out: nobody confirmed a name, so the account keeps its default one
+void EntryScreen::end_name_entry(bool timed_out) {
+    const std::string name = timed_out ? std::string() : name_entry_->get_name();
     name_entry_.reset();
+    name_timer_.reset();
+    name_timer_fired_ = false;
     if (!name.empty()) {
         PlayerData pd = name_slot_ == 0 ? scores_manager.player_1_data : scores_manager.player_2_data;
         pd.username = name;
@@ -708,6 +719,7 @@ std::optional<Screens> EntryScreen::handle_input() {
     }
     handle_touch();
     if (state == EntryState::NAME_ENTRY) {
+        bool pressed = true;
         if (menu_left_pressed()) {
             audio.play_sound("kat", VolumePreset::HITSOUND);
             name_entry_->input(NameEntry::LEFT);
@@ -717,6 +729,11 @@ std::optional<Screens> EntryScreen::handle_input() {
         } else if (menu_confirm_pressed()) {
             audio.play_sound("don", VolumePreset::HITSOUND);
             name_entry_->input(NameEntry::DECIDE);
+        } else {
+            pressed = false;
+        }
+        if (pressed) {
+            start_name_timer(); // still typing: the full time again
         }
         if (name_entry_->is_done()) {
             end_name_entry();
@@ -924,6 +941,12 @@ std::optional<Screens> EntryScreen::update() {
     lua_entry->update(current_time);
     if (name_entry_) {
         name_entry_->update(current_time);
+        if (name_timer_) {
+            name_timer_->update(current_time);
+        }
+        if (name_timer_fired_ && state == EntryState::NAME_ENTRY) {
+            end_name_entry(true);
+        }
     }
     box_manager->update(current_time, is_2p);
     if (timeout_select_pending_ && (box_manager->is_box_selected() || state != EntryState::SELECT_MODE)) {
@@ -1295,7 +1318,7 @@ void EntryScreen::draw() {
         kinotake_indicator.draw();
     }
     network_msg.draw();
-    timer->draw();
+    (name_timer_ ? name_timer_ : timer)->draw();
     entry_overlay.draw(false);
     coin_overlay.draw();
     allnet_indicator.draw();
