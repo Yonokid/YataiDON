@@ -99,6 +99,8 @@ void EntryScreen::on_screen_start() {
 
 void EntryScreen::start_timer(int seconds) {
     timer_fired_ = false;
+    mode_timed_out_ = false;
+    timeout_select_pending_ = false;
     timer = std::make_unique<Timer>(seconds, get_current_ms(), [this] { timer_fired_ = true; });
 }
 
@@ -115,16 +117,36 @@ std::optional<Screens> EntryScreen::on_timeout() {
         }
         state = EntryState::SELECT_MODE; // second player shares the mode timer; it ran out
     }
-    if (box_manager->is_costume_box()) {
-        box_manager->open_costume_menu(players[0] ? players[0]->player_num : PlayerNum::P1);
-    } else {
-        if (!box_manager->selection_allowed()) {
-            box_manager->move_left();
+    mode_timed_out_ = true;
+    if (state == EntryState::SELECT_COSTUME) { // the countdown keeps running in the costume menu
+        for (auto& player : players) {
+            if (player) {
+                player->close_costume_menu();
+            }
         }
-        box_manager->opening_player = players[0] ? players[0]->player_num : PlayerNum::P1;
-        box_manager->select_box();
+        state = EntryState::SELECT_MODE;
     }
+    if (!timeout_enters_selected()) {
+        select_game_on_timeout();
+        return std::nullopt;
+    }
+    box_manager->opening_player = players[0] ? players[0]->player_num : PlayerNum::P1;
+    box_manager->select_box();
     return std::nullopt;
+}
+
+// Nobody is choosing: enter the highlighted mode only if it starts a play and can be entered. The
+// costume menu, shop and settings (or a greyed-out board) would wait for input with the countdown spent.
+bool EntryScreen::timeout_enters_selected() const {
+    const Screens location = box_manager->selected_box();
+    return box_manager->selection_allowed() && location != Screens::ENTRY && location != Screens::REWARD_SHOP &&
+           location != Screens::SETTINGS;
+}
+
+// Step back to the first board (Game, or WaiWai for 2P guests); update() enters it on arrival.
+void EntryScreen::select_game_on_timeout() {
+    timeout_select_pending_ = true;
+    box_manager->move_to(0);
 }
 
 void EntryScreen::resume_from_campaign() {
@@ -904,6 +926,13 @@ std::optional<Screens> EntryScreen::update() {
         name_entry_->update(current_time);
     }
     box_manager->update(current_time, is_2p);
+    if (timeout_select_pending_ && (box_manager->is_box_selected() || state != EntryState::SELECT_MODE)) {
+        timeout_select_pending_ = false; // a player took over
+    } else if (timeout_select_pending_ && box_manager->selected_index() == 0) {
+        timeout_select_pending_ = false;
+        box_manager->opening_player = players[0] ? players[0]->player_num : PlayerNum::P1;
+        box_manager->select_box();
+    }
     if (state != EntryState::NAME_ENTRY && state != EntryState::CAMPAIGN && state != EntryState::BNCOIN &&
         state != EntryState::PRACTICE_HELP && state != EntryState::ENTRY_INFO && state != EntryState::ACCESS_CODE &&
         !login_pending() && !network.probing() && !box_manager->is_box_selected()) {
@@ -965,6 +994,8 @@ std::optional<Screens> EntryScreen::update() {
             state = EntryState::SELECT_MODE;
             if (paid) {
                 start_practice();
+            } else if (mode_timed_out_) { // opened by the timeout (not enough coins): the countdown is spent
+                select_game_on_timeout();
             }
         }
     }

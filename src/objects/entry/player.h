@@ -45,6 +45,7 @@ public:
     void start_animations(bool hold_cloud = false);
     void update(double current_time);
     void open_costume_menu();
+    void close_costume_menu(); // without saving: back to the saved look
     void draw_drum();
     void draw_costume_menu();
     void draw_nameplate_and_indicator(float fade = 1.0f);

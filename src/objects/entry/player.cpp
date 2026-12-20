@@ -119,6 +119,19 @@ void EntryPlayer::open_costume_menu() {
     preset_seq_applied = 0;
 }
 
+void EntryPlayer::close_costume_menu() {
+    if (!costume_menu) {
+        return;
+    }
+    costume_menu.reset();
+    chara_index = -1;
+    chara_pick_stage = CostumePickStage::NONE;
+    auto pd = scores_manager.get_player_data(get_player_id(player_num));
+    chara = make_chara_from_player_data(pd ? &*pd : nullptr, player_num == PlayerNum::P2); // drop the preview
+    apply_pd_look(*chara, pd ? &*pd : nullptr, player_num);
+    chara->set_anim(AnimIndex::DON_ENTRY1P_COSCH_OUT);
+}
+
 void EntryPlayer::draw_drum() {
     auto pos_opt = call_r<sol::table>(fn_draw_drum_back, "EntryPlayer:draw_drum_back");
     if (pos_opt) {

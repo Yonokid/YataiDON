@@ -70,8 +70,12 @@ private:
     static constexpr int SIDE_SECONDS = 15;
     static constexpr int MODE_SECONDS = 60;
     bool timer_fired_ = false;
+    bool mode_timed_out_ = false;         // the mode countdown ran out; nobody is choosing
+    bool timeout_select_pending_ = false; // stepping to the Game board to enter it for the timeout
     void start_timer(int seconds);
     std::optional<Screens> on_timeout();
+    bool timeout_enters_selected() const;
+    void select_game_on_timeout();
 
     std::unique_ptr<Chara3D> chara;
     std::unique_ptr<Chara3D> wait_chara[2]; // wait panels, P1 / P2
