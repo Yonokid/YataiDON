@@ -812,7 +812,7 @@ void DanNavigator::update(double current_ms) {
 static float dan_cursor_alpha(double ms) {
     static const float A[12] = {1.000f, 0.977f, 0.910f, 0.801f, 0.645f, 0.441f,
                                 0.301f, 0.520f, 0.699f, 0.836f, 0.934f, 0.988f};
-    double f = std::fmod(ms * 0.06, 60.0); // ms -> arcade frames, one loop
+    double f = std::fmod(ms * 0.06, 60.0);
     if (f < 0) {
         f += 60.0;
     }

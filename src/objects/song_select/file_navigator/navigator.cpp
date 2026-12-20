@@ -94,8 +94,6 @@ void Navigator::emit_wheel_event(int id) {
     }
 }
 
-// The swap waits for the arcade's leg timing only for a skin that draws the legs from the wheel
-// events; without one the screen sat empty for the rest of that time.
 bool Navigator::swap_is_early(int begin_id) const {
     if (!wheel_events_read || wheel_event != begin_id) {
         return false;

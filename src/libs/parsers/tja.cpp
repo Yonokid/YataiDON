@@ -1679,7 +1679,7 @@ std::vector<std::pair<int, int>> find_streams(const std::deque<Note>& modded_not
     return streams;
 }
 
-// AI battle support levels, as the arcade simplifies a chart. The notes are grouped by the gap to the next note (at
+// AI battle support levels. The notes are grouped by the gap to the next note (at
 // most 8 notes a group); a level thins the groups of a gap or a shorter one and can turn a group into one colour.
 
 namespace {

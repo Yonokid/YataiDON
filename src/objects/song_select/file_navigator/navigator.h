@@ -182,12 +182,8 @@ public:
     }
     bool jump_to_song(const std::string& hash);
     bool jump_to_song_path(const fs::path& song_path);
-    // Puts the cursor on a random playable song: from the open folder, else the wheel, else the whole library.
-    // False if there is none to pick.
     bool move_to_random_song();
-    // The first playable song of the open folder, or of the wheel when none is open
     bool move_to_first_song();
-    // A plain genre folder (not a collection, dan or tutorial box), which a timeout opens for its first song
     bool is_genre_folder(BaseBox* item);
     void enter_diff_select();
     void exit_diff_select();

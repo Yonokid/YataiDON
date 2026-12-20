@@ -68,9 +68,7 @@ protected:
     double timeout_moved_ms = -1e9; // the timeout put the cursor on a random song at this time
     double timeout_retry_ms = 0.0;
     int timeout_open_frames = 0;
-    bool timeout_opened_folder = false; // the timeout opened the folder under the cursor, for its first song
-    // Arcade rules: the difficulty select carries on the song countdown with a floor of PICK_FLOOR_SECONDS,
-    // backing out with less left than that restores it once, and an option panel open at 0 gets a short grace.
+    bool timeout_opened_folder = false;
     static constexpr int SELECT_SECONDS = 100;
     static constexpr int PICK_FLOOR_SECONDS = 30;
     static constexpr int OPTIONS_GRACE_SECONDS = 10;

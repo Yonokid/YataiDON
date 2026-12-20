@@ -140,7 +140,6 @@ std::optional<Screens> DanSelectScreen::tick_timer(double current_ms) {
         if (dan_navigator.get_current()->is_back) {
             return start_dan_transition();
         }
-        // as in the arcade, time running out on a course takes the challenge straight away
         audio.play_sound("don_big", VolumePreset::HITSOUND);
         select_timer.reset(); // spent; the confirm must not start its 30 s one
         open_confirm(current_ms);

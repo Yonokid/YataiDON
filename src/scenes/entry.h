@@ -66,8 +66,8 @@ private:
     NetworkMsg network_msg; // login / probe wait banner
     EntryOverlay entry_overlay;
     std::unique_ptr<Timer> timer;
-    static constexpr int WAIT_SECONDS = 60; // nobody joined: back to title
-    static constexpr int SIDE_SECONDS = 20; // as in the arcade; at 0 the highlighted side joins
+    static constexpr int WAIT_SECONDS = 60;
+    static constexpr int SIDE_SECONDS = 20;
     static constexpr int MODE_SECONDS = 60;
     bool timer_fired_ = false;
     bool mode_timed_out_ = false;         // the mode countdown ran out; nobody is choosing

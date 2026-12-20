@@ -28,8 +28,6 @@ public:
     bool unavailable() const { return !fn_input.valid(); }
     void update(double current_ms);
     void input(Action action);
-    // Arcade (countdowns running): with no input for IDLE_STEP_MS, turn one page as a player would, so an
-    // unattended cabinet is not held on the intro. The time matches the 20 s the skins give a story line.
     static constexpr double IDLE_STEP_MS = 20000.0;
     void advance_when_idle(double current_ms);
     void draw();

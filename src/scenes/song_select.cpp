@@ -190,8 +190,6 @@ void SongSelectScreen::on_diff_select_timeout() {
     diff_select_timeout_pending = true;
 }
 
-// Time is up on the wheel: open the song under the cursor. On a genre folder, as in the arcade, open it and take
-// its first song; on anything else (tutorial, collections, back) a random one. That song stays: back is closed.
 void SongSelectScreen::resolve_select_timeout(double current_ms) {
     if (select_time_up && state == SongSelectState::SONG_SELECTED) {
         select_timeout_pending = false;

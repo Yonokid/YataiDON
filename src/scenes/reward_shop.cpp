@@ -6,7 +6,7 @@
 #include "../libs/network/network.h"
 
 static constexpr double kAnswerTimeoutMs = 5000.0;
-static constexpr int kShopSeconds = 60; // the arcade's limit is C++ data; Entry's select timer length
+static constexpr int kShopSeconds = 60;
 
 static const std::string& seat_code(int seat) {
     return seat == 0 ? global_data.config->network.access_code_1 : global_data.config->network.access_code_2;
