@@ -1,8 +1,7 @@
-name: Build YataiDON Desktop (Release)
+name: Build YataiDON Desktop
 
 on:
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
 
 jobs:
   build-linux:
@@ -422,102 +421,3 @@ jobs:
           include-hidden-files: true
           path: release/YataiDON-macOS/
           if-no-files-found: error
-
-  release:
-    needs: [build-linux, build-windows, build-macos]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
-    steps:
-      - name: Configure Git credentials
-        run: |
-          git config --global url."https://${{ secrets.GITEA_USER }}:${{ secrets.GITEA_TOKEN }}@ese.tjadataba.se/".insteadOf "https://ese.tjadataba.se/"
-
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          submodules: false
-
-      - name: Download Linux artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-Linux
-          path: linux/
-
-      - name: Download Windows artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-Windows
-          path: windows/
-
-      - name: Download macOS artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-macOS
-          path: macos/
-
-      - name: Package updater assets
-        run: |
-          # Metadata files
-          cp linux/checksums-linux.sha256     ./checksums-linux.sha256
-          cp windows/checksums-windows.sha256 ./checksums-windows.sha256
-          cp macos/checksums-macos.sha256     ./checksums-macos.sha256
-
-          # Update packages: binary + shader + lib or dlls. The in-game updater reads the zips;
-          # the tar.gz copies let installs that still have update.sh / update.bat reach it.
-          # The binaries lost their exec bit passing through the artifacts.
-          chmod +x linux/YataiDON macos/YataiDON
-
-          UPDATE_LINUX="YataiDON shader"
-          [ -d linux/lib ] && UPDATE_LINUX="$UPDATE_LINUX lib"
-          UPDATE_WIN="YataiDON.exe shader"
-          for dll in windows/*.dll; do
-            [ -f "$dll" ] && UPDATE_WIN="$UPDATE_WIN $(basename "$dll")"
-          done
-          UPDATE_MACOS="YataiDON shader"
-          [ -d macos/lib ] && UPDATE_MACOS="$UPDATE_MACOS lib"
-
-          (cd linux   && zip -qr ../update-linux.zip   $UPDATE_LINUX)
-          (cd windows && zip -qr ../update-windows.zip $UPDATE_WIN)
-          (cd macos   && zip -qr ../update-macos.zip   $UPDATE_MACOS)
-          tar -czf update-linux.tar.gz   -C linux   $UPDATE_LINUX
-          tar -czf update-windows.tar.gz -C windows $UPDATE_WIN
-          tar -czf update-macos.tar.gz   -C macos   $UPDATE_MACOS
-
-      # Separate channel so updater files don't clutter the main release.
-      - name: Upload updater files
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            update-linux.zip
-            update-windows.zip
-            update-macos.zip
-            update-linux.tar.gz
-            update-windows.tar.gz
-            update-macos.tar.gz
-            checksums-linux.sha256
-            checksums-windows.sha256
-            checksums-macos.sha256
-          name: "Updater channel"
-          tag_name: "updater"
-          prerelease: true
-          make_latest: false
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Package full release
-        run: |
-          # Full zips for manual download
-          (cd linux   && zip -r ../YataiDON-Linux.zip .)
-          (cd windows && zip -r ../YataiDON-Windows.zip .)
-          (cd macos   && zip -r ../YataiDON-macOS.zip .)
-
-      - name: Upload Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            YataiDON-Linux.zip
-            YataiDON-Windows.zip
-            YataiDON-macOS.zip
-          name: "YataiDON [Latest Release]"
-          tag_name: "latest"
-          make_latest: true
-          token: ${{ secrets.GITHUB_TOKEN }}

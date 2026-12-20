@@ -1,7 +1,7 @@
-name: Build YataiDON Console (Release)
+name: Build YataiDON console
 
 on:
-  workflow_dispatch:
+  workflow_call:
 
 jobs:
   build-ps5:
@@ -408,38 +408,3 @@ jobs:
           path: release/YataiDON-Switch2.zip
           if-no-files-found: error
           compression-level: 0
-
-  release:
-    needs: [build-ps5, build-switch, build-switch2]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
-    steps:
-      - name: Download PS5 artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-PS5
-          path: ps5-out/
-
-      - name: Download Switch artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-Switch
-          path: switch-out/
-
-      - name: Download Switch 2 artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-Switch2
-          path: switch2-out/
-
-      - name: Upload Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            ps5-out/YataiDON-PS5.zip
-            switch-out/YataiDON-Switch.zip
-            switch2-out/YataiDON-Switch2.zip
-          name: "YataiDON [Latest Release]"
-          tag_name: "latest"
-          make_latest: true
-          token: ${{ secrets.GITHUB_TOKEN }}

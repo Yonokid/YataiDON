@@ -1,7 +1,7 @@
-name: Build YataiDON Mobile (Release)
+name: Build YataiDON mobile
 
 on:
-  workflow_dispatch:
+  workflow_call:
 
 jobs:
   build-android:
@@ -197,57 +197,3 @@ jobs:
           compression-level: 0
           include-hidden-files: true
           if-no-files-found: error
-
-  release:
-    needs: [build-android, build-ios]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
-    steps:
-      - name: Download Android artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-Android
-          path: android-out/
-
-      - name: Download iOS artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: YataiDON-iOS
-          path: ios-out/
-
-      - name: Package release assets
-        run: |
-          cp android-out/app-release.apk YataiDON-Android.apk
-          cp android-out/app-release.apk YataiDON-Android-Update.apk
-          cp ios-out/YataiDON-iOS-unsigned.ipa YataiDON-iOS-unsigned.ipa
-          cp ios-out/checksums-ios.sha256 ./checksums-ios.sha256
-
-          # Android in-app updater compares against this (the "latest" tag is a
-          # fixed rolling release, so it can't tell apart which build is newer).
-          # Same APK as YataiDON-Android.apk, under the name installed clients download.
-          sha256sum YataiDON-Android-Update.apk | awk '{print $1}' > checksums-android.sha256
-
-      - name: Upload Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            YataiDON-Android.apk
-            YataiDON-iOS-unsigned.ipa
-          name: "YataiDON [Latest Release]"
-          tag_name: "latest"
-          make_latest: true
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      # Separate channel so updater files don't clutter the main release.
-      - name: Upload updater files
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            YataiDON-Android-Update.apk
-            checksums-android.sha256
-            checksums-ios.sha256
-          name: "Updater channel"
-          tag_name: "updater"
-          prerelease: true
-          make_latest: false
-          token: ${{ secrets.GITHUB_TOKEN }}
