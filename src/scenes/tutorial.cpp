@@ -2,7 +2,59 @@
 
 #include "../libs/input/input.h"
 
-static const fs::path DEFAULT_TUTORIAL_PATH = fs::path("Songs/00 Tutorial") / TUTORIAL_CHART;
+static constexpr std::string_view TUTORIAL_TJA = R"TJA(TITLE:Tutorial
+BPM:90
+OFFSET:0
+
+COURSE:Easy
+LEVEL:1
+BALLOON:8,10
+#HBSCROLL
+#START
+#SCROLL 0.865
+#BARLINEOFF
+0000000000000000,
+0000000000000000,
+0000000000000000,
+000000
+#DELAY 1.6667
+0000010000,
+0000000000000000,
+0000000000000000,
+0000000000000000,
+000000000000
+#DELAY 1.6667
+0000,
+0100000000000000,
+00000000
+#DELAY 1.6667
+00000200,
+0000000000000000,
+000000000
+#DELAY 1.6667
+0000030,
+0000000000000000,
+000
+#DELAY 1.6667
+0000050000008,
+0000000000000000,
+00000
+#DELAY 1.6667
+00000700000,
+0000800000000000,
+000000000
+#DELAY 1.6667
+0000090,
+0000000000000008,
+0000000000000000,
+0000000000101000,
+1010002000000030,
+0030000000000000,
+0000000000000000,
+0000000000000000,
+0000000000000000,
+0000000000000000,
+#END)TJA";
 
 namespace {
     class TutorialPlayer : public Player {
@@ -26,6 +78,10 @@ namespace {
     };
 } // namespace
 
+std::string_view TutorialScreen::builtin_chart() const {
+    return TUTORIAL_TJA;
+}
+
 Modifiers TutorialScreen::get_player_modifiers(PlayerNum pn) {
     Modifiers mods;
     mods.auto_play = true;
@@ -39,10 +95,7 @@ void TutorialScreen::create_players() {
 
 void TutorialScreen::on_screen_start() {
     SessionData& session_data = global_data.session_data[static_cast<int>(global_data.player_num)];
-    prev_song = session_data.selected_song;
     prev_difficulty = session_data.selected_difficulty;
-    session_data.selected_song =
-        exists(session_data.selected_tutorial) ? session_data.selected_tutorial : DEFAULT_TUTORIAL_PATH;
     session_data.selected_difficulty = static_cast<int>(Difficulty::EASY);
     hits.clear();
     pending_rims.clear();
@@ -62,7 +115,6 @@ void TutorialScreen::on_screen_start() {
 Screens TutorialScreen::on_screen_end(Screens next_screen) {
     overlay.reset();
     SessionData& session_data = global_data.session_data[static_cast<int>(global_data.player_num)];
-    session_data.selected_song = prev_song;
     session_data.selected_difficulty = prev_difficulty;
     return GameScreen::on_screen_end(next_screen);
 }

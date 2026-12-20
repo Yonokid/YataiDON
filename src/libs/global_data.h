@@ -76,7 +76,6 @@ struct SessionData {
     int genre_index = 0;
     std::string genre_label;
     fs::path selected_dan_folder;
-    fs::path selected_tutorial;
     DanCourse dan;
     bool ai_assigned = false;
     std::shared_ptr<const ReplayData> replay; // web replay viewer only

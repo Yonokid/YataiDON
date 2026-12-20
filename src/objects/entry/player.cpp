@@ -62,7 +62,6 @@ void EntryPlayer::finish_loading() {
     call(fn_finish_cloud, "EntryPlayer:finish_cloud");
 }
 
-// Login data arrived after the join animation started: re-equip the real costume/colors/nameplate.
 void EntryPlayer::refresh_from_player_data() {
     auto pd = scores_manager.get_player_data(get_player_id(player_num));
     PlayerData* pd_ptr = pd ? &*pd : nullptr;
@@ -127,7 +126,7 @@ void EntryPlayer::close_costume_menu() {
     chara_index = -1;
     chara_pick_stage = CostumePickStage::NONE;
     auto pd = scores_manager.get_player_data(get_player_id(player_num));
-    chara = make_chara_from_player_data(pd ? &*pd : nullptr, player_num == PlayerNum::P2); // drop the preview
+    chara = make_chara_from_player_data(pd ? &*pd : nullptr, player_num == PlayerNum::P2);
     apply_pd_look(*chara, pd ? &*pd : nullptr, player_num);
     chara->set_anim(AnimIndex::DON_ENTRY1P_COSCH_OUT);
 }

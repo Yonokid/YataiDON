@@ -96,6 +96,7 @@ public:
     void load_hitsounds();
 
     virtual void initialize_chart(const fs::path& song);
+    virtual std::string_view builtin_chart() const { return {}; }
 
     void start_song(double chart_ms);
 

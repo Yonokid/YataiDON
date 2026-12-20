@@ -250,8 +250,6 @@ SongSelectState SongSelectPlayer::select_song() {
         return SongSelectState::DAN_SELECTED;
     }
     if (navigator.is_directory(item) && item->genre_index == GenreIndex::TUTORIAL) {
-        global_data.session_data[static_cast<int>(global_data.player_num)].selected_tutorial =
-            item->path / TUTORIAL_CHART;
         return SongSelectState::TUTORIAL_SELECTED;
     }
 

@@ -12,6 +12,9 @@ public:
     std::optional<Screens> update() override;
     void draw() override;
 
+protected:
+    std::string_view builtin_chart() const override;
+
     std::vector<double> latencies;
     double average_latency = 0.0;
     std::optional<OutlinedText> average_latency_text;

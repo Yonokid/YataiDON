@@ -1298,15 +1298,6 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
     return true;
 }
 
-// The bundled tutorial and calibration charts sit in the library as songs, but are not a song to deal out at random
-static bool is_system_chart(const fs::path& path) {
-    if (path.filename() == TUTORIAL_CHART) {
-        return true;
-    }
-    std::error_code ec;
-    return fs::equivalent(path, CALIBRATION_CHART, ec);
-}
-
 bool Navigator::is_genre_folder(BaseBox* item) {
     return dynamic_cast<FolderBox*>(item) != nullptr && item->collection.empty() &&
            item->genre_index != GenreIndex::DAN && item->genre_index != GenreIndex::TUTORIAL;
@@ -1324,7 +1315,7 @@ bool Navigator::move_to_first_song() {
     }
     for (int i = std::max(first, 0); i < std::min<int>(end, std::ssize(items)); i++) {
         auto* song = dynamic_cast<SongBox*>(items[i].get());
-        if (song != nullptr && !song->get_diffs().empty() && !is_system_chart(song->path)) {
+        if (song != nullptr && !song->get_diffs().empty()) {
             if (i != open_index) {
                 navigate(i - open_index, true);
             }
@@ -1343,7 +1334,7 @@ bool Navigator::move_to_random_song() {
         std::vector<int> found;
         for (int i = std::max(first, 0); i < std::min<int>(end, std::ssize(items)); i++) {
             auto* song = dynamic_cast<SongBox*>(items[i].get());
-            if (song != nullptr && !song->get_diffs().empty() && !is_system_chart(song->path)) {
+            if (song != nullptr && !song->get_diffs().empty()) {
                 found.push_back(i);
             }
         }
@@ -1371,7 +1362,6 @@ bool Navigator::move_to_random_song() {
         return false;
     }
     std::vector<fs::path> songs = song_library.snapshot()->songs_by_title();
-    std::erase_if(songs, is_system_chart);
     std::ranges::shuffle(songs, rng);
     static constexpr int JUMP_ATTEMPTS = 5;
     for (int i = 0; i < std::min<int>(std::ssize(songs), JUMP_ATTEMPTS); i++) {

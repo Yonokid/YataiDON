@@ -23,6 +23,7 @@ public:
 protected:
     void create_players() override;
     std::string background_scene_preset() const override { return "TUTORIAL"; }
+    std::string_view builtin_chart() const override;
 
 private:
     static constexpr int SKIP_HITS = 5;
@@ -34,7 +35,6 @@ private:
     int rim_count = 0;
     std::vector<double> pending_rims;
     double last_kat_ms = 0;
-    fs::path prev_song;
     int prev_difficulty = 0;
     Screens return_screen = Screens::SONG_SELECT;
     Screens select_screen() const override { return return_screen; }

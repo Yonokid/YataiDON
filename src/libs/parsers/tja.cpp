@@ -120,6 +120,17 @@ inline std::filesystem::path get_proper_path(const std::string& path, const std:
 #endif
 }
 
+static std::vector<std::string> split_lines(std::string_view raw, size_t start) {
+    std::vector<std::string> lines;
+    for (size_t nl; (nl = raw.find('\n', start)) != std::string_view::npos; start = nl + 1) {
+        lines.emplace_back(raw.substr(start, nl - start));
+    }
+    if (start < raw.size()) {
+        lines.emplace_back(raw.substr(start));
+    }
+    return lines;
+}
+
 // One open per chart. test_encodings + read_file_lines opened the file twice, and on Windows the
 // open is most of the cost of reading a chart's metadata. Same result as those two: the encoding
 // from the BOM, lines split like std::getline on '\n' (a UTF-8 BOM is skipped).
@@ -161,24 +172,26 @@ static std::vector<std::string> read_lines_once(const std::filesystem::path& pat
         }
     }
 
-    std::vector<std::string> lines;
-    size_t start = (encoding == "utf-8-sig") ? 3 : 0;
-    for (size_t nl; (nl = raw.find('\n', start)) != std::string::npos; start = nl + 1) {
-        lines.emplace_back(raw, start, nl - start);
-    }
-    if (start < raw.size()) {
-        lines.emplace_back(raw, start, raw.size() - start);
-    }
-    return lines;
+    return split_lines(raw, (encoding == "utf-8-sig") ? 3 : 0);
 }
 
 TJAParser::TJAParser(std::filesystem::path path, int start_delay, int player_num)
     : file_path(std::move(path)), start_ms(static_cast<double>(start_delay)),
       current_ms(static_cast<double>(start_delay)), player_num(player_num) {
     PROFILE_SCOPE();
+    parse(read_lines_once(file_path, encoding));
+}
 
-    std::vector<std::string> lines = read_lines_once(file_path, encoding);
+TJAParser TJAParser::from_text(std::string_view text, int start_delay, int player_num) {
+    TJAParser parser;
+    parser.start_ms = parser.current_ms = static_cast<double>(start_delay);
+    parser.player_num = player_num;
+    parser.encoding = "utf-8";
+    parser.parse(split_lines(text, 0));
+    return parser;
+}
 
+void TJAParser::parse(const std::vector<std::string>& lines) {
     for (const auto& line : lines) {
         std::string cleaned;
         size_t comment_pos = line.find("//");
