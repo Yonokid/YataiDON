@@ -405,7 +405,6 @@ namespace {
     }
 } // namespace
 
-
 SongListSnapshot read_song_list_snapshot(const fs::path& path) {
     {
         std::scoped_lock lock(g_song_list_account_mutex);
