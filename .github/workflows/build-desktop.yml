@@ -1,7 +1,6 @@
 name: Build YataiDON Desktop
 
 on:
-  push:
   workflow_call:
 
 jobs:

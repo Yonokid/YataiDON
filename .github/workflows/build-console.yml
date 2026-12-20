@@ -1,7 +1,6 @@
 name: Build YataiDON console
 
 on:
-  push:
   workflow_call:
 
 jobs:

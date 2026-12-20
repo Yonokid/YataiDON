@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+
+jobs:
+  format:
+    uses: ./.github/workflows/format.yml
+
+  desktop:
+    needs: format
+    uses: ./.github/workflows/build-desktop.yml
+    secrets: inherit
+
+  console:
+    needs: format
+    uses: ./.github/workflows/build-console.yml
+    secrets: inherit
+
+  mobile:
+    needs: format
+    uses: ./.github/workflows/build-mobile.yml
+    secrets: inherit

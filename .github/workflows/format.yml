@@ -1,9 +1,7 @@
 name: Check formatting
 
 on:
-  pull_request:
-  push:
-    branches: [master]
+  workflow_call:
 
 permissions:
   contents: read
