@@ -72,9 +72,10 @@ add_executable(YataiDON ${game_sources} "${CMAKE_CURRENT_SOURCE_DIR}/platform_sw
 target_include_directories(YataiDON PRIVATE
   ${SWITCH_MEDIA_INCLUDE_DIRS}
   "${game_root}/src" "${CMAKE_BINARY_DIR}/generated"
-  "${vendor}/rapidjson/include" "${vendor}/tomlplusplus/include"
+  "${vendor}/rapidjson/include"
   "${vendor}/spdlog/include" "${vendor}/sol2/include"
   "${vendor}/raylib/src/external")
+target_include_directories(YataiDON SYSTEM PRIVATE "${vendor}/tomlplusplus/include")
 target_compile_definitions(YataiDON PRIVATE YATAIDON_USE_SDL2 SDL_MAIN_HANDLED
   YATAIDON_GFX_BGFX=1 YATAIDON_PLATFORM_SWITCH2 YATAIDON_SNDFILE_PCM_ONLY
   $<$<CONFIG:Debug>:SOL_ALL_SAFETIES_ON=1>)
