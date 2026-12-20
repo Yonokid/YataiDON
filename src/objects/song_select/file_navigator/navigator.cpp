@@ -1307,6 +1307,33 @@ static bool is_system_chart(const fs::path& path) {
     return fs::equivalent(path, CALIBRATION_CHART, ec);
 }
 
+bool Navigator::is_genre_folder(BaseBox* item) {
+    return dynamic_cast<FolderBox*>(item) != nullptr && item->collection.empty() &&
+           item->genre_index != GenreIndex::DAN && item->genre_index != GenreIndex::TUTORIAL;
+}
+
+bool Navigator::move_to_first_song() {
+    if (items.empty() || inline_streaming || remote) {
+        return false;
+    }
+    int first = 0;
+    int end = static_cast<int>(std::ssize(items));
+    if (const InlineState* folder = open_folder()) {
+        first = folder->first_song_index;
+        end = folder->first_song_index + folder->songs_count;
+    }
+    for (int i = std::max(first, 0); i < std::min<int>(end, std::ssize(items)); i++) {
+        auto* song = dynamic_cast<SongBox*>(items[i].get());
+        if (song != nullptr && !song->get_diffs().empty() && !is_system_chart(song->path)) {
+            if (i != open_index) {
+                navigate(i - open_index, true);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Navigator::move_to_random_song() {
     if (items.empty() || inline_streaming || remote) {
         return false;

@@ -554,9 +554,9 @@ void SongSelectPlayer::lock_back() {
     }
 }
 
-void SongSelectPlayer::confirm_on_timeout() {
-    if (voice_played || is_ready || curr_diffs.empty()) {
-        return;
+bool SongSelectPlayer::close_panels_on_timeout() {
+    if (voice_played || is_ready || (!modifier_selector.has_value() && !neiro_selector.has_value())) {
+        return false;
     }
     for (int row = 0; modifier_selector.has_value() && !modifier_selector->is_confirmed && row < 64; row++) {
         modifier_selector->confirm(); // steps past each row, the last one closes the panel
@@ -568,6 +568,14 @@ void SongSelectPlayer::confirm_on_timeout() {
             chara->set_anim(AnimIndex::DON_SELECT_PANELDOWN);
         }
     }
+    return true;
+}
+
+void SongSelectPlayer::confirm_on_timeout() {
+    if (voice_played || is_ready || curr_diffs.empty()) {
+        return;
+    }
+    close_panels_on_timeout();
     // the cursor may rest on back or an option slot
     if (selected_difficulty < Difficulty::EASY || !std::ranges::contains(curr_diffs, selected_difficulty)) {
         selected_difficulty = curr_diffs.front();

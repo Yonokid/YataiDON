@@ -90,13 +90,14 @@ void SongSelectScreen::on_screen_start() {
 
     indicator = std::make_unique<Indicator>(Indicator::State::SELECT);
     song_num = std::make_unique<SongNum>(global_data.credit.songs_played + 1);
+    back_refill_used = false;
     restart_select_timer(get_current_ms());
     diff_select_timer = nullptr;
     join_request_ms = -1.0;
 }
 
-void SongSelectScreen::restart_select_timer(double current_ms) {
-    select_timer = std::make_unique<Timer>(100, current_ms, [this] { on_select_timeout(); });
+void SongSelectScreen::restart_select_timer(double current_ms, int seconds) {
+    select_timer = std::make_unique<Timer>(seconds, current_ms, [this] { on_select_timeout(); });
     select_timeout_pending = false;
     select_time_up = false;
     SongBox::back_locked = false;
@@ -104,6 +105,7 @@ void SongSelectScreen::restart_select_timer(double current_ms) {
     timeout_moved_ms = -1e9;
     timeout_retry_ms = 0.0;
     timeout_open_frames = 0;
+    timeout_opened_folder = false;
 }
 
 void SongSelectScreen::select_song(SongBox* song) {
@@ -166,6 +168,7 @@ std::optional<Screens> SongSelectScreen::on_download_failed() {
     }
     // the countdown that led here has run out; without a fresh one the wheel would wait forever
     restart_select_timer(get_current_ms());
+    diff_select_timer.reset(); // so the return to the wheel does not carry its time over
     return std::nullopt;
 }
 
@@ -187,8 +190,8 @@ void SongSelectScreen::on_diff_select_timeout() {
     diff_select_timeout_pending = true;
 }
 
-// Time is up on the wheel: open the song under the cursor, or a random one when it rests on anything else.
-// Either way, or when it runs out in the difficulty select, that song stays: back is closed from then on.
+// Time is up on the wheel: open the song under the cursor. On a genre folder, as in the arcade, open it and take
+// its first song; on anything else (tutorial, collections, back) a random one. That song stays: back is closed.
 void SongSelectScreen::resolve_select_timeout(double current_ms) {
     if (select_time_up && state == SongSelectState::SONG_SELECTED) {
         select_timeout_pending = false;
@@ -214,12 +217,20 @@ void SongSelectScreen::resolve_select_timeout(double current_ms) {
     if (state != SongSelectState::BROWSING) {
         return;
     }
-    auto* song = dynamic_cast<SongBox*>(navigator.get_current_item());
+    BaseBox* item = navigator.get_current_item();
+    auto* song = dynamic_cast<SongBox*>(item);
     if (song == nullptr || song->get_diffs().empty()) {
         if (current_ms < timeout_retry_ms) {
             return;
         }
-        if (!navigator.move_to_random_song()) {
+        if (!timeout_opened_folder && navigator.open_folder() == nullptr && navigator.is_genre_folder(item)) {
+            timeout_opened_folder = true;
+            navigator.load_current_directory(item->path);
+            timeout_retry_ms = current_ms + 500.0; // let the folder open before looking inside it
+            return;
+        }
+        const bool in_folder = timeout_opened_folder || navigator.open_folder() != nullptr;
+        if (!(in_folder && navigator.move_to_first_song()) && !navigator.move_to_random_song()) {
             timeout_retry_ms = current_ms + 1000.0; // e.g. the library is still loading
             return;
         }
@@ -240,14 +251,29 @@ void SongSelectScreen::resolve_select_timeout(double current_ms) {
     }
 }
 
-// Time is up in the difficulty select: every player still choosing starts the course under their cursor.
-void SongSelectScreen::resolve_diff_select_timeout() {
+// Time is up in the difficulty select: every player still choosing starts the course under their cursor. An open
+// option panel is closed first, with OPTIONS_GRACE_SECONDS to pick (once per song).
+void SongSelectScreen::resolve_diff_select_timeout(double current_ms) {
     if (!diff_select_timeout_pending || join_request_ms >= 0.0) {
         return;
     }
     diff_select_timeout_pending = false;
     if (state != SongSelectState::SONG_SELECTED || game_transition.has_value()) {
         return;
+    }
+    if (!options_grace_used) {
+        bool closed = false;
+        for (SongSelectPlayer* p : {player.get(), second_player()}) {
+            if (p != nullptr) {
+                closed |= p->close_panels_on_timeout();
+            }
+        }
+        if (closed) {
+            options_grace_used = true;
+            diff_select_timer =
+                std::make_unique<Timer>(OPTIONS_GRACE_SECONDS, current_ms, [this] { on_diff_select_timeout(); });
+            return;
+        }
     }
     for (SongSelectPlayer* p : {player.get(), second_player()}) {
         if (p != nullptr) {
@@ -525,7 +551,12 @@ void SongSelectScreen::update_selection_ui(double current_time, bool advance_tim
             session->update(current_time);
         }
     } else if (advance_timers) {
-        select_timer->update(current_time);
+        // the difficulty select carries the song countdown on in diff_select_timer
+        if (state == SongSelectState::SONG_SELECTED && diff_select_timer != nullptr) {
+            select_timer->hold(current_time);
+        } else {
+            select_timer->update(current_time);
+        }
         if (diff_select_timer != nullptr) {
             diff_select_timer->update(current_time);
         }
@@ -577,9 +608,28 @@ void SongSelectScreen::on_selection_state_changed(SongSelectState previous, doub
     }
 
     if (state == SongSelectState::SONG_SELECTED) {
-        diff_select_timer = std::make_unique<Timer>(60, current_time, [this] { on_diff_select_timeout(); });
+        // the song countdown goes on, raised to the floor: a pick by the timeout always gets the floor (and
+        // back is closed); a pick by hand keeps back unless backing out has already restored the countdown once
+        int seconds = select_time_up ? 0 : select_timer->time();
+        if (seconds < PICK_FLOOR_SECONDS) {
+            if (!select_time_up && back_refill_used) {
+                lock_back_out();
+            }
+            seconds = PICK_FLOOR_SECONDS;
+        }
+        diff_select_timer = std::make_unique<Timer>(seconds, current_time, [this] { on_diff_select_timeout(); });
         diff_select_timeout_pending = false;
+        options_grace_used = false;
     } else if (state == SongSelectState::BROWSING) {
+        if (previous == SongSelectState::SONG_SELECTED && diff_select_timer != nullptr) {
+            // backed out: the wheel takes the countdown back, restored to the floor once if it fell below
+            int seconds = std::max(diff_select_timer->time(), 1);
+            if (seconds < PICK_FLOOR_SECONDS && !back_refill_used) {
+                back_refill_used = true;
+                seconds = PICK_FLOOR_SECONDS;
+            }
+            restart_select_timer(current_time, seconds);
+        }
         diff_select_timer.reset();
         diff_select_timeout_pending = false;
     } else if (state == SongSelectState::SEARCHING) {
@@ -600,7 +650,7 @@ std::optional<Screens> SongSelectScreen::update() {
     update_selection_ui(current_time, join_request_ms < 0.0);
     update_diff_sort(current_time);
     resolve_select_timeout(current_time);
-    resolve_diff_select_timeout();
+    resolve_diff_select_timeout(current_time);
 
     poll_song_jump(current_time);
     if (auto join = poll_second_player_join(current_time)) {

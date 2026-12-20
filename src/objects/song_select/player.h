@@ -78,6 +78,8 @@ public:
     SongSelectState handle_input_selecting();
     // The difficulty timer ran out: close any option panel and start the course under the cursor, as a don would.
     void confirm_on_timeout();
+    // Closes an open option panel (modifiers, neiro) without starting the course; false if none was open.
+    bool close_panels_on_timeout();
     // Time is up on the song select: the song can no longer be backed out of
     void lock_back();
     bool back_locked = false;

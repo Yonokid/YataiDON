@@ -84,7 +84,7 @@ std::optional<Screens> SongSelect2PScreen::update() {
     update_selection_ui(current_time, true);
     update_diff_sort(current_time);
     resolve_select_timeout(current_time);
-    resolve_diff_select_timeout();
+    resolve_diff_select_timeout(current_time);
 
     poll_song_jump(current_time);
     handle_input(current_time);
