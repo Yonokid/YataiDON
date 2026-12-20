@@ -134,8 +134,8 @@ std::optional<Screens> DanSelectScreen::tick_timer(double current_ms) {
     }
     timer_fired = false;
     if (state == SongSelectState::BROWSING) {
-        if (dan_navigator.boxes.empty()) {
-            return std::nullopt;
+        if (dan_navigator.boxes.empty()) { // no course to open, and the countdown is spent
+            return start_dan_transition();
         }
         if (dan_navigator.get_current()->is_back) {
             return start_dan_transition();

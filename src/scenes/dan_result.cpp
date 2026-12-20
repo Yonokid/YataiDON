@@ -484,6 +484,11 @@ std::optional<Screens> DanResultScreen::update() {
     }
 
     if (fade_out->is_finished) {
+        // as in the arcade, a credit gets one dan course: it ends here whether the course was passed, failed out
+        // of early or finished without a pass (only on a credit, i.e. with a song limit set)
+        if (!credit_next && global_data.config->limits.song_limit > 0) {
+            credit_next = begin_total_result();
+        }
         return on_screen_end(credit_next.value_or(Screens::DAN_SELECT));
     }
 
