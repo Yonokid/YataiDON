@@ -18,32 +18,32 @@ jobs:
         with:
           submodules: false
 
-      - name: Set up JDK 17
+      - name: Set up JDK
         uses: actions/setup-java@v4
         with:
           java-version: "17"
           distribution: "temurin"
 
-      - name: Install NDK r30 and CMake 3.31.6
+      - name: Install dependencies
         run: |
           SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes | $SDKMANAGER --licenses >/dev/null 2>&1 || true
           $SDKMANAGER "ndk;30.0.16248370" "cmake;3.31.6"
 
-      - name: Cache FFmpeg for Android arm64
+      - name: Cache FFmpeg
         id: cache-ffmpeg
         uses: actions/cache@v4
         with:
           path: .android-ffmpeg
           key: android-ffmpeg-ndk30-${{ hashFiles('tools/build_ffmpeg_android.sh') }}
 
-      - name: Build FFmpeg for Android
+      - name: Build FFmpeg
         if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
         run: |
           export ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/30.0.16248370
           bash tools/build_ffmpeg_android.sh
 
-      - name: Build OpenSSL for Android
+      - name: Build OpenSSL
         run: |
           export ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/30.0.16248370
           bash tools/build_openssl_android.sh
@@ -53,6 +53,12 @@ jobs:
         with:
           path: .cmake-deps
           key: android-cmake-deps-ndk30-${{ hashFiles('cmake/deps.cmake') }}
+
+      - name: Cache CMake configure
+        uses: actions/cache@v4
+        with:
+          path: platform/android/app/.cxx
+          key: android-cxx-ndk30-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'platform/android/app/build.gradle*') }}
 
       - name: Cache host shaderc
         id: cache-shaderc
@@ -96,14 +102,14 @@ jobs:
             "${{ secrets.ANDROID_KEY_PASSWORD }}" \
             > platform/android/keystore.properties
 
-      - name: Build Release APK
+      - name: Build
         working-directory: platform/android
         env:
           NETWORK_URL: ${{ secrets.NETWORK_URL }}
           NETWORK_AUTH_KEY: ${{ secrets.NETWORK_AUTH_KEY }}
         run: ./gradlew assembleRelease --no-daemon -PgfxBackend=bgfx
 
-      - name: Upload APK
+      - name: Upload Android package
         uses: actions/upload-artifact@v4
         with:
           name: YataiDON-Android
@@ -130,7 +136,7 @@ jobs:
         with:
           submodules: false
 
-      - name: Install build tools
+      - name: Install dependencies
         run: |
           if ! command -v cmake >/dev/null; then
             brew install cmake
@@ -145,13 +151,13 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           echo "xcode=$(xcodebuild -version | shasum -a 256 | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
-      - name: Cache FFmpeg for iOS arm64
+      - name: Cache FFmpeg
         uses: actions/cache@v4
         with:
           path: .ios-ffmpeg/iphoneos-arm64
           key: ios-ffmpeg-${{ runner.os }}-${{ runner.arch }}-iphoneos-arm64-${{ env.IOS_DEPLOYMENT_TARGET }}-${{ steps.toolchain.outputs.xcode }}-${{ hashFiles('tools/build_ffmpeg_ios.sh') }}
 
-      - name: Cache iOS CMake configure
+      - name: Cache CMake configure
         uses: actions/cache@v4
         with:
           path: |
@@ -160,7 +166,7 @@ jobs:
             !build-ios-device/**/Release-iphoneos
           key: ios-cmake-${{ env.IOS_DEPLOYMENT_TARGET }}-${{ steps.toolchain.outputs.xcode }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
 
-      - name: Build unsigned iOS app
+      - name: Build
         env:
           NETWORK_URL: ${{ secrets.NETWORK_URL }}
           NETWORK_AUTH_KEY: ${{ secrets.NETWORK_AUTH_KEY }}
@@ -169,7 +175,7 @@ jobs:
             -DNETWORK_URL="$NETWORK_URL" \
             -DNETWORK_AUTH_KEY="$NETWORK_AUTH_KEY"
 
-      - name: Package unsigned IPA
+      - name: Package
         run: |
           APP_PATH="$GITHUB_WORKSPACE/build-ios-device/build/Release-iphoneos/YataiDON.app"
           test -f "$APP_PATH/Info.plist"
@@ -187,7 +193,7 @@ jobs:
             shasum -a 256 YataiDON-iOS-unsigned.ipa > checksums-ios.sha256
           )
 
-      - name: Upload unsigned IPA
+      - name: Upload iOS package
         uses: actions/upload-artifact@v4
         with:
           name: YataiDON-iOS

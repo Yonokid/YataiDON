@@ -9,7 +9,7 @@ echo "Building YataiDON (Rebuild)..."
 echo ""
 
 # Build without cleaning
-cmake --build build -j"${JOBS:-$(( $(getconf _NPROCESSORS_ONLN) / 2 ))}"
+cmake --build build --parallel
 
 # Copy executable to root directory
 if [ -f build/bin/YataiDON ]; then

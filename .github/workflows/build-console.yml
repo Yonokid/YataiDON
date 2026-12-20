@@ -19,6 +19,10 @@ jobs:
       OPUS_SHA256: 65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
       DEPS: ${{ github.workspace }}/.ps5-deps
       BUILD_JOBS: 4
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
 
     steps:
       - name: Checkout repository
@@ -34,7 +38,7 @@ jobs:
           sudo apt-get install -y \
             clang clang-19 lld-19 llvm-19-dev libclang-19-dev libclang-cpp19-dev libclc-19-dev \
             libllvmspirvlib-19-dev spirv-tools glslang-tools \
-            ninja-build cmake pkg-config make rsync wget unzip xz-utils bison flex \
+            ccache ninja-build cmake pkg-config make rsync wget unzip xz-utils bison flex \
             python3-mako python3-yaml python3-packaging \
             libgl1-mesa-dev libx11-dev
           pip install --user --break-system-packages 'meson>=1.4'
@@ -98,7 +102,15 @@ jobs:
           FFMPEG_SOURCE="$DEPS/ffmpeg-$FFMPEG_VERSION" FFMPEG_BUILD_DIR="$DEPS/build-ffmpeg" \
             bash "$GITHUB_WORKSPACE/platform/ps5/build-ffmpeg.sh"
 
+      - name: Cache native-app template
+        id: cache-template
+        uses: actions/cache@v4
+        with:
+          path: platform/ps5/vendor/native-template
+          key: ps5-template-${{ env.NATIVE_TEMPLATE_REV }}
+
       - name: Prepare native-app template
+        if: steps.cache-template.outputs.cache-hit != 'true'
         run: |
           t=platform/ps5/vendor/native-template
           git init -q "$t"
@@ -110,6 +122,19 @@ jobs:
             https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz
           # Regenerates the clean-room libc.prx (checksum-verified) and host zlib.
           bash "$t/tools/rebuild-libc.sh"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-ps5-${{ github.sha }}
+          restore-keys: ccache-ps5-
+
+      - name: Cache host shaderc
+        uses: actions/cache@v4
+        with:
+          path: platform/ps5/build-host-bgfx
+          key: ps5-shaderc-${{ hashFiles('platform/ps5/prepare-game.py', 'platform/ps5/prepare.sh', 'platform/ps5/patches/**') }}
 
       - name: Build
         run: bash platform/ps5/build-game.sh
@@ -143,13 +168,17 @@ jobs:
       RUSTUP_HOME: /root/.rustup
       MESA_SWITCH_RUST_TARGET: aarch64-unknown-linux-gnu
       BUILD_JOBS: 4
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
 
     steps:
       - name: Install dependencies
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build pkg-config patch zip \
+            build-essential ccache cmake ninja-build pkg-config patch zip \
             flex bison curl ca-certificates git xz-utils \
             clang libclang-dev llvm-15-dev libclang-15-dev libclang-common-15-dev \
             libclc-15-dev libllvmspirvlib-15-dev \
@@ -262,7 +291,7 @@ jobs:
             /opt/switch-deps/media/iconv/include/iconv.h
           key: switch-media-${{ hashFiles('platform/switch/build-o3-media.sh', 'platform/switch/prepare-o3-media.py') }}
 
-      - name: Build FFmpeg and libiconv
+      - name: Build media libraries
         if: steps.cache-media.outputs.cache-hit != 'true'
         run: YATAIDON_MEDIA_WORKDIR="$DEPS/media" bash platform/switch/build-o3-media.sh
 
@@ -275,13 +304,28 @@ jobs:
             /opt/switch-deps/media/iconv/include/iconv.h
           key: ${{ steps.cache-media.outputs.cache-primary-key }}
 
+      - name: Cache host shaderc
+        id: cache-shaderc
+        uses: actions/cache@v4
+        with:
+          path: build-host-bgfx
+          key: switch-shaderc-${{ hashFiles('platform/switch/prepare-game.py', 'platform/switch/tools/**') }}
+
       - name: Build host shaderc
+        if: steps.cache-shaderc.outputs.cache-hit != 'true'
         run: |
           python3 platform/switch/prepare-game.py
           cmake -S platform/switch/vendor/bgfx.cmake -B build-host-bgfx -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DBGFX_WITH_WAYLAND=OFF -DBGFX_BUILD_EXAMPLES=OFF -DBGFX_BUILD_TESTS=OFF -DBGFX_BUILD_TOOLS=ON \
             -DBGFX_BUILD_TOOLS_TEXTURE=OFF -DBGFX_BUILD_TOOLS_GEOMETRY=OFF -DBGFX_BUILD_TOOLS_BIN2C=OFF
           cmake --build build-host-bgfx --target shaderc --parallel "$BUILD_JOBS"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-switch-${{ github.sha }}
+          restore-keys: ccache-switch-
 
       - name: Build
         run: |
@@ -321,17 +365,21 @@ jobs:
     env:
       DEPS: /opt/switch2-deps
       BUILD_JOBS: 4
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
 
     defaults:
       run:
         shell: bash
 
     steps:
-      - name: Install build dependencies
+      - name: Install dependencies
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build pkg-config patch zip \
+            build-essential ccache cmake ninja-build pkg-config patch zip \
             curl ca-certificates git xz-utils glslang-tools \
             libgl-dev libx11-dev
 
@@ -347,7 +395,7 @@ jobs:
         with:
           submodules: false
 
-      - name: Restore optimized media libraries
+      - name: Restore media libraries
         id: cache-media-switch2
         uses: actions/cache/restore@v4
         with:
@@ -356,13 +404,13 @@ jobs:
             /opt/switch2-deps/media/iconv/include/iconv.h
           key: switch2-media-${{ hashFiles('platform/switch/build-o3-media.sh', 'platform/switch/prepare-o3-media.py') }}
 
-      - name: Build optimized media libraries
+      - name: Build media libraries
         if: steps.cache-media-switch2.outputs.cache-hit != 'true'
         env:
           YATAIDON_MEDIA_WORKDIR: /opt/switch2-deps/media
         run: bash platform/switch/build-o3-media.sh
 
-      - name: Save optimized media libraries
+      - name: Save media libraries
         if: steps.cache-media-switch2.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
@@ -371,7 +419,15 @@ jobs:
             /opt/switch2-deps/media/iconv/include/iconv.h
           key: ${{ steps.cache-media-switch2.outputs.cache-primary-key }}
 
-      - name: Build host shader compiler
+      - name: Cache host shaderc
+        id: cache-shaderc
+        uses: actions/cache@v4
+        with:
+          path: build-host-bgfx
+          key: switch2-shaderc-${{ hashFiles('platform/switch/prepare-game.py', 'platform/switch/tools/**') }}
+
+      - name: Build host shaderc
+        if: steps.cache-shaderc.outputs.cache-hit != 'true'
         run: |
           python3 platform/switch/prepare-game.py
           cmake -S platform/switch/vendor/bgfx.cmake -B build-host-bgfx -G Ninja \
@@ -385,7 +441,14 @@ jobs:
             -DBGFX_BUILD_TOOLS_BIN2C=OFF
           cmake --build build-host-bgfx --target shaderc --parallel "$BUILD_JOBS"
 
-      - name: Build Switch 2 NRO
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-switch2-${{ github.sha }}
+          restore-keys: ccache-switch2-
+
+      - name: Build
         env:
           YATAIDON_SHADERC: ${{ github.workspace }}/build-host-bgfx/cmake/bgfx/shaderc
           SWITCH_MESA_PREFIX: /opt/devkitpro/portlibs/switch2
@@ -394,14 +457,14 @@ jobs:
           source "$DEVKITPRO/switch2vars.sh"
           bash platform/switch2/build-game.sh
 
-      - name: Package Switch 2
+      - name: Package
         run: |
           mkdir -p release/stage/switch/YataiDON
           cp platform/switch2/build/YataiDON.nro release/stage/switch/YataiDON/YataiDON.nro
           cp -R Songs release/stage/switch/YataiDON/
           cd release/stage && zip -r ../YataiDON-Switch2.zip switch
 
-      - name: Upload Switch 2 build
+      - name: Upload Switch 2 package
         uses: actions/upload-artifact@v4
         with:
           name: YataiDON-Switch2

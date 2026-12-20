@@ -113,6 +113,15 @@ jobs:
           key: cmake-deps-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake') }}
           restore-keys: cmake-deps-${{ runner.os }}-
 
+      - name: Cache CMake configure
+        uses: actions/cache@v4
+        with:
+          path: |
+            build
+            !build/**/*.o
+            !build/**/*.obj
+          key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
+
       - name: Configure CMake
         run: |
           cmake -B build \
@@ -206,7 +215,7 @@ jobs:
         with:
           submodules: false
 
-      - name: Setup MSYS2
+      - name: Install dependencies
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -241,6 +250,15 @@ jobs:
           path: .cmake-deps
           key: cmake-deps-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake') }}
           restore-keys: cmake-deps-${{ runner.os }}-
+
+      - name: Cache CMake configure
+        uses: actions/cache@v4
+        with:
+          path: |
+            build
+            !build/**/*.o
+            !build/**/*.obj
+          key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
 
       - name: Configure CMake
         run: |
@@ -339,6 +357,15 @@ jobs:
           path: .cmake-deps
           key: cmake-deps-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake') }}
           restore-keys: cmake-deps-${{ runner.os }}-
+
+      - name: Cache CMake configure
+        uses: actions/cache@v4
+        with:
+          path: |
+            build
+            !build/**/*.o
+            !build/**/*.obj
+          key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
 
       - name: Configure CMake
         run: |

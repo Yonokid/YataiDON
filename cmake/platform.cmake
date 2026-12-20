@@ -124,7 +124,9 @@ elseif(UNIX)
   elseif(TARGET SDL3::SDL3)
     target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3)
   endif()
-  if(EXISTS "/usr/bin/mold")
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_BUILD_TYPE STREQUAL "Release" AND EXISTS "/usr/bin/ld.lld")
+    target_link_options(${PROJECT_NAME} PRIVATE -fuse-ld=lld)
+  elseif(EXISTS "/usr/bin/mold")
     target_link_options(${PROJECT_NAME} PRIVATE -fuse-ld=mold)
   endif()
   find_library(JACK_LIB jack)
@@ -152,7 +154,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_options(${PROJECT_NAME} PRIVATE
             -O0
             -g
-            -fmax-errors=0
+            $<$<CXX_COMPILER_ID:GNU>:-fmax-errors=0>
             -fsanitize=address
             $<$<NOT:$<PLATFORM_ID:Darwin>>:-fsanitize=leak>
             -fsanitize=undefined
@@ -169,7 +171,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
             -O0
             -g
             -gdwarf-4
-            -fmax-errors=0
+            $<$<CXX_COMPILER_ID:GNU>:-fmax-errors=0>
             -fno-omit-frame-pointer
         )
   endif()
@@ -216,9 +218,9 @@ else()
           -O2
           -march=x86-64
           -DNDEBUG
-          -flto=auto
+          $<IF:$<CXX_COMPILER_ID:Clang>,-flto=thin,-flto=auto>
       )
-    target_link_options(${PROJECT_NAME} PRIVATE -flto=auto)
+    target_link_options(${PROJECT_NAME} PRIVATE $<IF:$<CXX_COMPILER_ID:Clang>,-flto=thin,-flto=auto>)
   endif()
 endif()
 

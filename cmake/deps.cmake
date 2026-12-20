@@ -284,7 +284,7 @@ message(STATUS "Fetching libfacedetection...")
 FetchContent_Declare(
     libfacedetection
     URL https://github.com/ShiqiYu/libfacedetection/archive/acf7b254121927e7dced30e233a2e03119f28ea2.tar.gz
-    URL_HASH SHA256=40c3a642922a8d0220a68527772e3346fddcd3c5fa03b8a4613db93a4e22e9bf
+    URL_HASH SHA256=54542c28d52a08dfec193ae3caacf0fb121eccc9a0b34d7fba4a2f930d8d0474
     SOURCE_SUBDIR no-cmake
 )
 FetchContent_MakeAvailable(libfacedetection)
