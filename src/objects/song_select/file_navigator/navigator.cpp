@@ -4,6 +4,7 @@
 #include <cctype>
 #include <iterator>
 #include <limits>
+#include <random>
 
 #include "../../../libs/file/filesystem.h"
 #include "../../../libs/gfx/text.h"
@@ -1295,6 +1296,67 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
     background_fade_change->start();
     is_processing = false;
     return true;
+}
+
+// The bundled tutorial and calibration charts sit in the library as songs, but are not a song to deal out at random
+static bool is_system_chart(const fs::path& path) {
+    if (path.filename() == TUTORIAL_CHART) {
+        return true;
+    }
+    std::error_code ec;
+    return fs::equivalent(path, CALIBRATION_CHART, ec);
+}
+
+bool Navigator::move_to_random_song() {
+    if (items.empty() || inline_streaming || remote) {
+        return false;
+    }
+    static std::mt19937 rng(std::random_device{}());
+    auto playable_in = [&](int first, int end) {
+        std::vector<int> found;
+        for (int i = std::max(first, 0); i < std::min<int>(end, std::ssize(items)); i++) {
+            auto* song = dynamic_cast<SongBox*>(items[i].get());
+            if (song != nullptr && !song->get_diffs().empty() && !is_system_chart(song->path)) {
+                found.push_back(i);
+            }
+        }
+        return found;
+    };
+    // an open folder shares the wheel with the boxes around it: pick from the folder's own songs first
+    std::vector<int> playable;
+    if (inline_state && !inline_state->fading_out) {
+        playable =
+            playable_in(inline_state->first_song_index, inline_state->first_song_index + inline_state->songs_count);
+    }
+    if (playable.empty()) {
+        playable = playable_in(0, std::ssize(items));
+    }
+    if (!playable.empty()) {
+        const int target = playable[std::uniform_int_distribution<size_t>(0, playable.size() - 1)(rng)];
+        if (target != open_index) {
+            navigate(target - open_index, true);
+        }
+        return true;
+    }
+
+    // nothing playable on the wheel (genre list, empty collection): take one from the whole library
+    if (!song_library.is_loaded()) {
+        return false;
+    }
+    std::vector<fs::path> songs = song_library.snapshot()->songs_by_title();
+    std::erase_if(songs, is_system_chart);
+    std::ranges::shuffle(songs, rng);
+    static constexpr int JUMP_ATTEMPTS = 5;
+    for (int i = 0; i < std::min<int>(std::ssize(songs), JUMP_ATTEMPTS); i++) {
+        if (!jump_to_song_path(songs[i])) {
+            continue;
+        }
+        auto* song = dynamic_cast<SongBox*>(get_current_item());
+        if (song != nullptr && !song->get_diffs().empty()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Navigator::setup_back_box(const fs::path& path, bool has_children, const BaseBox* from) {

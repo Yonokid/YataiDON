@@ -47,16 +47,14 @@ void SongSelect2PScreen::handle_input_browsing(double current_ms) {
     }
 }
 
-void SongSelect2PScreen::on_select_timeout() {
-    if (state != SongSelectState::BROWSING) {
-        return;
-    }
-    state = player->select_song();
-    if (state == SongSelectState::SONG_SELECTED) {
+SongSelectState SongSelect2PScreen::select_on_timeout() {
+    const SongSelectState next = player->select_song();
+    if (next == SongSelectState::SONG_SELECTED) {
         if (auto* song = dynamic_cast<SongBox*>(navigator.get_current_item())) {
             init_player_diffs(player_2.get(), song);
         }
     }
+    return next;
 }
 
 void SongSelect2PScreen::handle_input_selecting() {
@@ -85,6 +83,8 @@ std::optional<Screens> SongSelect2PScreen::update() {
     allnet_indicator.update(current_time);
     update_selection_ui(current_time, true);
     update_diff_sort(current_time);
+    resolve_select_timeout(current_time);
+    resolve_diff_select_timeout();
 
     poll_song_jump(current_time);
     handle_input(current_time);
@@ -121,7 +121,7 @@ std::optional<Screens> SongSelect2PScreen::update() {
     }
 
     if (check_key_pressed(global_data.config->keys.back_key) && !game_transition.has_value() &&
-        global_data.config->limits.song_limit <= 0) {
+        global_data.config->limits.song_limit <= 0 && !select_time_up) {
         return on_screen_end(Screens::ENTRY);
     }
 

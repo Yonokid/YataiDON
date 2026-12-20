@@ -58,8 +58,22 @@ protected:
     void start_song_download(const fs::path& song);
     bool song_download_pending() const;
     virtual std::optional<Screens> on_download_failed();
+    // The timer callbacks only flag the timeout: update() acts on it, since a callback must not move the
+    // wheel or replace the timer that is calling it.
     virtual void on_select_timeout();
     void on_diff_select_timeout();
+    bool select_timeout_pending = false;
+    bool select_time_up = false; // the wheel countdown has run out: the song it lands on cannot be backed out of
+    bool diff_select_timeout_pending = false;
+    double timeout_moved_ms = -1e9; // the timeout put the cursor on a random song at this time
+    double timeout_retry_ms = 0.0;
+    int timeout_open_frames = 0;
+    void resolve_select_timeout(double current_ms);
+    void resolve_diff_select_timeout();
+    void restart_select_timer(double current_ms);
+    void lock_back_out();
+    // Opens the song under the cursor once the select timeout has settled the wheel on one
+    virtual SongSelectState select_on_timeout() { return player->select_song(); }
     virtual SongSelectPlayer* second_player() { return nullptr; }
     virtual void release_players() { player.reset(); }
 

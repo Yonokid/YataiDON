@@ -9,7 +9,7 @@ private:
 protected:
     std::unique_ptr<SongSelectPlayer> player_2;
 
-    void on_select_timeout() override;
+    SongSelectState select_on_timeout() override;
     SongSelectPlayer* second_player() override { return player_2.get(); }
     void release_players() override {
         player.reset();

@@ -182,6 +182,9 @@ public:
     }
     bool jump_to_song(const std::string& hash);
     bool jump_to_song_path(const fs::path& song_path);
+    // Puts the cursor on a random playable song: from the open folder, else the wheel, else the whole library.
+    // False if there is none to pick.
+    bool move_to_random_song();
     void enter_diff_select();
     void exit_diff_select();
     float get_diff_fade_in();

@@ -4,7 +4,7 @@
 
 #include "../libs/input/input.h"
 
-static const fs::path CALI_TJA_PATH = "Songs/Calibration.tja";
+static const fs::path CALI_TJA_PATH = CALIBRATION_CHART;
 static constexpr double NO_AUTOPLAY_HIT_YET = -1e18;
 
 Modifiers InputCaliScreen::get_player_modifiers(PlayerNum pn) {

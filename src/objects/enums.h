@@ -74,6 +74,7 @@ inline constexpr int TEXTURE_FAVORITE = 2;
 
 // Chart inside a GENRE:TUTORIAL folder (box.def); song select plays it as the tutorial
 inline constexpr const char* TUTORIAL_CHART = "Tutorial.tja";
+inline constexpr const char* CALIBRATION_CHART = "Songs/Calibration.tja";
 
 enum class GenreIndex : int {
     TUTORIAL = 0,

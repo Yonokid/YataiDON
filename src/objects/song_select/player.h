@@ -76,6 +76,11 @@ public:
     void reset_selection();
     SongSelectState handle_input_browsing(double current_ms);
     SongSelectState handle_input_selecting();
+    // The difficulty timer ran out: close any option panel and start the course under the cursor, as a don would.
+    void confirm_on_timeout();
+    // Time is up on the song select: the song can no longer be backed out of
+    void lock_back();
+    bool back_locked = false;
     // Course or back / option slot under a canvas point in the difficulty select.
     std::optional<Difficulty> difficulty_at(Vec2 world);
     std::optional<std::pair<int, int>> handle_input_diff_sort(DiffSortSelect* diff_sort_selector);
