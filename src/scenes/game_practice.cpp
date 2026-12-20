@@ -330,9 +330,10 @@ void PracticeGameScreen::change_practice_speed(bool down, bool up) {
         speed_r_kat_anim->start();
     }
     tempo_change_ms = now_ms;
+    clock.set_rate(get_current_ms(), song_playback_rate());
 
     if (song_music) {
-        audio.set_sound_pitch(*song_music, song_speed / 10.0f);
+        audio.set_sound_pitch(*song_music, song_playback_rate());
     }
 }
 

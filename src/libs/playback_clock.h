@@ -16,8 +16,14 @@ public:
 
     void update(double current_ms) {
         if (!paused) {
-            position_ms = current_ms - origin_ms;
+            position_ms = (current_ms - origin_ms) * rate;
         }
+    }
+
+    void set_rate(double current_ms, double new_rate) {
+        update(current_ms);
+        rate = new_rate;
+        seek(current_ms, position_ms);
     }
 
     void pause(double current_ms) {
@@ -40,7 +46,7 @@ public:
 
     void seek(double current_ms, double chart_ms) {
         position_ms = chart_ms;
-        origin_ms = current_ms - chart_ms;
+        origin_ms = current_ms - chart_ms / rate;
         sync = {};
     }
 
@@ -57,7 +63,7 @@ public:
         // measured time; the loop below absorbs any rate error against the audio.
         if (!sync.previous_ms) {
             const int refresh_hz = get_refresh_hz();
-            sync.refresh_period_ms = refresh_hz > 0 ? 1000.0 / refresh_hz : 0.0;
+            sync.refresh_period_ms = refresh_hz > 0 ? 1000.0 * rate / refresh_hz : 0.0;
         } else if (sync.refresh_period_ms > 0.0) {
             double advance = position_ms - sync.chart_ms;
             double refreshes = std::round(advance / sync.refresh_period_ms);
@@ -81,7 +87,7 @@ public:
             // smoothed and the chart clock's rate is nudged toward it (a PI loop: the integral learns
             // the audio clock's rate offset, which is not always small -- 0.1-0.8% on a virtual
             // output device). At most 2%, 20% while it is more than 20 ms off (after a stall).
-            double dt = sync.previous_ms ? std::clamp(current_ms - *sync.previous_ms, 0.0, 100.0) : 0.0;
+            double dt = sync.previous_ms ? std::clamp(current_ms - *sync.previous_ms, 0.0, 100.0) * rate : 0.0;
             if (!sync.previous_ms) {
                 sync.drift_ema = drift;
                 sync.rate_bias = 0.0;
@@ -98,7 +104,7 @@ public:
 
         sync.previous_ms = current_ms;
         sync.chart_ms = position_ms;
-        origin_ms = current_ms - position_ms;
+        origin_ms = current_ms - position_ms / rate;
     }
 
 private:
@@ -112,6 +118,7 @@ private:
 
     double position_ms = 0.0;
     double origin_ms = 0.0;
+    double rate = 1.0;
     bool paused = false;
     SyncState sync;
 };
