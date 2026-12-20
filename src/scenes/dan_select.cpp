@@ -312,7 +312,7 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
         return yes && no && !yes->x.empty() && !no->x.empty() && yes->x[0] > no->x[0];
     }();
     const int order[3] = {CONFIRM_OPTION, yes_right ? CONFIRM_NO : CONFIRM_YES, yes_right ? CONFIRM_YES : CONFIRM_NO};
-    int slot = static_cast<int>(std::find(order, order + 3, confirm_index) - order);
+    int slot = std::min(static_cast<int>(std::find(order, order + 3, confirm_index) - order), 2);
     const int prev_slot = slot;
     if (l_kat) {
         audio.play_sound("kat", VolumePreset::HITSOUND);

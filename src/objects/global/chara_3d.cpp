@@ -517,6 +517,7 @@ void Chara3D::find_rotors(int part_index) {
             continue;
         }
         std::vector<int> root(mesh.vertexCount);
+        // NOLINTNEXTLINE(modernize-use-ranges): std::ranges::iota is missing from the PS5 and iOS standard libraries
         std::iota(root.begin(), root.end(), 0);
         auto find = [&](int v) {
             while (root[v] != v) {
@@ -973,6 +974,7 @@ void Chara3D::set_anim(AnimIndex idx) {
     if (mirror && (base == static_cast<int>(AnimIndex::DON_MISS) || base == static_cast<int>(AnimIndex::DON_MISS6))) {
         i = static_cast<int>(AnimIndex::DON_MISS6_MIRROR) + static_cast<int>(AnimIndex::DON_MISS_MIRROR) - i;
     }
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): i is range-checked against anim_count below
     idx = static_cast<AnimIndex>(i);
     int anim_count = part_anim_count.empty() ? 0 : part_anim_count[0];
     if (i >= anim_count && anim_count > 0 && base != static_cast<int>(AnimIndex::DON_NORMAL)) {

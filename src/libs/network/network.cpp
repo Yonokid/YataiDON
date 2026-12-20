@@ -350,7 +350,7 @@ std::vector<std::string> network_signed_header_lines(const std::string& method, 
                                                      const std::map<std::string, std::string>& params) {
     std::vector<std::string> lines;
     for (const auto& [name, value] : signed_headers(method, path, params)) {
-        lines.push_back(name + ": " + value);
+        lines.push_back(std::format("{}: {}", name, value));
     }
     return lines;
 }
@@ -1797,10 +1797,9 @@ void NetworkClient::update(double current_ms) {
         pending_jump.reset();
 
         rapidjson::Document doc;
-        if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() && doc.IsObject()) {
-            if (doc.HasMember("hash") && doc["hash"].IsString()) {
-                song_jump_result = doc["hash"].GetString();
-            }
+        if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() && doc.IsObject() &&
+            doc.HasMember("hash") && doc["hash"].IsString()) {
+            song_jump_result = doc["hash"].GetString();
         }
     }
 

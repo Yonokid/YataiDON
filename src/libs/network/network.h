@@ -15,15 +15,17 @@
 #undef ShowCursor
 #undef GetObject // renames rapidjson's GetObject() to GetObjectA in every file including this
 #endif
+#else
+#include <rapidjson/document.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <future>
 #include <map>
 #include <memory>
 #include <optional>
-#include <rapidjson/document.h>
 #include <set>
 #include <string>
 #include <thread>
@@ -351,7 +353,7 @@ public:
     void reset_don_points() { don_seats[0] = {}, don_seats[1] = {}; }
     void submit_medals(int seat, const std::string& access_code, bool online_battle);
     void submit_revive_result(const std::string& access_code, bool success);
-    const MedalSeat& medal_seat(int seat) const { return medal_seats[seat]; }
+    const MedalSeat& medal_seat(int seat) const { return medal_seats[std::clamp(seat, 0, 1)]; }
     void reset_medals() { medal_seats[0] = {}, medal_seats[1] = {}; }
     void request_reward_shop(int seat, const std::string& access_code);
     const ShopSeat& shop_seat(int seat) const { return shop_seats[seat]; }

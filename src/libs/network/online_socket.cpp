@@ -31,7 +31,7 @@ void OnlineSocket::close() {
 void OnlineSocket::connect(const std::string& access_code) {
     close();
     state_ = State::CONNECTING;
-    worker = std::jthread([this, access_code](std::stop_token stop) { run(stop, access_code); });
+    worker = std::jthread([this, access_code](const std::stop_token& stop) { run(stop, access_code); });
 }
 
 #if defined(NETWORK_ENABLED)
