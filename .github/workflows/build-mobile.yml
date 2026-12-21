@@ -167,6 +167,10 @@ jobs:
       IOS_BUNDLE_IDENTIFIER: com.yataidon.app
       # build_ios.sh disables signing when no development team is supplied.
       IOS_DEVELOPMENT_TEAM: ""
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      # Xcode passes index-store, VFS-overlay and module flags that ccache would otherwise refuse
+      CCACHE_SLOPPINESS: clang_index_store,ivfsoverlay,include_file_ctime,include_file_mtime,modules,pch_defines
 
     steps:
       - name: Select Xcode 26.6
@@ -182,7 +186,11 @@ jobs:
           if ! command -v cmake >/dev/null; then
             brew install cmake
           fi
+          if ! command -v ccache >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
+          fi
           cmake --version
+          ccache --version | head -1
           python3 --version
 
       - name: Inspect iOS toolchain
@@ -206,15 +214,44 @@ jobs:
             !build-ios-device/**/*.build
             !build-ios-device/**/Release-iphoneos
           key: ios-cmake-${{ env.IOS_DEPLOYMENT_TARGET }}-${{ steps.toolchain.outputs.xcode }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          # After a CMake change, start from the last tree: its CMakeCache.txt keeps the ~400
+          # check results, which cost ~15 minutes under the Xcode generator.
+          restore-keys: ios-cmake-${{ env.IOS_DEPLOYMENT_TARGET }}-${{ steps.toolchain.outputs.xcode }}-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-iOS-${{ steps.toolchain.outputs.xcode }}-${{ github.sha }}
+          restore-keys: ccache-iOS-${{ steps.toolchain.outputs.xcode }}-
 
       - name: Build
         env:
           NETWORK_URL: ${{ secrets.NETWORK_URL }}
           NETWORK_AUTH_KEY: ${{ secrets.NETWORK_AUTH_KEY }}
         run: |
+          # The Xcode generator ignores CMAKE_<LANG>_COMPILER_LAUNCHER, so point Xcode's
+          # compiler settings at ccache wrappers instead.
+          wrappers="$RUNNER_TEMP/ccache-wrappers"
+          mkdir -p "$wrappers"
+          for tool in clang clang++; do
+            printf '#!/bin/sh\nexec ccache "%s" "$@"\n' "$(xcrun -f "$tool")" > "$wrappers/$tool"
+            chmod +x "$wrappers/$tool"
+          done
+          ccache -z
           ./build_ios.sh device \
+            -DCMAKE_XCODE_ATTRIBUTE_CC="$wrappers/clang" \
+            -DCMAKE_XCODE_ATTRIBUTE_CXX="$wrappers/clang++" \
+            -DCMAKE_XCODE_ATTRIBUTE_LD="$(xcrun -f clang)" \
+            -DCMAKE_XCODE_ATTRIBUTE_LDPLUSPLUS="$(xcrun -f clang++)" \
+            -DCMAKE_XCODE_ATTRIBUTE_COMPILER_INDEX_STORE_ENABLE=NO \
+            -DCMAKE_XCODE_ATTRIBUTE_CLANG_ENABLE_EXPLICIT_MODULES=NO \
             -DNETWORK_URL="$NETWORK_URL" \
             -DNETWORK_AUTH_KEY="$NETWORK_AUTH_KEY"
+
+      - name: ccache statistics
+        if: always()
+        run: ccache -s
 
       - name: Package
         run: |
