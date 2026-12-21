@@ -21,6 +21,10 @@ endif()
 if(NOT DEFINED SOURCE_DIR)
     set(SOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}")   # cwd of the cmake -P invocation
 endif()
+# Sources from an archive have no .git of their own; without a ceiling, git would find the
+# enclosing checkout (.cmake-deps/ is inside it) and skip every path as outside the work tree.
+get_filename_component(_source_parent "${SOURCE_DIR}" DIRECTORY)
+set(ENV{GIT_CEILING_DIRECTORIES} "${_source_parent}")
 execute_process(COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${PATCH_FILE}"
                 WORKING_DIRECTORY "${SOURCE_DIR}"
                 RESULT_VARIABLE _reversed OUTPUT_QUIET ERROR_QUIET)

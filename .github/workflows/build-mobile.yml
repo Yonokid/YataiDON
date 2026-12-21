@@ -88,19 +88,26 @@ jobs:
           # dependencies and their objects are reused, and ccache covers what recompiles.
           restore-keys: android-cxx-ndk30-
 
+      - name: Host shaderc cache key
+        id: shaderc-key
+        # only the bgfx lines of deps.cmake, so other dependency changes keep it
+        run: |
+          echo "key=host-shaderc-${{ runner.os }}-$(grep -E 'bgfx|bimg|/bx/|_bx_|BGFX_' cmake/deps.cmake | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
       - name: Cache host shaderc
         id: cache-shaderc
         uses: actions/cache@v4
         with:
           path: .host-shaderc
-          key: host-shaderc-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake') }}
+          key: ${{ steps.shaderc-key.outputs.key }}
 
       - name: Build host shaderc
         if: steps.cache-shaderc.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y libx11-dev libgl1-mesa-dev
-          BGFX_TAG=$(grep -A1 'bgfx.cmake.git' cmake/deps.cmake | sed -n 's/.*GIT_TAG *//p')
+          BGFX_TAG=$(sed -n 's|.*bgfx\.cmake/archive/refs/tags/\(.*\)\.tar\.gz.*|\1|p' cmake/deps.cmake)
+          [ -n "$BGFX_TAG" ] || { echo "No bgfx.cmake tag found in cmake/deps.cmake" >&2; exit 1; }
           git clone --depth 1 --branch "$BGFX_TAG" --recurse-submodules --shallow-submodules \
             https://github.com/bkaradzic/bgfx.cmake.git "$RUNNER_TEMP/bgfx"
           cmake -S "$RUNNER_TEMP/bgfx" -B "$RUNNER_TEMP/bgfx-build" -DCMAKE_BUILD_TYPE=Release \

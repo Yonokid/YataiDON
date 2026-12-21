@@ -104,12 +104,11 @@ if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
     set(OPENGL_VERSION "ES 3.0" CACHE STRING "" FORCE)
   endif()
   message(STATUS "Fetching raylib...")
+  # Release archive: 51 MB instead of a 360 MB clone
   FetchContent_Declare(
     raylib
-    GIT_REPOSITORY https://github.com/raysan5/raylib.git
-    GIT_TAG        6.2
-    GIT_SHALLOW    TRUE
-    UPDATE_DISCONNECTED TRUE
+    URL      https://github.com/raysan5/raylib/archive/refs/tags/6.2.tar.gz
+    URL_HASH SHA256=df7a13129b1bec9e73a6962efff170beba310ee6eab8f94cd000b7316b4db5ee
   )
   FetchContent_GetProperties(raylib)
   FetchContent_MakeAvailable(raylib)
@@ -120,10 +119,8 @@ if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
 else()
   FetchContent_Declare(
     raylib
-    GIT_REPOSITORY https://github.com/raysan5/raylib.git
-    GIT_TAG        6.2
-    GIT_SHALLOW    TRUE
-    UPDATE_DISCONNECTED TRUE
+    URL      https://github.com/raysan5/raylib/archive/refs/tags/6.2.tar.gz
+    URL_HASH SHA256=df7a13129b1bec9e73a6962efff170beba310ee6eab8f94cd000b7316b4db5ee
     SOURCE_SUBDIR  headers-only # no CMakeLists there: populate without building
   )
   FetchContent_MakeAvailable(raylib)
@@ -140,16 +137,49 @@ else()
   message(STATUS "Fetching bgfx...")
   FetchContent_Declare(
     bgfx
-    GIT_REPOSITORY https://github.com/bkaradzic/bgfx.cmake.git
-    GIT_TAG        v1.167.9590-598
-    GIT_SHALLOW    TRUE
-    UPDATE_DISCONNECTED TRUE
+    URL      https://github.com/bkaradzic/bgfx.cmake/archive/refs/tags/v1.167.9590-598.tar.gz
+    URL_HASH SHA256=fe62a3b5fb2b7b8fd712cf88413f8734aeb8656c7a0e507add0cdd61fb318bb1
+  )
+  # bgfx.cmake clones bx, bimg and bgfx with full history (~670 MB). The first declaration of a
+  # name wins, so these archives of the same commits (~120 MB) are used instead. They must match
+  # BX/BIMG/BGFX_GIT_TAG in bgfx.cmake's cmake/dependencies.cmake (checked after the fetch).
+  set(_yataidon_bx_commit   b366b69f741853d54bb2ad55838573390f771d4a)
+  set(_yataidon_bimg_commit 9bfbd6493b48a15238f2d1374a718ec026524515)
+  set(_yataidon_bgfx_commit 0c595f8e12c1f0db0653922c8c838ad74976af0f)
+  FetchContent_Declare(
+    bx_source
+    URL      https://github.com/bkaradzic/bx/archive/${_yataidon_bx_commit}.tar.gz
+    URL_HASH SHA256=90262f21be35a766ea5e1ecd4e4dbd2b5b75ae5a3c83b45fbfa7b037a7457e6b
+    SOURCE_SUBDIR bgfx-cmake-no-subproject
+  )
+  FetchContent_Declare(
+    bimg_source
+    URL      https://github.com/bkaradzic/bimg/archive/${_yataidon_bimg_commit}.tar.gz
+    URL_HASH SHA256=b531e97fa5db1060a11b9831dedc7c9a5190eab4fcf3b3c9553b64d0f66596b0
+    SOURCE_SUBDIR bgfx-cmake-no-subproject
+  )
+  FetchContent_Declare(
+    bgfx_source
+    URL      https://github.com/bkaradzic/bgfx/archive/${_yataidon_bgfx_commit}.tar.gz
+    URL_HASH SHA256=e773463b2c24189a56de592f47aecfe409e45f65a195363b5c4da87d3c916186
+    SOURCE_SUBDIR bgfx-cmake-no-subproject
   )
   if(CMAKE_CROSSCOMPILING)
     # shaderc must run on the host: reuse the one a desktop bgfx tree built
     set(BGFX_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
   endif()
   FetchContent_MakeAvailable(bgfx)
+  foreach(_dep bx bimg bgfx)
+    string(TOUPPER ${_dep} _DEP)
+    get_directory_property(_tag DIRECTORY "${bgfx_SOURCE_DIR}" DEFINITION ${_DEP}_GIT_TAG)
+    if(NOT _tag)
+      message(WARNING "Cannot read ${_DEP}_GIT_TAG from bgfx.cmake; check the ${_dep}_source archive "
+        "in cmake/deps.cmake against its pin")
+    elseif(NOT _tag STREQUAL _yataidon_${_dep}_commit)
+      message(FATAL_ERROR "bgfx.cmake wants ${_dep} ${_tag}, but cmake/deps.cmake fetches "
+        "${_yataidon_${_dep}_commit}: update the ${_dep}_source archive and its hash")
+    endif()
+  endforeach()
   FetchContent_GetProperties(bgfx_source SOURCE_DIR _bgfx_patch_dir)
   execute_process(COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/bgfx.patch
                           -DSOURCE_DIR=${_bgfx_patch_dir} -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake)
@@ -203,11 +233,11 @@ set(RAPIDJSON_BUILD_DOC OFF CACHE BOOL "" FORCE)
 set(RAPIDJSON_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(RAPIDJSON_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 message(STATUS "Fetching RapidJSON...")
+# master has no release since 2016; pinned to the master commit it resolved to (2026-12-20)
 FetchContent_Declare(
     rapidjson
-    GIT_REPOSITORY https://github.com/Tencent/rapidjson.git
-    GIT_TAG master
-    GIT_SHALLOW TRUE
+    URL https://github.com/Tencent/rapidjson/archive/297637bc0a0f00dc504dbc1a47ebdaa577f8ae19.tar.gz
+    URL_HASH SHA256=104f57d1512da80740a3eca7d7b2acee7f749d79dbf15328ad1869c5c962011b
 )
 FetchContent_MakeAvailable(rapidjson)
 
@@ -215,9 +245,8 @@ FetchContent_MakeAvailable(rapidjson)
 message(STATUS "Fetching tomlplusplus...")
 FetchContent_Declare(
     tomlplusplus
-    GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
-    GIT_TAG v3.4.0
-    GIT_SHALLOW TRUE
+    URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.4.0.tar.gz
+    URL_HASH SHA256=8517f65938a4faae9ccf8ebb36631a38c1cadfb5efa85d9a72e15b9e97d25155
 )
 FetchContent_MakeAvailable(tomlplusplus)
 
@@ -225,9 +254,8 @@ FetchContent_MakeAvailable(tomlplusplus)
 message(STATUS "Fetching QR-Code-generator...")
 FetchContent_Declare(
     qrcodegen
-    GIT_REPOSITORY https://github.com/nayuki/QR-Code-generator.git
-    GIT_TAG v1.8.0
-    GIT_SHALLOW TRUE
+    URL https://github.com/nayuki/QR-Code-generator/archive/refs/tags/v1.8.0.tar.gz
+    URL_HASH SHA256=2ec0a4d33d6f521c942eeaf473d42d5fe139abcfa57d2beffe10c5cf7d34ae60
 )
 FetchContent_MakeAvailable(qrcodegen)
 add_library(qrcodegen STATIC ${qrcodegen_SOURCE_DIR}/cpp/qrcodegen.cpp)
@@ -237,9 +265,8 @@ target_include_directories(qrcodegen SYSTEM PUBLIC ${qrcodegen_SOURCE_DIR}/cpp)
 message(STATUS "Fetching spdlog...")
 FetchContent_Declare(
     spdlog
-    GIT_REPOSITORY https://github.com/gabime/spdlog.git
-    GIT_TAG v1.15.1
-    GIT_SHALLOW TRUE
+    URL https://github.com/gabime/spdlog/archive/refs/tags/v1.15.1.tar.gz
+    URL_HASH SHA256=25c843860f039a1600f232c6eb9e01e6627f7d030a2ae5e232bdd3c9205d26cc
 )
 FetchContent_MakeAvailable(spdlog)
 
@@ -247,9 +274,8 @@ FetchContent_MakeAvailable(spdlog)
 message(STATUS "Fetching Lua...")
 FetchContent_Declare(
     lua
-    GIT_REPOSITORY https://github.com/marovira/lua.git
-    GIT_TAG 5.4.8
-    GIT_SHALLOW TRUE
+    URL https://github.com/marovira/lua/archive/refs/tags/5.4.8.tar.gz
+    URL_HASH SHA256=83e0b39c41dac91390fc600984c49391db84d5c94ccf46172d2e1006315ff561
     PATCH_COMMAND
       ${CMAKE_COMMAND} -DPATCH_FILE=CMakeLists.txt -DOLD_VERSION=3.30
       -P ${CMAKE_CURRENT_LIST_DIR}/patch_min_cmake_version.cmake
@@ -270,9 +296,8 @@ endforeach()
 message(STATUS "Fetching sol2...")
 FetchContent_Declare(
     sol2
-    GIT_REPOSITORY https://github.com/ThePhD/sol2.git
-    GIT_TAG v3.5.0
-    GIT_SHALLOW TRUE
+    URL https://github.com/ThePhD/sol2/archive/refs/tags/v3.5.0.tar.gz
+    URL_HASH SHA256=86c0f6d2836b184a250fc2907091c076bf53c9603dd291eaebade36cc342e13c
     PATCH_COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/sol2-android-noexcept.patch
         -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake
     COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=CMakeLists.txt -DOLD_VERSION=3.26.0
@@ -314,11 +339,11 @@ if(NOT ANDROID AND NOT IOS AND NOT EMSCRIPTEN)
       set(CPPTRACE_GET_SYMBOLS_WITH_LIBDWARF  OFF CACHE BOOL "" FORCE)
     endif()
   endif()
+  # pinned to the main commit it resolved to (2026-12-20)
   FetchContent_Declare(
       cpptrace
-      GIT_REPOSITORY https://github.com/jeremy-rifkin/cpptrace.git
-      GIT_TAG        main
-      GIT_SHALLOW    TRUE
+      URL https://github.com/jeremy-rifkin/cpptrace/archive/91b6b78e408a8b1c0b7146c9034a03156c082da2.tar.gz
+      URL_HASH SHA256=5cb597799c7ebedd422f9e2bd83c84046b9ddc65d04e0724b6332a6cf6fb4e02
   )
   FetchContent_MakeAvailable(cpptrace)
 endif()
@@ -328,9 +353,8 @@ if(ANDROID OR APPLE OR EMSCRIPTEN OR WIN32 OR YATAIDON_STATIC_DEPS)
   message(STATUS "Fetching libogg + libvorbis for ${CMAKE_SYSTEM_NAME} (needed by libsndfile)")
   FetchContent_Declare(
       ogg
-      GIT_REPOSITORY https://github.com/xiph/ogg.git
-      GIT_TAG v1.3.5
-      GIT_SHALLOW TRUE
+      URL https://github.com/xiph/ogg/archive/refs/tags/v1.3.5.tar.gz
+      URL_HASH SHA256=f6f1b04cfa4e98b70ffe775d5e302d9c6b98541f05159af6de2d6617817ed7d6
       PATCH_COMMAND
         ${CMAKE_COMMAND} -DPATCH_FILE=CMakeLists.txt -DOLD_VERSION=2.8.12
         -P ${CMAKE_CURRENT_LIST_DIR}/patch_min_cmake_version.cmake
@@ -341,9 +365,8 @@ if(ANDROID OR APPLE OR EMSCRIPTEN OR WIN32 OR YATAIDON_STATIC_DEPS)
 
   FetchContent_Declare(
       vorbis
-      GIT_REPOSITORY https://github.com/xiph/vorbis.git
-      GIT_TAG v1.3.7
-      GIT_SHALLOW TRUE
+      URL https://github.com/xiph/vorbis/archive/refs/tags/v1.3.7.tar.gz
+      URL_HASH SHA256=270c76933d0934e42c5ee0a54a36280e2d87af1de3cc3e584806357e237afd13
       PATCH_COMMAND
         ${CMAKE_COMMAND} -DPATCH_FILE=CMakeLists.txt -DOLD_VERSION=2.8.12
         -P ${CMAKE_CURRENT_LIST_DIR}/patch_min_cmake_version.cmake
@@ -415,11 +438,11 @@ if(ANDROID OR APPLE OR EMSCRIPTEN OR WIN32 OR YATAIDON_STATIC_DEPS)
     set(ENABLE_MPEG ON CACHE BOOL "" FORCE)
   endif()
   set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+  # pinned to the master commit it resolved to (2026-12-20)
   FetchContent_Declare(
       libsndfile
-      GIT_REPOSITORY https://github.com/libsndfile/libsndfile.git
-      GIT_TAG master
-      GIT_SHALLOW TRUE
+      URL https://github.com/libsndfile/libsndfile/archive/9d22c2a71d06a2d23c6c2e1bf55a4b806368f25a.tar.gz
+      URL_HASH SHA256=3784a6f97411cef36883a7f9533a881d79523f9efe359e11f1a913813350ac92
     )
   FetchContent_MakeAvailable(libsndfile)
 else()
@@ -433,11 +456,11 @@ else()
   set(ENABLE_FLAC ON CACHE BOOL "" FORCE)
   set(ENABLE_VORBIS ON CACHE BOOL "" FORCE)
   set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+  # pinned to the master commit it resolved to (2026-12-20)
   FetchContent_Declare(
       libsndfile
-      GIT_REPOSITORY https://github.com/libsndfile/libsndfile.git
-      GIT_TAG master
-      GIT_SHALLOW TRUE
+      URL https://github.com/libsndfile/libsndfile/archive/9d22c2a71d06a2d23c6c2e1bf55a4b806368f25a.tar.gz
+      URL_HASH SHA256=3784a6f97411cef36883a7f9533a881d79523f9efe359e11f1a913813350ac92
     )
   FetchContent_MakeAvailable(libsndfile)
 endif()
@@ -449,11 +472,11 @@ if(ANDROID OR IOS OR EMSCRIPTEN OR YATAIDON_STATIC_DEPS)
   set(LIBSAMPLERATE_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(LIBSAMPLERATE_INSTALL OFF CACHE BOOL "" FORCE)
   set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+  # pinned to the master commit it resolved to (2026-12-20)
   FetchContent_Declare(
       libsamplerate
-      GIT_REPOSITORY https://github.com/libsndfile/libsamplerate.git
-      GIT_TAG master
-      GIT_SHALLOW TRUE
+      URL https://github.com/libsndfile/libsamplerate/archive/0844c208f683527c08ea8a80acc13b398aa9c8bf.tar.gz
+      URL_HASH SHA256=c5b976c99196df8247dd429fcaa05f44e281ec15b48f185c9b60c979c468d4c6
   )
   FetchContent_MakeAvailable(libsamplerate)
 else()
@@ -474,11 +497,11 @@ else()
     set(LIBSAMPLERATE_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(LIBSAMPLERATE_INSTALL OFF CACHE BOOL "" FORCE)
     set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    # pinned to the master commit it resolved to (2026-12-20)
     FetchContent_Declare(
               libsamplerate
-              GIT_REPOSITORY https://github.com/libsndfile/libsamplerate.git
-              GIT_TAG master
-              GIT_SHALLOW TRUE
+              URL https://github.com/libsndfile/libsamplerate/archive/0844c208f683527c08ea8a80acc13b398aa9c8bf.tar.gz
+              URL_HASH SHA256=c5b976c99196df8247dd429fcaa05f44e281ec15b48f185c9b60c979c468d4c6
           )
     FetchContent_MakeAvailable(libsamplerate)
   endif()
@@ -500,9 +523,8 @@ else()
     set(ENABLE_TESTS OFF)
 
     FetchContent_Declare(libebur128
-      GIT_REPOSITORY https://github.com/jiixyj/libebur128.git
-      GIT_TAG v1.2.6
-      GIT_SHALLOW TRUE
+      URL https://github.com/jiixyj/libebur128/archive/refs/tags/v1.2.6.tar.gz
+      URL_HASH SHA256=baa7fc293a3d4651e244d8022ad03ab797ca3c2ad8442c43199afe8059faa613
     )
 
     FetchContent_MakeAvailable(libebur128)
@@ -739,9 +761,8 @@ if(NOT EMSCRIPTEN)  # no curl/SSL on web; browser build has no cpr users
   endif()
   FetchContent_Declare(
       cpr
-      GIT_REPOSITORY https://github.com/libcpr/cpr.git
-      GIT_TAG        1.11.2
-      GIT_SHALLOW    TRUE
+      URL      https://github.com/libcpr/cpr/archive/refs/tags/1.11.2.tar.gz
+      URL_HASH SHA256=3795a3581109a9ba5e48fbb50f9efe3399a3ede22f2ab606b71059a615cd6084
   )
   FetchContent_MakeAvailable(cpr)
 endif()
@@ -750,9 +771,8 @@ endif()
 message(STATUS "Fetching miniz...")
 FetchContent_Declare(
     miniz
-    GIT_REPOSITORY https://github.com/richgel999/miniz.git
-    GIT_TAG        3.0.0
-    GIT_SHALLOW    TRUE
+    URL      https://github.com/richgel999/miniz/archive/refs/tags/3.0.0.tar.gz
+    URL_HASH SHA256=780af251182b583e74688c0ff46a85e1568db7178a201e9291750ee73d7e21c9
     PATCH_COMMAND
       ${CMAKE_COMMAND} -DPATCH_FILE=CMakeLists.txt -DOLD_VERSION=3.0
       -P ${CMAKE_CURRENT_LIST_DIR}/patch_min_cmake_version.cmake
@@ -789,9 +809,8 @@ else()
   endif()
   FetchContent_Declare(
     rtaudio
-    GIT_REPOSITORY https://github.com/thestk/rtaudio.git
-    GIT_TAG 6.0.1
-    GIT_SHALLOW TRUE
+    URL https://github.com/thestk/rtaudio/archive/refs/tags/6.0.1.tar.gz
+    URL_HASH SHA256=7206c8b6cee43b474f43d64988fefaadfdcfc4264ed38d8de5f5d0e6ddb0a123
   )
   FetchContent_MakeAvailable(rtaudio)
 endif()
@@ -808,9 +827,8 @@ if(NOT EMSCRIPTEN)
 
   FetchContent_Declare(
     libremidi
-    GIT_REPOSITORY https://github.com/celtera/libremidi.git
-    GIT_TAG v5.4.3
-    GIT_SHALLOW TRUE
+    URL https://github.com/celtera/libremidi/archive/refs/tags/v5.4.3.tar.gz
+    URL_HASH SHA256=a1c369c6aab01c80f1506345d1c099a167b330d1d59159aa7583f7b0b9f966b9
   )
 
   FetchContent_MakeAvailable(libremidi)
@@ -832,8 +850,8 @@ if(WIN32)
   set(PA_USE_ASIO OFF CACHE BOOL "" FORCE)
   FetchContent_Declare(
     portaudio
-    GIT_REPOSITORY https://github.com/PortAudio/portaudio.git
-    GIT_TAG b0fe9de7ec86ebe5a26086f1d662ab74d7ebfae4
+    URL https://github.com/PortAudio/portaudio/archive/b0fe9de7ec86ebe5a26086f1d662ab74d7ebfae4.tar.gz
+    URL_HASH SHA256=b64ebc99216f260f035e010d4f8812a8646f82cb906bc5ff0850c8cb88c9f1e0
   )
   FetchContent_MakeAvailable(portaudio)
 else()
@@ -842,11 +860,11 @@ endif()
 
 # G.719 (Siren 22) -- decoded from gen 4 nus3bank, so only with Fumen support
 if(SUPPORT_FUMEN)
+  # pinned to the master commit it resolved to (2026-12-20)
   FetchContent_Declare(
     libg719
-    GIT_REPOSITORY https://github.com/kode54/libg719_decode.git
-    GIT_TAG master
-    GIT_SHALLOW TRUE
+    URL https://github.com/kode54/libg719_decode/archive/da90ad8a676876c6c47889bcea6a753f9bbf7a73.tar.gz
+    URL_HASH SHA256=63b66f155f7bc31d62e9d3f9712ea691c74fc6a448bbab07661f842e545e9944
   )
   FetchContent_Populate(libg719)
 
@@ -871,9 +889,8 @@ if(YATAIDON_PROFILER)
   set(TRACY_ONLY_LOCALHOST ON CACHE BOOL "")
   FetchContent_Declare(
     tracy
-    GIT_REPOSITORY https://github.com/wolfpld/tracy.git
-    GIT_TAG        v0.14.1
-    GIT_SHALLOW    TRUE
+    URL      https://github.com/wolfpld/tracy/archive/refs/tags/v0.14.1.tar.gz
+    URL_HASH SHA256=bf4af567e9c7524d07f3caa745fad02fb33bd5694f11910750382d1efbb251c1
   )
   FetchContent_MakeAvailable(tracy)
 endif()
