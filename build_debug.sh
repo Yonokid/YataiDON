@@ -1,28 +1,22 @@
 #!/bin/bash
 
 # YataiDON Debug Build Script
-# Builds the project in Debug mode with sanitizers and copies the executable to root
+# Builds the project in Debug mode with sanitizers and copies the executable to root.
+#
+#   ./build_debug.sh [--clean] [--clean-deps]
+#     --clean       delete build/ first and configure from scratch (downloads are kept)
+#     --clean-deps  like --clean, and download every dependency again (.cmake-deps/)
+#
+# Reruns reuse build/ and .cmake-deps/ and rebuild only what changed.
 
 set -e  # Exit on error
+
+source "$(dirname "$0")/tools/build-common.sh"
+yd_parse_args "--clean --clean-deps" "$@"
 
 echo "Building YataiDON (Debug)..."
 echo ""
 
-# Clean and build
-rm -rf build
-find .cmake-deps -maxdepth 1 -name '*-subbuild' -type d -exec rm -rf {} + 2>/dev/null || true
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -G Ninja \
-  $(command -v ccache &>/dev/null && echo "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
-cmake --build build --parallel
-
-# Copy executable to root directory
-if [ -f build/bin/YataiDON ]; then
-    echo ""
-    echo "Copying executable to root directory..."
-    cp build/bin/YataiDON ./YataiDON
-    chmod +x ./YataiDON
-    echo "Build complete! Executable is ready at ./YataiDON"
-else
-    echo "Error: Executable not found at build/bin/YataiDON"
-    exit 1
-fi
+yd_configure Debug
+yd_build
+yd_copy_binary
