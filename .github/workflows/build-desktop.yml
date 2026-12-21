@@ -121,11 +121,30 @@ jobs:
             !build/**/*.o
             !build/**/*.obj
           key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
+          # after a CMake change, reconfigure the last tree instead of starting over: Ninja keeps
+          # its record of what is built, so the dependencies are not all rebuilt
+          restore-keys: cmake-configure-desktop-${{ runner.os }}-
+
+      - name: Shaderc cache key
+        id: shaderc-key
+        # only the bgfx lines of deps.cmake and the bgfx patch, so other dependency changes keep it
+        run: |
+          echo "key=shaderc-${{ runner.os }}-$({ grep -E 'bgfx|bimg|/bx/|_bx_|BGFX_' cmake/deps.cmake; cat cmake/patches/bgfx.patch; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache shaderc
+        uses: actions/cache@v4
+        with:
+          path: .shaderc
+          # bgfx's tools are most of a bgfx build; reuse the shaderc built for the same bgfx pins
+          key: ${{ steps.shaderc-key.outputs.key }}
 
       - name: Configure CMake
         run: |
+          shaderc=""
+          [ -x .shaderc/shaderc ] && shaderc="$PWD/.shaderc/shaderc"
           cmake -B build \
             -G Ninja \
+            -DYATAIDON_HOST_SHADERC="$shaderc" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
@@ -140,7 +159,12 @@ jobs:
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
       - name: Build
-        run: cmake --build build --config Release
+        run: |
+          cmake --build build --config Release
+          ccache --show-stats
+          if [ ! -x .shaderc/shaderc ]; then
+            mkdir -p .shaderc && cp .cmake-deps/bgfx-build/cmake/bgfx/shaderc .shaderc/
+          fi
 
       - name: Prepare release package
         run: |
@@ -154,7 +178,7 @@ jobs:
           # libsamplerate and libnfc still ship as shared libraries.
           mkdir -p release/YataiDON-Linux/lib
           ldd build/bin/YataiDON | awk '$2 == "=>" && $3 ~ /^\// {print $3}' | \
-            grep -E '/(libsamplerate|libnfc)\.so' | \
+            { grep -E '/(libsamplerate|libnfc)\.so' || true; } | \
             xargs -r -I{} cp -L {} release/YataiDON-Linux/lib/
 
           # libnfc and its dependency tree, excluding the host's glibc/loader.
@@ -259,6 +283,9 @@ jobs:
             !build/**/*.o
             !build/**/*.obj
           key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
+          # after a CMake change, reconfigure the last tree instead of starting over: Ninja keeps
+          # its record of what is built, so the dependencies are not all rebuilt
+          restore-keys: cmake-configure-desktop-${{ runner.os }}-
 
       - name: Configure CMake
         run: |
@@ -275,7 +302,9 @@ jobs:
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
       - name: Build
-        run: cmake --build build --config Release
+        run: |
+          cmake --build build --config Release
+          ccache --show-stats
 
       - name: Prepare release package
         shell: bash
@@ -366,11 +395,30 @@ jobs:
             !build/**/*.o
             !build/**/*.obj
           key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
+          # after a CMake change, reconfigure the last tree instead of starting over: Ninja keeps
+          # its record of what is built, so the dependencies are not all rebuilt
+          restore-keys: cmake-configure-desktop-${{ runner.os }}-
+
+      - name: Shaderc cache key
+        id: shaderc-key
+        # only the bgfx lines of deps.cmake and the bgfx patch, so other dependency changes keep it
+        run: |
+          echo "key=shaderc-${{ runner.os }}-$({ grep -E 'bgfx|bimg|/bx/|_bx_|BGFX_' cmake/deps.cmake; cat cmake/patches/bgfx.patch; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache shaderc
+        uses: actions/cache@v4
+        with:
+          path: .shaderc
+          # bgfx's tools are most of a bgfx build; reuse the shaderc built for the same bgfx pins
+          key: ${{ steps.shaderc-key.outputs.key }}
 
       - name: Configure CMake
         run: |
           export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          shaderc=""
+          [ -x .shaderc/shaderc ] && shaderc="$PWD/.shaderc/shaderc"
           cmake -B build \
+            -DYATAIDON_HOST_SHADERC="$shaderc" \
             -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -386,7 +434,12 @@ jobs:
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
       - name: Build
-        run: cmake --build build --config Release
+        run: |
+          cmake --build build --config Release
+          ccache --show-stats
+          if [ ! -x .shaderc/shaderc ]; then
+            mkdir -p .shaderc && cp .cmake-deps/bgfx-build/cmake/bgfx/shaderc .shaderc/
+          fi
 
       - name: Prepare release package
         run: |

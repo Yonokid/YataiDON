@@ -95,7 +95,8 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            // Without keystore.properties (e.g. CI on a fork) build an unsigned APK.
+            signingConfig keystoreProps['storeFile'] ? signingConfigs.release : null
         }
         debug {
             jniDebuggable true

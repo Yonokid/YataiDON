@@ -1,37 +1,20 @@
 #!/bin/bash
 
 # YataiDON Fast Rebuild Script
-# Rebuilds without cleaning and copies the executable to root
+# Rebuilds without cleaning or reconfiguring and copies the executable to root.
 
 set -e  # Exit on error
+
+source "$(dirname "$0")/tools/build-common.sh"
+yd_parse_args "" "$@"
 
 echo "Building YataiDON (Rebuild)..."
 echo ""
 
-# Build without cleaning
-cmake --build build --parallel
-
-# Copy executable to root directory
-if [ -f build/bin/YataiDON ]; then
-    echo ""
-    echo "Copying executable to root directory..."
-    cp build/bin/YataiDON ./YataiDON
-    chmod +x ./YataiDON
-    echo "Build complete! Executable is ready at ./YataiDON"
-else
-    echo "Error: Executable not found at build/bin/YataiDON"
+if [ ! -f build/build.ninja ]; then
+    echo "Error: build/ is not configured; run ./build_release.sh or ./build_debug.sh first"
     exit 1
 fi
-
-# Generate per-skin checksums (used by updater for individual file updates)
-echo ""
-echo "Generating skin checksums..."
-for path in Skins/*/; do
-    path=${path%/}
-    skin_name=$(basename "$path")
-    (
-        cd "$path"
-        find . -type f -not -path './.git/*' -not -name '.git' -not -name 'checksums.sha256' | sort | xargs sha256sum --binary
-    ) > "$path/checksums.sha256"
-    echo "  $path/checksums.sha256 written"
-done
+yd_build
+yd_copy_binary
+yd_skin_checksums
