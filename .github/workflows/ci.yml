@@ -21,3 +21,28 @@ jobs:
     needs: format
     uses: ./.github/workflows/build-mobile.yml
     secrets: inherit
+
+  # Builds save a new ccache for every commit and a new dependency / configure cache whenever CMake
+  # files change. Superseded ones would sit in the 10 GB cache storage until GitHub evicts something,
+  # possibly a cache that is still in use; keep only the newest of each.
+  prune-caches:
+    needs: [desktop, console, mobile]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete superseded caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for prefix in ccache- cmake-deps- cmake-configure- shaderc-; do
+            gh cache list --ref "$GITHUB_REF" --key "$prefix" --limit 1000 --json id,key,createdAt
+          done | jq -s -r 'add
+            | map(. + {family: (.key | sub("-[0-9a-f]{40,64}$"; ""))})
+            | group_by(.family) | map(sort_by(.createdAt) | .[:-1][]) | .[] | "\(.id) \(.key)"' |
+          while read -r id key; do
+            echo "deleting $key"
+            gh cache delete "$id"
+          done
