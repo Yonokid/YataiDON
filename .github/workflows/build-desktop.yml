@@ -125,12 +125,18 @@ jobs:
           # its record of what is built, so the dependencies are not all rebuilt
           restore-keys: cmake-configure-desktop-${{ runner.os }}-
 
+      - name: Shaderc cache key
+        id: shaderc-key
+        # only the bgfx lines of deps.cmake and the bgfx patch, so other dependency changes keep it
+        run: |
+          echo "key=shaderc-${{ runner.os }}-$({ grep -E 'bgfx|bimg|/bx/|_bx_|BGFX_' cmake/deps.cmake; cat cmake/patches/bgfx.patch; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
       - name: Cache shaderc
         uses: actions/cache@v4
         with:
           path: .shaderc
           # bgfx's tools are most of a bgfx build; reuse the shaderc built for the same bgfx pins
-          key: shaderc-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake', 'cmake/patches/bgfx.patch') }}
+          key: ${{ steps.shaderc-key.outputs.key }}
 
       - name: Configure CMake
         run: |
@@ -393,12 +399,18 @@ jobs:
           # its record of what is built, so the dependencies are not all rebuilt
           restore-keys: cmake-configure-desktop-${{ runner.os }}-
 
+      - name: Shaderc cache key
+        id: shaderc-key
+        # only the bgfx lines of deps.cmake and the bgfx patch, so other dependency changes keep it
+        run: |
+          echo "key=shaderc-${{ runner.os }}-$({ grep -E 'bgfx|bimg|/bx/|_bx_|BGFX_' cmake/deps.cmake; cat cmake/patches/bgfx.patch; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
       - name: Cache shaderc
         uses: actions/cache@v4
         with:
           path: .shaderc
           # bgfx's tools are most of a bgfx build; reuse the shaderc built for the same bgfx pins
-          key: shaderc-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake', 'cmake/patches/bgfx.patch') }}
+          key: ${{ steps.shaderc-key.outputs.key }}
 
       - name: Configure CMake
         run: |
