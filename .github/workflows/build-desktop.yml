@@ -122,10 +122,20 @@ jobs:
             !build/**/*.obj
           key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
 
+      - name: Cache shaderc
+        uses: actions/cache@v4
+        with:
+          path: .shaderc
+          # bgfx's tools are most of a bgfx build; reuse the shaderc built for the same bgfx pins
+          key: shaderc-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake', 'cmake/patches/bgfx.patch') }}
+
       - name: Configure CMake
         run: |
+          shaderc=""
+          [ -x .shaderc/shaderc ] && shaderc="$PWD/.shaderc/shaderc"
           cmake -B build \
             -G Ninja \
+            -DYATAIDON_HOST_SHADERC="$shaderc" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
@@ -140,7 +150,12 @@ jobs:
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
       - name: Build
-        run: cmake --build build --config Release
+        run: |
+          cmake --build build --config Release
+          ccache --show-stats
+          if [ ! -x .shaderc/shaderc ]; then
+            mkdir -p .shaderc && cp .cmake-deps/bgfx-build/cmake/bgfx/shaderc .shaderc/
+          fi
 
       - name: Prepare release package
         run: |
@@ -275,7 +290,9 @@ jobs:
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
       - name: Build
-        run: cmake --build build --config Release
+        run: |
+          cmake --build build --config Release
+          ccache --show-stats
 
       - name: Prepare release package
         shell: bash
@@ -367,10 +384,20 @@ jobs:
             !build/**/*.obj
           key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
 
+      - name: Cache shaderc
+        uses: actions/cache@v4
+        with:
+          path: .shaderc
+          # bgfx's tools are most of a bgfx build; reuse the shaderc built for the same bgfx pins
+          key: shaderc-${{ runner.os }}-${{ hashFiles('cmake/deps.cmake', 'cmake/patches/bgfx.patch') }}
+
       - name: Configure CMake
         run: |
           export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          shaderc=""
+          [ -x .shaderc/shaderc ] && shaderc="$PWD/.shaderc/shaderc"
           cmake -B build \
+            -DYATAIDON_HOST_SHADERC="$shaderc" \
             -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -386,7 +413,12 @@ jobs:
             -DNETWORK_AUTH_KEY="${{ secrets.NETWORK_AUTH_KEY }}"
 
       - name: Build
-        run: cmake --build build --config Release
+        run: |
+          cmake --build build --config Release
+          ccache --show-stats
+          if [ ! -x .shaderc/shaderc ]; then
+            mkdir -p .shaderc && cp .cmake-deps/bgfx-build/cmake/bgfx/shaderc .shaderc/
+          fi
 
       - name: Prepare release package
         run: |
