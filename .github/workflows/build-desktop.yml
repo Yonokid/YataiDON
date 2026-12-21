@@ -154,7 +154,7 @@ jobs:
           # libsamplerate and libnfc still ship as shared libraries.
           mkdir -p release/YataiDON-Linux/lib
           ldd build/bin/YataiDON | awk '$2 == "=>" && $3 ~ /^\// {print $3}' | \
-            grep -E '/(libsamplerate|libnfc)\.so' | \
+            { grep -E '/(libsamplerate|libnfc)\.so' || true; } | \
             xargs -r -I{} cp -L {} release/YataiDON-Linux/lib/
 
           # libnfc and its dependency tree, excluding the host's glibc/loader.
