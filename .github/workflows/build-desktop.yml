@@ -121,6 +121,9 @@ jobs:
             !build/**/*.o
             !build/**/*.obj
           key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
+          # after a CMake change, reconfigure the last tree instead of starting over: Ninja keeps
+          # its record of what is built, so the dependencies are not all rebuilt
+          restore-keys: cmake-configure-desktop-${{ runner.os }}-
 
       - name: Cache shaderc
         uses: actions/cache@v4
@@ -274,6 +277,9 @@ jobs:
             !build/**/*.o
             !build/**/*.obj
           key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
+          # after a CMake change, reconfigure the last tree instead of starting over: Ninja keeps
+          # its record of what is built, so the dependencies are not all rebuilt
+          restore-keys: cmake-configure-desktop-${{ runner.os }}-
 
       - name: Configure CMake
         run: |
@@ -383,6 +389,9 @@ jobs:
             !build/**/*.o
             !build/**/*.obj
           key: cmake-configure-desktop-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', '.github/workflows/build-desktop.yml') }}
+          # after a CMake change, reconfigure the last tree instead of starting over: Ninja keeps
+          # its record of what is built, so the dependencies are not all rebuilt
+          restore-keys: cmake-configure-desktop-${{ runner.os }}-
 
       - name: Cache shaderc
         uses: actions/cache@v4
