@@ -7,6 +7,14 @@ jobs:
   build-android:
     name: Build Android APK
     runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      # sdkmanager may reinstall the NDK, so its clang's mtime is not a stable compiler id
+      CCACHE_COMPILERCHECK: content
+      # CMake (3.17+) picks these up, including the configure that Gradle runs
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
 
     steps:
       - name: Configure Git credentials
@@ -29,6 +37,15 @@ jobs:
           SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes | $SDKMANAGER --licenses >/dev/null 2>&1 || true
           $SDKMANAGER "ndk;30.0.16248370" "cmake;3.31.6"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-android-${{ github.sha }}
+          restore-keys: ccache-android-
 
       - name: Cache FFmpeg
         id: cache-ffmpeg
@@ -43,7 +60,15 @@ jobs:
           export ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/30.0.16248370
           bash tools/build_ffmpeg_android.sh
 
+      - name: Cache OpenSSL
+        id: cache-openssl
+        uses: actions/cache@v4
+        with:
+          path: .android-openssl
+          key: android-openssl-ndk30-${{ hashFiles('tools/build_openssl_android.sh') }}
+
       - name: Build OpenSSL
+        if: steps.cache-openssl.outputs.cache-hit != 'true'
         run: |
           export ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/30.0.16248370
           bash tools/build_openssl_android.sh
@@ -59,6 +84,9 @@ jobs:
         with:
           path: platform/android/app/.cxx
           key: android-cxx-ndk30-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'platform/android/app/build.gradle*') }}
+          # After a CMake change, start from the last tree: the configure checks, fetched
+          # dependencies and their objects are reused, and ccache covers what recompiles.
+          restore-keys: android-cxx-ndk30-
 
       - name: Cache host shaderc
         id: cache-shaderc
@@ -94,8 +122,15 @@ jobs:
           echo "cmake.dir=$ANDROID_SDK_ROOT/cmake/3.31.6" >> platform/android/local.properties
 
       - name: Decode keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > platform/android/yataidon-release.jks
+          # forks have no signing secrets: build an unsigned APK instead of failing at packageRelease
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; building an unsigned APK"
+            exit 0
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > platform/android/yataidon-release.jks
           printf 'storeFile=yataidon-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" \
             "${{ secrets.ANDROID_KEY_ALIAS }}" \
@@ -107,14 +142,20 @@ jobs:
         env:
           NETWORK_URL: ${{ secrets.NETWORK_URL }}
           NETWORK_AUTH_KEY: ${{ secrets.NETWORK_AUTH_KEY }}
-        run: ./gradlew assembleRelease --no-daemon -PgfxBackend=bgfx
+        run: |
+          ccache -z
+          ./gradlew assembleRelease --no-daemon -PgfxBackend=bgfx
+
+      - name: ccache statistics
+        if: always()
+        run: ccache -s
 
       - name: Upload Android package
         uses: actions/upload-artifact@v4
         with:
           name: YataiDON-Android
           include-hidden-files: true
-          path: platform/android/app/build/outputs/apk/release/app-release.apk
+          path: platform/android/app/build/outputs/apk/release/app-release*.apk
           if-no-files-found: error
 
   build-ios:
