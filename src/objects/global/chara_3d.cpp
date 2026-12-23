@@ -263,8 +263,9 @@ static std::shared_ptr<ModelAnimation[]> model_animations(const Model& model, co
         return nullptr;
     }
     std::vector<int> glb_bones;
-    std::string key =
-        path.string() + '\n' + std::to_string(src.mtime.time_since_epoch().count()) + '\n' + std::to_string(src.size);
+    std::string key = path.string() + '\n' +
+                      std::to_string(static_cast<long long>(src.mtime.time_since_epoch().count())) + '\n' +
+                      std::to_string(src.size);
     bool shareable = true;
     if (model.skeleton.bones && !src.bone_names.empty()) {
         for (unsigned b = 0; b < model.skeleton.boneCount; b++) {
