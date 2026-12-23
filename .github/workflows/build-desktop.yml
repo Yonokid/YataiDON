@@ -306,6 +306,35 @@ jobs:
           cmake --build build --config Release
           ccache --show-stats
 
+      - name: Upload unsigned exe
+        if: github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ENABLED == 'true'
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows
+          path: build/bin/YataiDON.exe
+
+      - name: Read version
+        if: github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ENABLED == 'true'
+        id: version
+        shell: bash
+        run: echo "version=$(sed -n 's/^project(YataiDON VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+
+      # waits for the manual approval in SignPath, then overwrites the exe
+      - name: Sign exe
+        if: github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: a0754b05-3991-4ebb-9a30-99da57557a78
+          project-slug: YataiDON
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build/bin
+
       - name: Prepare release package
         shell: bash
         run: |

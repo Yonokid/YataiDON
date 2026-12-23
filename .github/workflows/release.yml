@@ -152,6 +152,8 @@ jobs:
             YataiDON-Android.apk
             YataiDON-iOS-unsigned.ipa
           name: "YataiDON [Latest Release]"
+          body: |
+            [Code signing policy](https://github.com/Yonokid/YataiDON#code-signing-policy)
           tag_name: "latest"
           make_latest: true
           token: ${{ secrets.GITHUB_TOKEN }}

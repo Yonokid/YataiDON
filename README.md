@@ -130,6 +130,14 @@ Contributions are welcome! Please keep in mind:
 
 See the [issues page](https://github.com/Yonokid/YataiDON/issues) or the Discord for current bugs and planned enhancements.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [contributors](https://github.com/Yonokid/YataiDON/graphs/contributors); outside changes are reviewed by [Yonokid](https://github.com/Yonokid)
+- Approvers: [Yonokid](https://github.com/Yonokid)
+- [Privacy policy](https://yataidon.tjadataba.se/privacy)
+
 ## License
 
 This project is licensed under the terms specified in the LICENSE file.
