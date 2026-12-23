@@ -307,7 +307,7 @@ jobs:
           ccache --show-stats
 
       - name: Upload unsigned exe
-        if: github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ENABLED == 'true'
+        if: github.repository_owner == 'Yonokid'
         id: unsigned
         uses: actions/upload-artifact@v4
         with:
@@ -315,20 +315,21 @@ jobs:
           path: build/bin/YataiDON.exe
 
       - name: Read version
-        if: github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ENABLED == 'true'
+        if: github.repository_owner == 'Yonokid'
         id: version
         shell: bash
         run: echo "version=$(sed -n 's/^project(YataiDON VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
 
       # waits for the manual approval in SignPath, then overwrites the exe
       - name: Sign exe
-        if: github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ENABLED == 'true'
+        if: github.repository_owner == 'Yonokid'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: a0754b05-3991-4ebb-9a30-99da57557a78
           project-slug: YataiDON
-          signing-policy-slug: release-signing
+          # only the release run gets the trusted certificate
+          signing-policy-slug: ${{ github.workflow == 'Release YataiDON' && 'release-signing' || 'test-signing' }}
           github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
           parameters: |
             version: "${{ steps.version.outputs.version }}"
