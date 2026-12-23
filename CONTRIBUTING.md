@@ -176,7 +176,7 @@ Summary:
 ## <a name="cpp-code-general"></a>General
 
 - Avoid platform `#ifdef`s in shared code. Platform differences go behind a `platform_*` function declared in `src/platform/platform.h`; each platform implements it in its own file under `src/platform/`, and CMake compiles exactly one. Optional libraries are gated with `YATAIDON_HAS_*` macros set in `CMakeLists.txt`.
-- No graphics backend types outside the gfx layer. Scenes and objects use `src/libs/gfx.h` and `src/libs/gfx/` only. raylib or bgfx calls belong in `gfx_raylib.cpp` / `gfx_bgfx.cpp`, and must work in both backends.
+- No graphics backend types outside the gfx layer. Scenes and objects use `src/libs/gfx.h` and `src/libs/gfx/` only. raylib or bgfx calls belong in `gfx_raylib.cpp` / `gfx_bgfx.cpp` and `gfx_bgfx/`, and must work in both backends.
 - Use C++ casts (`static_cast`, etc.), never C-style casts.
 - Use `nullptr`, never `NULL` or `0`, for pointers.
 - Use `std::optional<T>` for members that are constructed later (for example once a screen starts) over raw `new`/`delete`.

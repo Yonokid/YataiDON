@@ -15,12 +15,16 @@ void main()
     vec2 texel = 1.0 / texSize.xy;
     vec4 center = texture2D(s_texColor, uv);
 
+    // An opaque center already decides the result.
     float coverage = 0.0;
-    for (int i = 0; i < 16; i++)
+    if (center.a < 1.0)
     {
-        float angle = 6.28318530718 * (float(i) + 0.5) / 16.0;
-        vec2 delta = vec2(cos(angle), sin(angle)) * texel * outlineThickness.x;
-        coverage = max(coverage, texture2D(s_texColor, uv + delta).a);
+        for (int i = 0; i < 16; i++)
+        {
+            float angle = 6.28318530718 * (float(i) + 0.5) / 16.0;
+            vec2 delta = vec2(cos(angle), sin(angle)) * texel * outlineThickness.x;
+            coverage = max(coverage, texture2DLod(s_texColor, uv + delta, 0.0).a);
+        }
     }
 
     float alpha = max(coverage, center.a);

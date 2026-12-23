@@ -88,7 +88,7 @@ file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/native-archives.txt CONTENT "${_native_
 
 file(GLOB shader_files CONFIGURE_DEPENDS "${game_root}/shader/bgfx/[fv]s_*.sc")
 file(GLOB shader_includes CONFIGURE_DEPENDS "${game_root}/shader/bgfx/*.sh")
-# gfx_bgfx.cpp includes every backend's headers, so all three are generated
+# gfx_bgfx/shaders.cpp includes every backend's headers, so all three are generated
 foreach(backend IN ITEMS spirv essl glsl)
   file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/shaders/${backend}")
 endforeach()

@@ -121,9 +121,10 @@ file(GLOB_RECURSE HeaderFiles CONFIGURE_DEPENDS
 # Exclude platform-specific and optional sources from main glob
 list(FILTER CppFiles EXCLUDE REGEX "/src/libs/optional/")
 list(FILTER CppFiles EXCLUDE REGEX "/src/platform/")
-# One graphics backend (src/libs/gfx_<backend>.cpp) implements src/libs/gfx.h
-list(FILTER CppFiles EXCLUDE REGEX "/src/libs/gfx_[a-z0-9]+\\.cpp$")
-list(APPEND CppFiles ${CMAKE_SOURCE_DIR}/src/libs/gfx_${YATAIDON_GFX_BACKEND}.cpp)
+# One graphics backend (src/libs/gfx_<backend>.cpp and gfx_<backend>/) implements src/libs/gfx.h
+list(FILTER CppFiles EXCLUDE REGEX "/src/libs/gfx_[a-z0-9]+(/|\\.cpp$)")
+file(GLOB _gfx_sources CONFIGURE_DEPENDS src/libs/gfx_${YATAIDON_GFX_BACKEND}/*.cpp)
+list(APPEND CppFiles ${CMAKE_SOURCE_DIR}/src/libs/gfx_${YATAIDON_GFX_BACKEND}.cpp ${_gfx_sources})
 
 list(FILTER CppFiles EXCLUDE REGEX "/src/libs/network/http_[a-z]+\\.cpp$")
 if(EMSCRIPTEN)
@@ -300,11 +301,12 @@ endif()
 if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
   target_link_libraries(${PROJECT_NAME} PRIVATE raylib)
 else()
-  target_link_libraries(${PROJECT_NAME} PRIVATE bgfx bx SDL3::SDL3)
-  # Shaders compile to SPIR-V / GLSL / ESSL headers embedded by src/libs/gfx_bgfx.cpp
+  target_link_libraries(${PROJECT_NAME} PRIVATE bgfx bx)
+  # Shaders compile to SPIR-V / GLSL / ESSL headers embedded by src/libs/gfx_bgfx/shaders.cpp
   include(${bgfx_SOURCE_DIR}/cmake/bgfxToolUtils.cmake)
   FetchContent_GetProperties(bgfx_source SOURCE_DIR _bgfx_src)
   set(_shader_dir ${CMAKE_SOURCE_DIR}/shader/bgfx)
+  file(GLOB _shader_includes CONFIGURE_DEPENDS ${_shader_dir}/*.sh)
   set(_shader_profiles spirv 430 300_es)
   if(WIN32)
     list(APPEND _shader_profiles s_5_0) # Direct3D 11 and 12 both load DXBC
@@ -327,8 +329,7 @@ else()
       OUT_FILES_VAR _shader_headers
     )
     foreach(_shader_header IN LISTS _shader_headers)
-      add_custom_command(OUTPUT ${_shader_header} APPEND
-        DEPENDS ${_shader_dir}/skin.sh ${_shader_dir}/color_transform.sh)
+      add_custom_command(OUTPUT ${_shader_header} APPEND DEPENDS ${_shader_includes})
     endforeach()
     target_sources(${PROJECT_NAME} PRIVATE ${_shader_headers})
   endforeach()

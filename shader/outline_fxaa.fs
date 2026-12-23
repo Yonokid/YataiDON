@@ -14,11 +14,14 @@ void main() {
     vec2 texel = 1.0 / texSize;
     vec4 center = texture(texture0, uv);
 
+    // An opaque center already decides the result.
     float coverage = 0.0;
-    for (int i = 0; i < 16; i++) {
-        float angle = 6.28318530718 * (float(i) + 0.5) / 16.0;
-        vec2 delta = vec2(cos(angle), sin(angle)) * texel * outlineThickness;
-        coverage = max(coverage, texture(texture0, uv + delta).a);
+    if (center.a < 1.0) {
+        for (int i = 0; i < 16; i++) {
+            float angle = 6.28318530718 * (float(i) + 0.5) / 16.0;
+            vec2 delta = vec2(cos(angle), sin(angle)) * texel * outlineThickness;
+            coverage = max(coverage, textureLod(texture0, uv + delta, 0.0).a);
+        }
     }
 
     float alpha = max(coverage, center.a);

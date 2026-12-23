@@ -4,8 +4,8 @@ uniform vec4 u_skinNormal[192];
 void skinVertex(vec3 bindPosition, vec3 bindNormal, uvec4 indices, vec4 weights,
                 out vec3 position, out vec3 normal)
 {
-    position = vec3(0.0);
-    normal = vec3(0.0);
+    position = vec3(0.0, 0.0, 0.0);
+    normal = vec3(0.0, 0.0, 0.0);
     for (int influence = 0; influence < 4; ++influence)
     {
         float weight = weights[influence];

@@ -193,7 +193,7 @@ private:
     std::vector<std::vector<int>>
         part_blend_indices; // alpha-blended (_A_AB / glTF BLEND) materials: drawn after the face
     std::vector<int> part_face_material_index;
-    std::vector<ModelAnimation*> part_anims;
+    std::vector<std::shared_ptr<ModelAnimation[]>> part_anims;
     std::vector<int> part_anim_count;
 
     void load_part(const fs::path& model_path, const fs::path& anim_path, bool normalize_face_scale = false);
@@ -263,7 +263,6 @@ private:
     int last_rw = 0;
     int last_rh = 0;
 
-    Shader null_shader;
     Shader face_shader;
     Shader cutout_shader;
     Shader outline_shader;

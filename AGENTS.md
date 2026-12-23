@@ -11,7 +11,7 @@ User-facing docs live in [README.md](../README.md); this file covers what an age
 | `src/scenes/` | One screen per file pair (`title`, `song_select`, `game`, `result`, ...). Screen IDs in `src/libs/screen.h` |
 | `src/objects/<screen>/` | Drawable objects owned by a scene; `global/` is shared across screens |
 | `src/libs/` | Engine: `audio/`, `gfx/`, `input/`, `parsers/` (TJA, osu), `file/` (config, scores, Lua `script`), `network/`, `video/`, `optional/` (feature-gated formats) |
-| `src/libs/gfx.h` | Backend-neutral graphics facade; implemented by `gfx_raylib.cpp` or `gfx_bgfx.cpp` |
+| `src/libs/gfx.h` | Backend-neutral graphics facade; implemented by `gfx_raylib.cpp` or `gfx_bgfx.cpp` + `gfx_bgfx/` |
 | `src/platform/` | One implementation of `platform.h` per platform; CMake compiles exactly one |
 | `cmake/` | Dependencies (`deps.cmake`), platform selection, patches for third-party code |
 | `platform/` | Platform projects (`android/`, `ios/`, `ps5/`, `switch/`); see their READMEs |
@@ -60,7 +60,7 @@ There is no unit test suite. Before finishing a change:
   hook in `src/platform/platform.h`; optional libraries are gated with `YATAIDON_HAS_*`
   macros set in `CMakeLists.txt`, never platform names.
 - **No backend types outside the gfx layer.** Scenes and objects use `gfx.h` / `gfx/` only;
-  raylib or bgfx calls belong in `gfx_raylib.cpp` / `gfx_bgfx.cpp`.
+  raylib or bgfx calls belong in `gfx_raylib.cpp` / `gfx_bgfx.cpp` and `gfx_bgfx/`.
 - Style: LLVM-based `.clang-format` — 4-space indent, 120 columns, braces always,
   `Type* ptr`. Match surrounding naming (snake_case functions and members).
 - Keep comments sparse and about *why*, as in existing code.
