@@ -7,6 +7,7 @@
 
 #include "../../libs/audio/audio.h"
 #include "../../libs/file/filesystem.h"
+#include "../../libs/gfx.h"
 #include "../../libs/input/input.h"
 #include "../../platform/platform.h"
 
@@ -53,9 +54,26 @@ std::unique_ptr<BaseOptionBox> SettingsBox::make_option_box(const rapidjson::Val
         return std::make_unique<BoolOptionBox>(name, desc, path, true_label, false_label);
     }
     if (type == "int") {
+        if (path == "audio/device_type") {
+            std::erase_if(values_map,
+                          [](const auto& v) { return !audio_backend_available(std::atoi(v.first.c_str())); });
+        }
         return std::make_unique<IntOptionBox>(name, desc, path, values_map);
     }
     if (type == "string") {
+        if (path == "video/renderer") {
+            auto label_or = [&](const std::string& key, const char* fallback) {
+                return values_map.contains(key) ? values_map[key] : fallback;
+            };
+            static const std::map<std::string, const char*> fallbacks{
+                {"vulkan", "Vulkan"},          {"opengl", "OpenGL"},          {"opengles", "OpenGL ES"},
+                {"direct3d11", "Direct3D 11"}, {"direct3d12", "Direct3D 12"}, {"metal", "Metal"}};
+            std::map<std::string, std::string> usable{{"auto", label_or("auto", "Auto")}};
+            for (const auto& renderer : available_renderers()) {
+                usable[renderer] = label_or(renderer, fallbacks.at(renderer));
+            }
+            values_map = std::move(usable);
+        }
         return std::make_unique<StrOptionBox>(name, desc, path, values_map);
     }
     if (type == "account") {
@@ -134,6 +152,17 @@ SettingsBox::SettingsBox(std::string name, const std::string& label_text, const 
                 continue;
             }
 #endif
+#ifndef NETWORK_ENABLED
+            if (opt.IsObject() && opt.HasMember("path") &&
+                (opt["path"] == "network/online_play" || opt["path"] == "network/sync_scores")) {
+                continue;
+            }
+#endif
+            // one usable renderer leaves nothing to choose
+            if (opt.IsObject() && opt.HasMember("path") && opt["path"] == "video/renderer" &&
+                available_renderers().size() < 2) {
+                continue;
+            }
             try {
                 options.push_back(make_option_box(it->value));
             } catch (const std::exception& e) {

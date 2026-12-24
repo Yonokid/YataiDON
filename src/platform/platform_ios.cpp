@@ -65,3 +65,8 @@ void* platform_second_screen(int&, int&) {
 bool platform_hold_second_screen(void* window) {
     return window == nullptr;
 }
+
+bool platform_offers_setting(std::string_view path, std::string_view) {
+    // ios_configure_window_flags forces VSync, and CADisplayLink paces the frames.
+    return mobile_offers_setting(path) && path != "video/vsync" && path != "video/target_fps";
+}

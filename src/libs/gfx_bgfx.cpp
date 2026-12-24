@@ -189,15 +189,16 @@ namespace {
 #endif
     }
 
+    constexpr std::pair<const char*, bgfx::RendererType::Enum> RENDERERS[] = {
+        {"vulkan", bgfx::RendererType::Vulkan},         {"opengl", bgfx::RendererType::OpenGL},
+        {"opengles", bgfx::RendererType::OpenGLES},     {"direct3d11", bgfx::RendererType::Direct3D11},
+        {"direct3d12", bgfx::RendererType::Direct3D12}, {"metal", bgfx::RendererType::Metal},
+    };
+
     std::vector<bgfx::RendererType::Enum> renderer_candidates() {
         if (renderer_preference != "auto") {
             const char* name = renderer_preference.c_str();
-            static constexpr std::pair<const char*, bgfx::RendererType::Enum> known[] = {
-                {"vulkan", bgfx::RendererType::Vulkan},         {"opengl", bgfx::RendererType::OpenGL},
-                {"opengles", bgfx::RendererType::OpenGLES},     {"direct3d11", bgfx::RendererType::Direct3D11},
-                {"direct3d12", bgfx::RendererType::Direct3D12}, {"metal", bgfx::RendererType::Metal},
-            };
-            for (const auto& [key, type] : known) {
+            for (const auto& [key, type] : RENDERERS) {
                 if (SDL_strcasecmp(name, key) == 0) {
                     return {type};
                 }
@@ -367,6 +368,23 @@ void set_window_flags(unsigned flags) {
 
 void set_renderer_preference(const char* name) {
     renderer_preference = name ? name : "auto";
+}
+
+std::vector<std::string> available_renderers() {
+    bgfx::RendererType::Enum supported[bgfx::RendererType::Count];
+    const uint8_t count = bgfx::getSupportedRenderers(bgfx::RendererType::Count, supported);
+    std::vector<std::string> names;
+    for (const auto& [name, type] : RENDERERS) {
+#ifdef __APPLE__
+        if (type != bgfx::RendererType::Metal) {
+            continue;
+        }
+#endif
+        if (std::find(supported, supported + count, type) != supported + count) {
+            names.emplace_back(name);
+        }
+    }
+    return names;
 }
 
 void quiet_raylib_log() {}

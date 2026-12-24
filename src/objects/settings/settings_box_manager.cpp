@@ -42,7 +42,11 @@ SettingsBoxManager::SettingsBoxManager(const rapidjson::Document& tmpl) {
             opts = &empty_obj;
         }
 
-        boxes.push_back(std::make_unique<SettingsBox>(cat_name, label, *opts));
+        auto box = std::make_unique<SettingsBox>(cat_name, label, *opts);
+        if (cat_name != "exit" && box->empty()) {
+            continue;
+        }
+        boxes.push_back(std::move(box));
     }
 
     int num_boxes = static_cast<int>(boxes.size());

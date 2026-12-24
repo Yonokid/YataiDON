@@ -109,3 +109,7 @@ bool platform_touch_back_button() {
 std::optional<std::filesystem::path> platform_replay_file() {
     return std::nullopt;
 }
+
+bool platform_offers_setting(std::string_view path, std::string_view) {
+    return mobile_offers_setting(path);
+}

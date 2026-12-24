@@ -21,7 +21,7 @@ pack play --preload shader@/shader Songs@/Songs "$SKIN@/$SKIN" \
 pack replay --preload shader@/shader "$SKIN/text_config.json@/$SKIN/text_config.json" \
   "$SKIN/Fonts@/$SKIN/Fonts" "$SKIN/Scripts@/$SKIN/Scripts" \
   "$SKIN/Graphics/skin_config.json@/$SKIN/Graphics/skin_config.json" \
-  "$SKIN/Graphics/settings_template.json@/$SKIN/Graphics/settings_template.json" \
+  "$SKIN/settings_template.json@/$SKIN/settings_template.json" \
   "$SKIN/Graphics/global@/$SKIN/Graphics/global" "$SKIN/Graphics/game@/$SKIN/Graphics/game" \
   "$SKIN/Graphics/background@/$SKIN/Graphics/background" \
   "$SKIN/Graphics/entry/afk@/$SKIN/Graphics/entry/afk" "$SKIN/Graphics/settings/box@/$SKIN/Graphics/settings/box" \

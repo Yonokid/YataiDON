@@ -136,6 +136,10 @@ void set_window_flags(unsigned flags) {
 
 void set_renderer_preference(const char*) {}
 
+std::vector<std::string> available_renderers() {
+    return {};
+}
+
 void quiet_raylib_log() {
     ray::SetTraceLogLevel(ray::LOG_ERROR);
 }

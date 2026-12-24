@@ -118,10 +118,6 @@ bool platform_preload_song_previews() {
     return false;
 }
 
-bool platform_offers_setting(std::string_view, std::string_view) {
-    return true;
-}
-
 void platform_load_config(Config&, const toml::table&) {}
 
 void platform_save_config(const Config&, toml::table&) {}

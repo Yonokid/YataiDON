@@ -82,3 +82,9 @@ bool platform_sync_file(const std::filesystem::path& path) {
     close(fd);
     return synced;
 }
+
+bool mobile_offers_setting(std::string_view path) {
+    return path != "video/fullscreen" && path != "video/borderless" && !path.starts_with("keys/") &&
+           !path.starts_with("keys_1p/") && !path.starts_with("keys_2p/") && path != "audio/device_type" &&
+           path != "audio/device" && path != "audio/sample_rate";
+}

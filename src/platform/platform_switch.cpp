@@ -416,7 +416,7 @@ bool platform_offers_setting(std::string_view path, std::string_view value) {
     }
     if (path == "video/vsync" || path == "video/fullscreen" || path == "video/borderless" ||
         path == "keys/fullscreen_key" || path == "keys/borderless_key" || path == "audio/device" ||
-        path == "audio/device_type") {
+        path == "audio/device_type" || path == "video/renderer") {
         return false;
     }
     return path != "video/target_fps" || value.empty() || value == "60";

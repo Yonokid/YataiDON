@@ -1,6 +1,7 @@
 #include "platform_emscripten.h"
 
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -210,4 +211,13 @@ std::optional<std::filesystem::path> platform_replay_file() {
 
 bool platform_sync_file(const std::filesystem::path&) {
     return true;
+}
+
+bool platform_offers_setting(std::string_view path, std::string_view) {
+    // The browser owns the window, frame pacing and audio device; there is no FFmpeg or song folder.
+    static constexpr std::string_view hidden[] = {
+        "video/fullscreen",    "video/borderless",    "video/vsync",   "video/target_fps",  "video/song_videos",
+        "keys/fullscreen_key", "keys/borderless_key", "keys/exit_key", "audio/device_type", "audio/device",
+        "audio/sample_rate",   "audio/buffer_size",   "paths/tja_path"};
+    return std::ranges::find(hidden, path) == std::end(hidden);
 }

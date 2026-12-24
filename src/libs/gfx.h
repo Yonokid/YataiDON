@@ -83,6 +83,8 @@ int measure_text(const char* text, int font_size);
 void set_window_flags(unsigned flags);
 // "auto", or a backend renderer name; ignored by backends with a single renderer.
 void set_renderer_preference(const char* name);
+// Names set_renderer_preference() can actually use here; empty when there is no choice.
+std::vector<std::string> available_renderers();
 void quiet_raylib_log();
 void init_window(int width, int height, const char* title);
 void close_window();

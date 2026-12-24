@@ -124,6 +124,9 @@ struct music {
 // Returns an empty list on platforms without device enumeration support.
 std::vector<std::string> enumerate_audio_devices(int device_type);
 
+// Whether this build can open the given backend (device_type).
+bool audio_backend_available(int device_type);
+
 class AudioEngine {
 public:
     fs::path sounds_path;

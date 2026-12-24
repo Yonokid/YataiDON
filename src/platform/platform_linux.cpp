@@ -41,3 +41,7 @@ void platform_close_window() {
 bool platform_threaded_renderer() {
     return true;
 }
+
+bool platform_offers_setting(std::string_view, std::string_view) {
+    return true;
+}

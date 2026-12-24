@@ -322,6 +322,24 @@ static const RtAudioBackend* find_rtaudio_backend(int device_type) {
 }
 #endif
 
+bool audio_backend_available(int device_type) {
+    if (device_type == 0) {
+        return true; // SDL
+    }
+#if defined(YATAIDON_HAS_RTAUDIO)
+    if (const auto* backend = find_rtaudio_backend(device_type)) {
+        std::vector<RtAudio::Api> apis;
+        RtAudio::getCompiledApi(apis);
+        return std::ranges::find(apis, backend->api) != apis.end();
+    }
+#endif
+#ifdef _WIN32
+    return device_type == 9 || device_type == 10; // PortAudio WDM-KS / MME
+#else
+    return false;
+#endif
+}
+
 std::vector<std::string> enumerate_audio_devices(int device_type) {
     std::vector<std::string> names;
 

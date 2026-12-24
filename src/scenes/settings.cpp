@@ -7,6 +7,7 @@
 #include "../libs/input/input.h"
 #include "../libs/network/network.h"
 #include "../objects/song_select/file_navigator/navigator.h"
+#include "../platform/platform.h"
 
 void SettingsScreen::on_screen_start() {
     Screen::on_screen_start();
@@ -17,12 +18,12 @@ void SettingsScreen::on_screen_start() {
         throw std::runtime_error("SettingsScreen: global_data.config is null");
     }
 
-    fs::path skin_dir = fs::path("Skins") / global_data.config->paths.skin / "Graphics";
+    fs::path skin_dir = fs::path("Skins") / global_data.config->paths.skin;
     fs::path tmpl_path = skin_dir / "settings_template.json";
     if (!fs::exists(tmpl_path)) {
         for (const fs::path& root : tex.all_graphics_roots()) {
-            if (fs::exists(root / "settings_template.json")) {
-                tmpl_path = root / "settings_template.json";
+            if (fs::exists(root.parent_path() / "settings_template.json")) {
+                tmpl_path = root.parent_path() / "settings_template.json";
                 break;
             }
         }
@@ -103,7 +104,7 @@ std::optional<Screens> SettingsScreen::handle_input() {
     if (key_pressed(SDL_SCANCODE_F3)) {
         return on_screen_end(Screens::INPUT_TEST);
     }
-    if (key_pressed(SDL_SCANCODE_F4)) {
+    if (key_pressed(SDL_SCANCODE_F4) && platform_offers_setting("paths/tja_path", "")) {
         return on_screen_end(Screens::SONG_FILES);
     }
     const bool typing = box_manager->editing_text();

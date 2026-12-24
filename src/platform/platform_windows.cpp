@@ -689,3 +689,7 @@ bool platform_sync_file(const std::filesystem::path& path) {
     CloseHandle(file);
     return synced;
 }
+
+bool platform_offers_setting(std::string_view, std::string_view) {
+    return true;
+}

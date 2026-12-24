@@ -193,7 +193,8 @@ void platform_save_config(const Config&, toml::table& out) {
 bool platform_offers_setting(std::string_view path, std::string_view value) {
     if (path == "video/vsync" || path == "video/fullscreen" || path == "video/borderless" ||
         path == "keys/fullscreen_key" || path == "keys/borderless_key" || path == "audio/device" ||
-        path == "audio/device_type" || path == "audio/sample_rate") {
+        path == "audio/device_type" || path == "audio/sample_rate" || path == "video/renderer" ||
+        path == "general/touch_input" || path == "general/touch_drum_size") {
         return false;
     }
     // The display runs at 60 or 120 Hz (120 needs a compatible display).
