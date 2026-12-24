@@ -35,6 +35,7 @@ void EntryScreen::on_screen_start() {
     name_timer_fired_ = false;
     campaign_menu_.reset();
     bncoin_popup_.reset();
+    register_answer_ = nullptr;
     access_code_popup_.reset();
     practice_help_.reset();
     entry_info_.reset();
@@ -241,6 +242,29 @@ bool EntryScreen::login_slot(const std::string& card_hex, std::function<void()> 
         r.ok = true;
         return r;
     });
+    return true;
+}
+
+bool EntryScreen::ask_register(std::function<void()> resume) {
+    const auto& cfg = global_data.config->network;
+    const std::string& code = players[0] ? cfg.access_code_2 : cfg.access_code_1;
+    if (register_answered_ || local_login_ || !cfg.online_play || !network.is_online() ||
+        !(code.empty() || is_placeholder_code(code))) {
+        return false;
+    }
+    auto popup = std::make_unique<BanaCoinPopup>("register", 0, 0);
+    if (!popup->can_ask_register()) {
+        return false;
+    }
+    register_answer_ = [this, resume = std::move(resume)](bool yes) {
+        local_login_ = !yes;
+        register_answered_ = true;
+        resume();
+        register_answered_ = false;
+    };
+    register_prev_state_ = state;
+    bncoin_popup_ = std::move(popup);
+    state = EntryState::BNCOIN;
     return true;
 }
 
@@ -560,8 +584,6 @@ Screens EntryScreen::on_screen_end(Screens next_screen) {
     }
     audio.stop_sound("bgm");
     audio.stop_sound("name_select_bgm");
-    // Leaving with a login in flight (input and the timer wait for it, so this is an edge case):
-    // drop it instead of waiting on the network; the worker finishes on its own
     if (login_pending()) {
         static std::vector<std::future<RemoteLogin>> abandoned;
         abandoned.push_back(std::move(pending_login_));
@@ -607,7 +629,7 @@ void EntryScreen::join_player(PlayerNum player_num, bool do_login) {
     PlayerSoundScope audio_owner(player_num);
     bool loading = false;
     if (do_login && !login_ready_) {
-        if (login_pending()) {
+        if (login_pending() || ask_register([this, player_num] { join_player(player_num); })) {
             return;
         }
         login_slot("", [this, player_num] {
@@ -794,17 +816,22 @@ std::optional<Screens> EntryScreen::handle_input() {
             return std::nullopt;
         }
         local_login_ = global_data.config->network.guest_mode;
-        login_slot("", [this] {
-            login_ready_ = true;
-            if (tex.options[SCO::DRUM_JOIN]) {
-                join_player(PlayerNum::P1);
-                return;
-            }
-            audio.play_sound("don", VolumePreset::HITSOUND);
-            state = EntryState::SELECT_SIDE;
-            start_timer(SIDE_SECONDS);
-            lua_entry->restart_side_select();
-        });
+        auto insert_login = [this] {
+            login_slot("", [this] {
+                login_ready_ = true;
+                if (tex.options[SCO::DRUM_JOIN]) {
+                    join_player(PlayerNum::P1);
+                    return;
+                }
+                audio.play_sound("don", VolumePreset::HITSOUND);
+                state = EntryState::SELECT_SIDE;
+                start_timer(SIDE_SECONDS);
+                lua_entry->restart_side_select();
+            });
+        };
+        if (!ask_register(insert_login)) {
+            insert_login();
+        }
         return std::nullopt;
     }
     // Insert again with one player in: online login (registers placeholder "1") for the free seat
@@ -1009,11 +1036,18 @@ std::optional<Screens> EntryScreen::update() {
     if (state == EntryState::BNCOIN) {
         bncoin_popup_->update(current_time);
         if (bncoin_popup_->is_done()) {
-            if (bncoin_popup_->paid()) {
+            if (bncoin_popup_->paid() && !register_answer_) {
                 global_data.credit.bncoin -= PRACTICE_BNCOIN_COST;
             }
             const bool paid = bncoin_popup_->paid();
             bncoin_popup_.reset();
+            if (register_answer_) {
+                state = register_prev_state_;
+                auto answer = std::move(register_answer_);
+                register_answer_ = nullptr;
+                answer(paid);
+                return std::nullopt;
+            }
             state = EntryState::SELECT_MODE;
             if (paid) {
                 start_practice();
@@ -1252,7 +1286,8 @@ void EntryScreen::draw() {
     draw_background();
     draw_player_drum();
 
-    if (state == EntryState::WAITING) {
+    const EntryState shown = register_answer_ ? register_prev_state_ : state;
+    if (shown == EntryState::WAITING) {
         lua_entry->draw_waiting(login_pending() ? 0 : get_current_ms() - wait_idle_since_);
         for (int i = 0; i < 2; i++) {
             auto pos = lua_entry->wait_chara_pos(i == 1);
@@ -1264,10 +1299,10 @@ void EntryScreen::draw() {
             }
             wait_chara[i]->draw(pos->first, pos->second);
         }
-    } else if (state == EntryState::SELECT_SIDE) {
+    } else if (shown == EntryState::SELECT_SIDE) {
         draw_side_select(lua_entry->get_side_select_fade());
-    } else if (state == EntryState::SELECT_MODE || state == EntryState::BNCOIN || state == EntryState::ENTRY_INFO ||
-               state == EntryState::ACCESS_CODE) {
+    } else if (shown == EntryState::SELECT_MODE || shown == EntryState::BNCOIN || shown == EntryState::ENTRY_INFO ||
+               shown == EntryState::ACCESS_CODE) {
         draw_mode_select();
     } else if (state == EntryState::CAMPAIGN) {
         campaign_menu_->draw();

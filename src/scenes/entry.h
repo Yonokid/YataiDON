@@ -114,6 +114,10 @@ private:
     std::function<void()> after_login_;
 
     bool login_slot(const std::string& card_hex, std::function<void()> then);
+    bool ask_register(std::function<void()> resume);
+    std::function<void(bool)> register_answer_;
+    EntryState register_prev_state_{};
+    bool register_answered_ = false;
     void finish_login(RemoteLogin remote);
     void finish_slot(int slot, const PlayerData& pd);
     bool login_pending() const { return pending_login_.valid(); }
