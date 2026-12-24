@@ -321,8 +321,9 @@ jobs:
         run: echo "version=$(sed -n 's/^project(YataiDON VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
 
       # waits for the manual approval in SignPath, then overwrites the exe
+      # TODO: drop the workflow check once the SignPath release certificate is active
       - name: Sign exe
-        if: github.repository_owner == 'Yonokid'
+        if: github.repository_owner == 'Yonokid' && github.workflow != 'Release YataiDON'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
