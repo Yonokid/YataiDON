@@ -1,14 +1,22 @@
-const PERSISTED = ["config.toml", "scores.db"];
+const PERSISTED = Object.entries({
+    "/config.toml": "config.toml",
+    "/scores.db": "scores.db",
+    "/scores_gen3.db": "scores_gen3.db",
+    "/Songs/14 Favorites/song_list.txt": "favorites.txt",
+    "/Songs/15 Recently Played/song_list.txt": "recently_played.txt",
+});
 const SYNC_MS = 10000;
 const SONG_MANIFEST = "https://yataidon-hiroba.tjadataba.se/song_manifest";
 const DEFAULT_CONFIG = `[paths]\nskin = "PyTaikoGreen"\ntja_path = [ 'Songs', '${SONG_MANIFEST}' ]\n`;
 
 function copyFile(from, to) {
-    if (FS.analyzePath(from).exists) FS.writeFile(to, FS.readFile(from));
+    if (!FS.analyzePath(from).exists) return;
+    FS.mkdirTree(to.slice(0, to.lastIndexOf("/")));
+    FS.writeFile(to, FS.readFile(from));
 }
 
 function persistSave() {
-    PERSISTED.forEach((name) => copyFile("/" + name, "/persist/" + name));
+    PERSISTED.forEach(([file, name]) => copyFile(file, "/persist/" + name));
     FS.syncfs(false, (err) => err && console.warn("persist: save failed", err));
 }
 
@@ -46,8 +54,8 @@ if (!Module.replayId) {
                     "Saved data could not be read. Nothing will be saved in this session.",
                 );
             } else
-                PERSISTED.forEach((name) =>
-                    copyFile("/persist/" + name, "/" + name),
+                PERSISTED.forEach(([file, name]) =>
+                    copyFile("/persist/" + name, file),
                 );
             if (FS.analyzePath("/config.toml").exists) addSongManifest();
             else FS.writeFile("/config.toml", DEFAULT_CONFIG);

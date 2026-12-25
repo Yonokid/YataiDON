@@ -17,7 +17,8 @@ pack() {
     --js-output="$BUILD_DIR/bin/$name-data.js" "$@"
 }
 pack play --preload shader@/shader Songs@/Songs "$SKIN@/$SKIN" \
-  --exclude '*/Videos/*' '*/.git/*' '*/checksums.sha256'
+  --exclude '*/Videos/*' '*/.git/*' '*/checksums.sha256' \
+  '*/14 Favorites/song_list.txt' '*/15 Recently Played/song_list.txt' # the player's own come from persist.js
 pack replay --preload shader@/shader "$SKIN/text_config.json@/$SKIN/text_config.json" \
   "$SKIN/Fonts@/$SKIN/Fonts" "$SKIN/Scripts@/$SKIN/Scripts" \
   "$SKIN/Graphics/skin_config.json@/$SKIN/Graphics/skin_config.json" \
