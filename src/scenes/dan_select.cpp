@@ -308,11 +308,11 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
 
     // Entries run OPTION, YES, NO left to right; a skin that puts YES right of NO flips that order
     const bool yes_right = [] {
-        if (!tex.has_texture("dan_select/confirm_box/yes") || !tex.has_texture("dan_select/confirm_box/no")) {
+        if (!tex.has_texture("confirm_box/yes") || !tex.has_texture("confirm_box/no")) {
             return false;
         }
-        TextureObject* yes = tex.get_texture("dan_select/confirm_box/yes");
-        TextureObject* no = tex.get_texture("dan_select/confirm_box/no");
+        TextureObject* yes = tex.get_texture("confirm_box/yes");
+        TextureObject* no = tex.get_texture("confirm_box/no");
         return yes && no && !yes->x.empty() && !no->x.empty() && yes->x[0] > no->x[0];
     }();
     const int order[3] = {CONFIRM_OPTION, yes_right ? CONFIRM_NO : CONFIRM_YES, yes_right ? CONFIRM_YES : CONFIRM_NO};
