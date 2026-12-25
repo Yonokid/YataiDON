@@ -1167,17 +1167,22 @@ static std::vector<Color> as_stops(const std::optional<Color>& color) {
     return color ? std::vector<Color>{*color} : std::vector<Color>{};
 }
 
-static std::vector<Color> parse_color_stops(const std::string& value) {
+static std::vector<Color> parse_color_stops(const std::string& value, const fs::path& folder) {
     std::vector<Color> stops;
     std::stringstream ss(value);
     std::string item;
-    while (std::getline(ss, item, ',')) {
-        item.erase(0, item.find_first_not_of(" \t"));
-        item.erase(item.find_last_not_of(" \t") + 1);
-        stops.push_back(parse_hex_color(item));
-    }
-    if (stops.empty()) {
-        throw std::invalid_argument("Empty colour list");
+    try {
+        while (std::getline(ss, item, ',')) {
+            item.erase(0, item.find_first_not_of(" \t"));
+            item.erase(item.find_last_not_of(" \t") + 1);
+            stops.push_back(parse_hex_color(item));
+        }
+        if (stops.empty()) {
+            throw std::invalid_argument("Empty colour list");
+        }
+    } catch (const std::invalid_argument& e) {
+        spdlog::warn("Ignoring a colour in {}: {}", (folder / "box.def").string(), e.what());
+        stops.clear();
     }
     return stops;
 }
@@ -1233,13 +1238,19 @@ BoxDef parse_navigation_box_def(const fs::path& path, const std::string& languag
                 result.genre_index = get_genre_index(value);
             }
         } else if (line.starts_with("#BOXCOLOR:")) {
-            result.texture_index = TEXTURE_FLAT;
-            result.box_color = parse_color_stops(get_value("#BOXCOLOR:"));
+            if (auto stops = parse_color_stops(get_value("#BOXCOLOR:"), path); !stops.empty()) {
+                result.texture_index = TEXTURE_FLAT;
+                result.box_color = std::move(stops);
+            }
         } else if (line.starts_with("#BACKCOLOR:")) {
-            result.texture_index = TEXTURE_FLAT;
-            result.back_color = parse_color_stops(get_value("#BACKCOLOR:"));
+            if (auto stops = parse_color_stops(get_value("#BACKCOLOR:"), path); !stops.empty()) {
+                result.texture_index = TEXTURE_FLAT;
+                result.back_color = std::move(stops);
+            }
         } else if (line.starts_with("#FORECOLOR:")) {
-            result.fore_color = parse_hex_color(get_value("#FORECOLOR:"));
+            if (const auto stops = parse_color_stops(get_value("#FORECOLOR:"), path); !stops.empty()) {
+                result.fore_color = stops.front();
+            }
         } else if (line.starts_with("#BOXEXPLANATION")) {
             for (int n = 0; n < 3; n++) {
                 std::string plain_prefix = "#BOXEXPLANATION" + std::to_string(n + 1) + ":";
