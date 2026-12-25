@@ -100,10 +100,12 @@ private:
     std::unique_ptr<Chara3D> make_preview_chara(PlayerNum player_num);
     void reload_preview_chara(PlayerNum player_num);
     bool join_by_drum();
+    void join_from_drum(PlayerNum player_num);
     bool seat_joined(PlayerNum player_num) const;
     void open_reward_shop();
     void join_player(PlayerNum player_num, bool do_login = true);
     void start_second_player_join();
+    std::optional<PlayerNum> joining_seat_;
     void draw_background();
     void draw_side_select(float fade);
     void draw_player_drum();

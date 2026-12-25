@@ -30,6 +30,7 @@ void EntryScreen::on_screen_start() {
     card_retry_ms_.clear();
     local_login_ = false;
     login_ready_ = false;
+    joining_seat_.reset();
     name_pending_ = -1;
     name_entry_.reset();
     name_timer_.reset();
@@ -543,26 +544,18 @@ void EntryScreen::start_second_player_join() {
     audio.set_two_player_mode(true);
     const PlayerNum first = global_data.entry.joined_seat;
     const PlayerNum second = (first == PlayerNum::P1) ? PlayerNum::P2 : PlayerNum::P1;
-    PlayerSoundScope audio_owner(second);
 
     side = (first == PlayerNum::P1) ? 0 : 2;
     global_data.player_num = first;
     players[0] = std::make_unique<EntryPlayer>(first, side, box_manager.get());
     players[0]->start_animations();
 
-    const int second_side = (second == PlayerNum::P1) ? 0 : 2;
-    global_data.player_num = second;
-    players[1] = std::make_unique<EntryPlayer>(second, second_side, box_manager.get());
-    players[1]->start_animations();
-    audio.play_player_sound("cloud", PlayerNum::ALL, VolumePreset::SOUND);
-    audio.play_sound("entry_start_" + std::to_string(static_cast<int>(second)) + "p", VolumePreset::VOICE);
-
-    global_data.player_num = PlayerNum::P1;
     is_2p = true;
     side = 1;
     state = EntryState::SELECT_MODE;
     start_timer(MODE_SECONDS);
-    spdlog::info("[2P join] ENTRY resumed: {}P kept (first_login {}P), {}P entered, mode select",
+    joining_seat_ = second;
+    spdlog::info("[2P join] ENTRY resumed: {}P kept (first_login {}P), {}P enters, mode select",
                  static_cast<int>(first), static_cast<int>(global_data.first_login_player), static_cast<int>(second));
 }
 
@@ -620,10 +613,14 @@ bool EntryScreen::join_by_drum() {
     if (hit == seats.end()) {
         return false;
     }
+    join_from_drum(*hit);
+    return true;
+}
+
+void EntryScreen::join_from_drum(PlayerNum player_num) {
     const auto& network_cfg = global_data.config->network;
     local_login_ = network_cfg.guest_mode || !network_cfg.auto_login;
-    join_player(*hit);
-    return true;
+    join_player(player_num);
 }
 
 bool EntryScreen::seat_joined(PlayerNum player_num) const {
@@ -924,6 +921,10 @@ std::optional<Screens> EntryScreen::update() {
         std::string hex = std::move(pending_card_hex_);
         pending_card_hex_.clear();
         join_with_card(hex);
+    }
+
+    if (joining_seat_ && !network.probing()) {
+        join_from_drum(*std::exchange(joining_seat_, std::nullopt));
     }
 
 #ifdef CARD_READER_ENABLED
