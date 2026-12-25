@@ -14,6 +14,7 @@ private:
 public:
     std::string current_search;
     SearchBox();
+    void unlock_input();
     void update(double current_ms);
     void draw(SongSelectScript* script); // painted by the skin's SongSelect:draw_search_box
 };

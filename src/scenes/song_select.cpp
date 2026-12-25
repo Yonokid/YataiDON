@@ -201,7 +201,7 @@ void SongSelectScreen::resolve_select_timeout(double current_ms) {
         return;
     }
     if (state == SongSelectState::SEARCHING) {
-        search_box.reset();
+        close_search_box();
         player->search_string.clear();
         state = SongSelectState::BROWSING;
         return;
@@ -327,7 +327,7 @@ void SongSelectScreen::handle_input_search() {
     auto result = player->handle_input_search();
     search_box->current_search = player->search_string;
     if (result) {
-        search_box.reset();
+        close_search_box();
         set_keyboard_visible(false);
         state = SongSelectState::BROWSING;
         // Enter on an empty (or blank) query just closes the box: there is nothing to
@@ -596,6 +596,13 @@ void SongSelectScreen::start_search() {
     while (char_pressed() > 0) {
     }
     set_keyboard_visible(true);
+}
+
+void SongSelectScreen::close_search_box() {
+    if (search_box) {
+        search_box->unlock_input();
+        search_box.reset();
+    }
 }
 
 void SongSelectScreen::on_selection_state_changed(SongSelectState previous, double current_time) {

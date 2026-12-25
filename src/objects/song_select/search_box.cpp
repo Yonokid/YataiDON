@@ -12,6 +12,10 @@ SearchBox::SearchBox() {
     diff_fade_in->start();
 }
 
+void SearchBox::unlock_input() {
+    diff_fade_in->unlock_input();
+}
+
 void SearchBox::update(double current_ms) {
     bg_resize->update(current_ms);
     diff_fade_in->update(current_ms);
