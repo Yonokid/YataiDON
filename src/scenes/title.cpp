@@ -237,6 +237,9 @@ std::optional<Screens> TitleScreen::update() {
     }
 
 #ifdef CARD_READER_ENABLED
+    if (global_data.config->network.online_play && global_data.config->card_reader.enabled) {
+        card_reader::reader_opener().replace_lost(g_card_reader);
+    }
     if (!g_card_reader) {
         if (auto opened = card_reader::reader_opener().take()) {
             g_card_reader = std::move(*opened);

@@ -1,7 +1,9 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -59,10 +61,14 @@ namespace card_reader {
         }
 
         virtual bool is_polling() const = 0;
+        bool lost() const { return lost_; }
         virtual void set_led_color(uint8_t, uint8_t, uint8_t) {}
         virtual void led_reset() {}
 
     protected:
+        static constexpr int MAX_FAILED_POLLS = 20;
+        std::atomic<bool> lost_{false};
+
         uint64_t detection_generation() {
             std::scoped_lock lock(event_mutex_);
             return generation_;
@@ -165,6 +171,7 @@ namespace card_reader {
         // State
         bool is_polling_ = false;
         CardInfo card_info_;            // worker-owned
+        bool poll_answered_ = false;
         std::recursive_mutex io_mutex_; // serializes serial transactions
         std::thread worker_;
         std::atomic<bool> stop_{false};
@@ -207,9 +214,13 @@ namespace card_reader {
         // The attempt's reader once it has finished (nullptr if none was found); nullopt while it runs
         // or when nothing was requested
         std::optional<std::unique_ptr<Reader>> take();
+        void replace_lost(std::unique_ptr<Reader>& reader);
 
     private:
         std::future<std::unique_ptr<Reader>> pending_;
+        std::function<std::unique_ptr<Reader>()> open_;
+        bool searching_ = false;
+        std::chrono::steady_clock::time_point next_search_;
     };
 
     ReaderOpener& reader_opener();

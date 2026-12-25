@@ -27,6 +27,7 @@ void EntryScreen::on_screen_start() {
     pending_card_hex_.clear();
     title_card_hex_.clear();
     used_cards_.clear();
+    card_retry_ms_.clear();
     local_login_ = false;
     login_ready_ = false;
     name_pending_ = -1;
@@ -304,7 +305,7 @@ void EntryScreen::finish_login(RemoteLogin remote) {
     after_login_ = nullptr;
     if (!remote.ok) {
         spdlog::warn("Card login failed: the server did not register the card");
-        audio.play_sound("card_error", VolumePreset::SOUND);
+        card_login_failed();
         return;
     }
 
@@ -504,7 +505,16 @@ void EntryScreen::join_with_card(const std::string& card_hex) {
         return;
     }
     local_login_ = false; // a card is an online account, even after a drum join set this
-    login_slot(card_hex, [this] { on_card_login(); });
+    login_card_ = card_hex;
+    if (!login_slot(card_hex, [this] { on_card_login(); })) {
+        spdlog::warn("Card login failed: the server cannot be reached");
+        card_login_failed();
+    }
+}
+
+void EntryScreen::card_login_failed() {
+    audio.play_sound("card_error", VolumePreset::SOUND);
+    card_retry_ms_[login_card_] = get_current_ms() + 3000;
 }
 
 void EntryScreen::on_card_login() {
@@ -917,6 +927,9 @@ std::optional<Screens> EntryScreen::update() {
     }
 
 #ifdef CARD_READER_ENABLED
+    if (global_data.config->network.online_play && global_data.config->card_reader.enabled) {
+        card_reader::reader_opener().replace_lost(card_reader_);
+    }
     if (!card_reader_) {
         if (auto opened = card_reader::reader_opener().take()) {
             card_reader_ = std::move(*opened);
@@ -941,6 +954,11 @@ std::optional<Screens> EntryScreen::update() {
 
         if (auto event = card_reader_->take_event(); accepts_card && event) {
             const auto& card_id = event->card.card_id;
+            if (const auto it = card_retry_ms_.find(card_id);
+                it != card_retry_ms_.end() && current_time >= it->second) {
+                card_retry_ms_.erase(it);
+                std::erase(used_cards_, card_id);
+            }
             if (!std::ranges::contains(used_cards_, card_id)) {
                 used_cards_.push_back(card_id);
                 card_reader_->set_accepting_cards(false);

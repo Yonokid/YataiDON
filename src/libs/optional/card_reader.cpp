@@ -545,6 +545,7 @@ namespace card_reader {
         reset_detection();
         stop_ = false;
         worker_ = std::thread([this] {
+            int failed = 0;
             while (!stop_) {
                 const auto generation = detection_generation();
                 std::optional<CardInfo> card;
@@ -555,6 +556,13 @@ namespace card_reader {
 
                 if (card && !stop_) {
                     report_card(*card, generation);
+                }
+
+                failed = poll_answered_ ? 0 : failed + 1;
+                if (failed >= MAX_FAILED_POLLS) {
+                    spdlog::error("The card reader does not answer any more");
+                    lost_ = true;
+                    return;
                 }
 
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -574,12 +582,15 @@ namespace card_reader {
             worker_.join();
         }
 
-        send_command(CMD_RADIO_OFF);
+        if (!lost_) {
+            send_command(CMD_RADIO_OFF);
+        }
         is_polling_ = false;
         reset_detection();
     }
 
     std::optional<CardInfo> CardReader::poll_blocking() {
+        poll_answered_ = false;
         if (!is_polling_ || serial_fd_ < 0) {
             return std::nullopt;
         }
@@ -628,6 +639,7 @@ namespace card_reader {
                 continue;
             }
 
+            poll_answered_ = true;
             uint8_t status = (*decoded)[4];
             if (status != 0) {
                 if (card_info_.valid) {
@@ -785,7 +797,7 @@ namespace card_reader {
             return;
         }
 
-        pending_ = std::async(std::launch::async, [port, baudrate, backend, device] -> std::unique_ptr<Reader> {
+        open_ = [port, baudrate, backend, device] -> std::unique_ptr<Reader> {
             if (backend == "libnfc") {
 #ifdef YATAIDON_HAS_LIBNFC
                 return open_libnfc_reader(device);
@@ -806,7 +818,22 @@ namespace card_reader {
             }
 
             return reader;
-        });
+        };
+        pending_ = std::async(std::launch::async, open_);
+    }
+
+    void ReaderOpener::replace_lost(std::unique_ptr<Reader>& reader) {
+        if (reader && reader->lost()) {
+            reader.reset();
+            searching_ = true;
+        } else if (reader) {
+            searching_ = false;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (searching_ && !pending_.valid() && now >= next_search_) {
+            next_search_ = now + std::chrono::seconds(5);
+            pending_ = std::async(std::launch::async, open_);
+        }
     }
 
     std::optional<std::unique_ptr<Reader>> ReaderOpener::take() {

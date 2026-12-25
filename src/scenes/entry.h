@@ -27,6 +27,7 @@
 
 #include <functional>
 #include <future>
+#include <map>
 
 enum class EntryState {
     SELECT_SIDE = 0,
@@ -89,10 +90,12 @@ private:
     double next_card_start_ms_ = 0;
 #endif
     std::vector<std::string> used_cards_; // held card must not log in twice
+    std::string login_card_;
     std::string title_card_hex_;          // card that came from the title screen
     std::string pending_card_hex_;        // scanned on title, consumed on first update
     bool local_login_ = false;            // Don pressed: scores.db only, never register
     bool login_ready_ = false;            // next join_player already logged in (Insert / auto login)
+    std::map<std::string, double> card_retry_ms_;
 
     std::unique_ptr<Chara3D> make_preview_chara(PlayerNum player_num);
     void reload_preview_chara(PlayerNum player_num);
@@ -122,6 +125,7 @@ private:
     void finish_slot(int slot, const PlayerData& pd);
     bool login_pending() const { return pending_login_.valid(); }
     void join_with_card(const std::string& card_hex);
+    void card_login_failed();
 
     std::unique_ptr<NameEntry> name_entry_;
     EntryState name_prev_state_ = EntryState::SELECT_SIDE;

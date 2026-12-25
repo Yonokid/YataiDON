@@ -58,7 +58,7 @@ namespace card_reader {
                 stop_ = false;
                 worker_ = std::thread([this] {
                     const nfc_modulation modulation{NMT_ISO14443A, NBR_106};
-                    bool reported_error = false;
+                    int failed = 0;
                     while (!stop_) {
                         const auto generation = detection_generation();
                         nfc_target target{};
@@ -83,13 +83,16 @@ namespace card_reader {
                         }
 
                         if (result < 0 && result != NFC_ETIMEOUT && !stop_) {
-                            if (!reported_error) {
+                            if (++failed == 1) {
                                 spdlog::warn("libnfc polling failed: {}", nfc_strerror(device_));
                             }
-
-                            reported_error = true;
+                            if (failed >= MAX_FAILED_POLLS) {
+                                spdlog::error("The NFC reader does not answer any more");
+                                lost_ = true;
+                                return;
+                            }
                         } else {
-                            reported_error = false;
+                            failed = 0;
                         }
 
                         // A target-selection timeout can mean that the card was removed.
