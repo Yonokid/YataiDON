@@ -145,6 +145,10 @@ std::optional<Screens> DanSelectScreen::tick_timer(double current_ms) {
         open_confirm(current_ms);
     }
     if (modifier_selector.has_value()) {
+        while (!modifier_selector->is_confirmed) {
+            modifier_selector->confirm();
+        }
+        scores_manager.save_player_data(dan_player_data);
         modifier_selector.reset();
     }
     confirm_index = CONFIRM_YES;
