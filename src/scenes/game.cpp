@@ -147,6 +147,9 @@ void GameScreen::initialize_song_movie() {
     if (global_data.config->video.song_videos && !parser->metadata.bgmovie.empty() &&
         fs::is_regular_file(parser->metadata.bgmovie)) {
         movie.emplace(parser->metadata.bgmovie);
+        if (!movie->is_playable()) {
+            movie.reset();
+        }
     }
 }
 

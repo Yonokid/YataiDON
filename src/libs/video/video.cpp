@@ -43,6 +43,7 @@ VideoPlayer::VideoPlayer(const fs::path& path) : is_finished_arr{false, false} {
             container.reset();
             return;
         }
+        video_stream->find_codec();
 
         if (audio_stream) {
             audio_s = audio.load_music_stream_memory(*audio_stream, "video_player");
@@ -227,6 +228,10 @@ void VideoPlayer::start(double current_ms) {
         start_ms.reset();
         is_finished_arr = {true, true};
     }
+}
+
+bool VideoPlayer::is_playable() const {
+    return is_static ? texture.has_value() : container != nullptr;
 }
 
 bool VideoPlayer::is_finished() const {

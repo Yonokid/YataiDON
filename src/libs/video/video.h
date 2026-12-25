@@ -69,6 +69,7 @@ public:
     ~VideoPlayer();
 
     void start(double current_ms);
+    bool is_playable() const;
     bool is_finished() const;
     bool is_started() const;
     void set_volume(float volume);
