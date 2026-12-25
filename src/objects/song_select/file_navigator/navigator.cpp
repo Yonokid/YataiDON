@@ -228,7 +228,9 @@ void Navigator::preload(std::vector<fs::path> songs_paths) {
     get_song_library_loader().start(songs_paths);
 
     for (const fs::path& root_path : songs_paths) {
-        for (const auto& entry : fs::directory_iterator(root_path)) {
+        std::error_code ec;
+        for (fs::directory_iterator it(root_path, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto& entry = *it;
             if (!fs::is_directory(entry) || !folder_scanner.has_def_file(entry.path())) {
                 continue;
             }
@@ -239,6 +241,9 @@ void Navigator::preload(std::vector<fs::path> songs_paths) {
             if (bd.collection == "FAVORITE" && !favorite_folder_path) {
                 favorite_folder_path = entry.path();
             }
+        }
+        if (ec) {
+            spdlog::warn("Cannot list song folder {}: {}", root_path.string(), ec.message());
         }
     }
     set_song_list_folders(favorite_folder_path.value_or(fs::path()), recent_folder_path.value_or(fs::path()));
