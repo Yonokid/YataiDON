@@ -24,7 +24,10 @@ static void init_player_diffs(SongSelectPlayer* p, SongBox* song) {
 
 void SongSelect2PScreen::handle_input_browsing(double current_ms) {
     SongSelectState s1 = player->handle_input_browsing(current_ms);
-    SongSelectState s2 = player_2->handle_input_browsing(current_ms);
+    SongSelectState s2 = SongSelectState::BROWSING;
+    if (s1 == SongSelectState::BROWSING && !navigator.is_processing && !navigator.diff_sort_ready()) {
+        s2 = player_2->handle_input_browsing(current_ms);
+    }
 
     if (s1 == SongSelectState::SONG_SELECTED) {
         if (auto* song = dynamic_cast<SongBox*>(navigator.get_current_item())) {
