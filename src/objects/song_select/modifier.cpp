@@ -38,6 +38,18 @@ void ModifierSelector::set_bool(int mod_index, bool value) {
     }
 }
 
+template<class T>
+static T* panel_animation(int id) {
+    if (tex.has_animation(id)) {
+        return tex.require_animation<T>(id, true);
+    }
+    auto* animation = dynamic_cast<T*>(tex.get_animation(id, std::string("song_select")));
+    if (!animation) {
+        throw std::runtime_error(std::format("Animation {} in screen song_select has an unexpected type", id));
+    }
+    return animation;
+}
+
 ModifierSelector::ModifierSelector(PlayerNum player_num, PlayerData* player) : player_num(player_num), player(player) {
     PlayerSoundScope audio_owner(player_num);
     static int next_instance_id = 0;
@@ -64,13 +76,13 @@ ModifierSelector::ModifierSelector(PlayerNum player_num, PlayerData* player) : p
         mod_names.emplace_back("neiro");
     }
 
-    blue_arrow_fade = tex.require_animation<FadeAnimation>(29, true);
-    blue_arrow_move = tex.require_animation<MoveAnimation>(30, true);
-    move = tex.require_animation<MoveAnimation>(28, true);
+    blue_arrow_fade = panel_animation<FadeAnimation>(29);
+    blue_arrow_move = panel_animation<MoveAnimation>(30);
+    move = panel_animation<MoveAnimation>(28);
     move_out = tex.has_animation(43) ? dynamic_cast<MoveAnimation*>(tex.get_animation(43, true)) : nullptr;
     move->start();
-    move_sideways = tex.require_animation<MoveAnimation>(31, true);
-    fade_sideways = tex.require_animation<FadeAnimation>(32, true);
+    move_sideways = panel_animation<MoveAnimation>(31);
+    fade_sideways = panel_animation<FadeAnimation>(32);
 
     audio.play_player_sound("voice_options_" + std::to_string(static_cast<int>(player_num)) + "p", player_num,
                             VolumePreset::VOICE);
