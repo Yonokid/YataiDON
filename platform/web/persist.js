@@ -15,6 +15,20 @@ function copyFile(from, to) {
     FS.writeFile(to, FS.readFile(from));
 }
 
+function claimSaving() {
+    if (!navigator.locks) return true;
+    return new Promise((resolve) => {
+        const wait = new AbortController();
+        setTimeout(() => wait.abort(), 2000);
+        navigator.locks
+            .request("yataidon-save", { signal: wait.signal }, () => {
+                resolve(true);
+                return new Promise(() => {});
+            })
+            .catch(() => resolve(false));
+    });
+}
+
 function persistSave() {
     PERSISTED.forEach(([file, name]) => copyFile(file, "/persist/" + name));
     FS.syncfs(false, (err) => err && console.warn("persist: save failed", err));
@@ -41,26 +55,32 @@ function addSongManifest() {
 
 if (!Module.replayId) {
     Module.preRun = Module.preRun || [];
-    Module.preRun.push(() => {
+    Module.preRun.push(async () => {
         FS.mkdir("/persist");
         FS.mount(IDBFS, {}, "/persist");
         FS.mkdirTree("/cache/songs");
         FS.mount(IDBFS, {}, "/cache/songs");
         addRunDependency("persist");
+        const maySave = await claimSaving();
         FS.syncfs(true, (err) => {
             if (err) {
                 console.warn("persist: load failed", err);
                 showNotice(
                     "Saved data could not be read. Nothing will be saved in this session.",
                 );
-            } else
+            } else {
                 PERSISTED.forEach(([file, name]) =>
                     copyFile("/persist/" + name, file),
                 );
+                if (!maySave)
+                    showNotice(
+                        "The game is already open in another tab. Nothing will be saved in this one.",
+                    );
+            }
             if (FS.analyzePath("/config.toml").exists) addSongManifest();
             else FS.writeFile("/config.toml", DEFAULT_CONFIG);
             removeRunDependency("persist");
-            if (err) return;
+            if (err || !maySave) return;
             setInterval(persistSave, SYNC_MS);
             document.addEventListener(
                 "visibilitychange",
