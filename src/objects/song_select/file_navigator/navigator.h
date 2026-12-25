@@ -125,6 +125,7 @@ private:
     void collapse_inline_now();
     void flush_pending_boxes();
     void exit_inline();
+    void close_open_song();
     void begin_inline_load();
     float slot_x(float offset) const;
     void update_genre_edges();

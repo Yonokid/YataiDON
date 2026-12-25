@@ -967,6 +967,12 @@ BoxDef Navigator::parse_box_def_uncached(const fs::path& path) {
     return parse_navigation_box_def(path, global_data.config->general.language);
 }
 
+void Navigator::close_open_song() {
+    if (open_index >= 0 && open_index < std::ssize(items) && dynamic_cast<SongBox*>(items[open_index].get())) {
+        items[open_index]->close_box();
+    }
+}
+
 void Navigator::exit_inline() {
     if (!inline_state) {
         return;
@@ -1011,6 +1017,7 @@ void Navigator::begin_inline_load() {
 
 // NOLINTNEXTLINE(performance-unnecessary-value-param): setup_back_box can destroy the item owning the argument.
 void Navigator::load_current_directory(const fs::path path) {
+    close_open_song();
     BoxDef box_def = parse_box_def(path);
     bool has_children = folder_scanner.has_child_folders(path);
 
@@ -1194,6 +1201,7 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
         return false;
     }
 
+    close_open_song();
     cancel_loading();
     is_inline = false;
     inline_state.reset();
@@ -1685,6 +1693,7 @@ void Navigator::update(double current_ms) {
 
         if (all_done) {
             pending_inline_folder = nullptr;
+            close_open_song();
             items.erase(items.begin() + state.first_song_index, items.begin() + end);
             items.erase(items.begin() + state.folder_index);
             items.insert(items.begin() + state.folder_index, std::move(state.saved_folder_box));
