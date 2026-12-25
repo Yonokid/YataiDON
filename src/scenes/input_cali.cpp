@@ -1,6 +1,7 @@
 #include "input_cali.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "../libs/input/input.h"
 
@@ -34,6 +35,7 @@ LEVEL:1
 1111,
 1110,
 #END)TJA";
+static constexpr double CALIBRATION_BEAT_MS = 60000.0 / 150.0;
 static constexpr double NO_AUTOPLAY_HIT_YET = -1e18;
 
 std::string_view InputCaliScreen::builtin_chart() const {
@@ -84,7 +86,7 @@ std::optional<Screens> InputCaliScreen::update() {
     if ((is_l_don_pressed() || is_r_don_pressed()) && !players.empty() && players[0] &&
         players[0]->last_note_hit != NO_AUTOPLAY_HIT_YET) {
         double current_ms = get_current_ms();
-        double latency = players[0]->last_note_hit - current_ms;
+        double latency = std::remainder(players[0]->last_note_hit - current_ms, CALIBRATION_BEAT_MS);
         latencies.push_back(latency);
         size_t n = latencies.size();
         std::ranges::sort(latencies);
