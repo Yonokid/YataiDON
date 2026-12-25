@@ -102,7 +102,9 @@ namespace online_songs {
             }
             if (!ok) {
                 fs::remove(tmp, ec);
-                spdlog::warn("Online songs: could not download {}", url);
+                if (!stop.stop_requested()) {
+                    spdlog::warn("Online songs: could not download {}", url);
+                }
             }
             return ok;
         }

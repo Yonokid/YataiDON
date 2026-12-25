@@ -155,6 +155,7 @@ private:
 public:
     TouchInput touch_input() const override { return TouchInput::SCREEN; }
     SongFilesScreen() : Screen("song_files") {}
+    ~SongFilesScreen() override { job_stop.request_stop(); }
 
     void on_screen_start() override;
     Screens on_screen_end(Screens next_screen) override;
