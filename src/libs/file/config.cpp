@@ -512,12 +512,21 @@ void save_config(const Config& config) {
     }
 
     std::error_code ec;
-    // std::filesystem::rename replacing an existing destination is only
-    // guaranteed on POSIX; on Windows it commonly fails when config_path
-    // already exists, so remove it first (best-effort).
-    std::error_code pre_rm_ec;
-    fs::remove(config_path, pre_rm_ec);
     fs::rename(tmp_path, config_path, ec);
+    if (ec) {
+        // Some consoles cannot rename onto an existing file
+        fs::path old_path = config_path;
+        old_path += ".old";
+        std::error_code old_ec;
+        fs::remove(old_path, old_ec);
+        fs::rename(config_path, old_path, old_ec);
+        fs::rename(tmp_path, config_path, ec);
+        if (ec) {
+            fs::rename(old_path, config_path, old_ec);
+        } else {
+            fs::remove(old_path, old_ec);
+        }
+    }
     if (ec) {
         spdlog::error("Failed to save config.toml: {}", ec.message());
         std::error_code rm_ec;
