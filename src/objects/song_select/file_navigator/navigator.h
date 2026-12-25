@@ -170,8 +170,8 @@ public:
     void apply_diff_sort(int course, int level, int order = 1);
     void cancel_diff_sort();
     void load_current_directory(fs::path path);
-    bool close_folder(); // false: not inside one
-    // folder: the inline-open folder whose songs are boxes[first, first + count), drawn inside its genre frame
+    void refresh();
+    bool close_folder();
     void show_remote(std::vector<std::unique_ptr<BaseBox>> boxes, int cursor,
                      std::unique_ptr<FolderBox> folder = nullptr, int first = 0, int count = 0);
     void end_remote();

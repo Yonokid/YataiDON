@@ -1102,6 +1102,25 @@ void Navigator::load_current_directory(const fs::path path) {
     request_directory(path);
 }
 
+void Navigator::refresh() {
+    if (is_processing) {
+        return;
+    }
+    close_open_song();
+    collapse_inline_now();
+    if (const BaseBox* box = get_current_item()) {
+        restore_cursor_path = box->path;
+    }
+
+    const bool in_folder = !items.empty() && dynamic_cast<BackBox*>(items.front().get());
+    if (!in_folder && (current_path.empty() || std::ranges::contains(root_paths, current_path))) {
+        load_all_roots();
+        return;
+    }
+    clear_directory_state();
+    request_directory(current_path);
+}
+
 bool Navigator::close_folder() {
     if (is_inline) {
         exit_inline();

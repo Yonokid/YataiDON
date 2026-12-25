@@ -296,8 +296,9 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
     float wheel = mouse_wheel();
 
     if (key_pressed(SDL_SCANCODE_F5)) {
-        navigator.load_current_directory(navigator.current_path);
+        navigator.refresh();
         notify("Song list refreshed");
+        return SongSelectState::BROWSING;
     }
 
     constexpr double BIG_KAT_MS = 30.0;
