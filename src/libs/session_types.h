@@ -138,6 +138,7 @@ struct DanResultData {
     std::vector<DanResultExam> exam_data;
     int odai_result = -1;
     bool skipped = false; // the player skipped out: nothing is recorded
+    bool auto_play = false;
 };
 
 struct ResultData {

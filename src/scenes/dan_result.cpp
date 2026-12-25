@@ -126,6 +126,9 @@ void DanResultScreen::apply_reward() {
     if (rd.skipped) {
         return; // skipped out: the cabinet records nothing
     }
+    if (rd.auto_play) {
+        return;
+    }
 
     const std::string pid = get_player_id(global_data.player_num);
     const std::string course_id = dan_course_id(rd.course.songs, rd.course.exams);
