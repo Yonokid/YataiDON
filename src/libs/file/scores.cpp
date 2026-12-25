@@ -713,25 +713,30 @@ void ScoresManager::add_path_binding(const fs::path& path, const std::array<std:
     }
 }
 
+std::optional<fs::path> ScoresManager::find_existing_path(const std::unordered_map<std::string, fs::path>& paths,
+                                                          const std::string& hash) {
+    fs::path path;
+    {
+        std::scoped_lock lock(maps_mutex);
+        auto it = paths.find(hash);
+        if (it == paths.end()) {
+            return std::nullopt;
+        }
+        path = it->second;
+    }
+    std::error_code ec;
+    return fs::exists(path, ec) ? std::optional(path) : std::nullopt;
+}
+
 std::optional<fs::path> ScoresManager::get_path_by_hash(const std::string& single_hash) {
     if (single_hash.empty()) {
         return std::nullopt;
     }
-    std::scoped_lock lock(maps_mutex);
-    auto it = single_hash_to_path.find(single_hash);
-    if (it != single_hash_to_path.end()) {
-        return it->second;
-    }
-    return std::nullopt;
+    return find_existing_path(single_hash_to_path, single_hash);
 }
 
 std::optional<fs::path> ScoresManager::get_path_by_diff_hash(const std::string& diff_hash) {
-    std::scoped_lock lock(maps_mutex);
-    auto it = diff_hash_to_path.find(diff_hash);
-    if (it != diff_hash_to_path.end()) {
-        return it->second;
-    }
-    return std::nullopt;
+    return find_existing_path(diff_hash_to_path, diff_hash);
 }
 
 std::vector<std::string> ScoresManager::diff_hashes() {
