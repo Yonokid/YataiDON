@@ -582,6 +582,7 @@ void SongSelectPlayer::confirm_on_timeout() {
     // the cursor may rest on back or an option slot
     if (selected_difficulty < Difficulty::EASY || !std::ranges::contains(curr_diffs, selected_difficulty)) {
         selected_difficulty = curr_diffs.front();
+        apply_ura_mode();
     }
     audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
     voice_played = true;
@@ -785,6 +786,7 @@ void SongSelectPlayer::navigate_difficulty_right() {
                (selected_difficulty == Difficulty::MODIFIER && !neiro_slot_used())) {
         prev_diff = selected_difficulty;
         selected_difficulty = curr_diffs.front();
+        apply_ura_mode();
         diff_selector_move_2->start();
         diff_selector_move_1->start();
     } else if (selected_difficulty == Difficulty::MODIFIER || selected_difficulty == Difficulty::BACK) {
@@ -795,7 +797,14 @@ void SongSelectPlayer::navigate_difficulty_right() {
         prev_diff = selected_difficulty;
         auto it = std::ranges::find(curr_diffs, selected_difficulty);
         selected_difficulty = *std::next(it);
+        apply_ura_mode();
         diff_selector_move_1->start();
+    }
+}
+
+void SongSelectPlayer::apply_ura_mode() {
+    if (is_ura && selected_difficulty == Difficulty::ONI && std::ranges::contains(curr_diffs, Difficulty::URA)) {
+        selected_difficulty = Difficulty::URA;
     }
 }
 
