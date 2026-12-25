@@ -122,6 +122,7 @@ private:
     std::map<std::tuple<std::string, int, std::string>, Score, std::less<>> score_cache;
     std::map<std::pair<std::string, std::string>, int> play_count_cache; // (diff hash, player_id) -> plays
     void load_score_cache();
+    void recover_access_code(const std::string& access_code);
     std::optional<fs::path> find_existing_path(const std::unordered_map<std::string, fs::path>& paths,
                                                const std::string& hash);
     // guest seats (is_guest_id): player data lives here for the credit, scores.db is never touched

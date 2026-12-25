@@ -295,6 +295,37 @@ static bool update_tables(sqlite3* db_fsd, int version) {
         run_migration("PRAGMA user_version = 10;");
     }
 
+    const std::pair<std::string, std::string> corrections[] = {
+        {"player_id INTEGER PRIMARY KEY AUTOINCREMENT", "player_id TEXT PRIMARY KEY"},
+        {"player_id INTEGER", "player_id TEXT"},
+    };
+    for (const std::string table : {"players", "scores"}) {
+        std::string sql;
+        sqlite3_stmt* stmt;
+        if (sqlite3_prepare_v2(db_fsd, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?;", -1, &stmt,
+                               nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(stmt, 1, table.c_str(), -1, SQLITE_STATIC);
+            if (sqlite3_step(stmt) == SQLITE_ROW) {
+                sql = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
+            }
+            sqlite3_finalize(stmt);
+        }
+        const std::string old_sql = sql;
+        for (const auto& [from, to] : corrections) {
+            if (const size_t at = sql.find(from); at != std::string::npos) {
+                sql.replace(at, from.size(), to);
+            }
+        }
+        if (sql == old_sql) {
+            continue;
+        }
+        spdlog::info("ScoresManager: rebuilding table {}", table);
+        sql.replace(sql.find(table), table.size(), table + "_new");
+        sql += std::format(
+            "; INSERT INTO {0}_new SELECT * FROM {0}; DROP TABLE {0}; ALTER TABLE {0}_new RENAME TO {0};", table);
+        run_migration(sql.c_str());
+    }
+
     ensure_dan_table(db_fsd);
 
     // Default player "1" (2P placeholder): Kat-chan, 2P chara colors, 2P title color. Only touches the untouched
@@ -988,6 +1019,31 @@ void ScoresManager::remap_hashes(const std::unordered_map<std::string, std::stri
     load_score_cache();
 }
 
+// Rows that were saved for an account while player_id was an INTEGER column: the code lost its leading zero there, or
+// it became a floating point number such as 3.75918462039572e+19.
+void ScoresManager::recover_access_code(const std::string& access_code) {
+    int recovered = 0;
+    // The profile comes last: only an account without one is looked for, so a recovery that was cut short runs again.
+    for (const char* table : {"scores", "players"}) {
+        const std::string query = std::format("UPDATE {} SET player_id = ?1 WHERE player_id = ltrim(?1, '0') OR "
+                                              "(player_id GLOB '*e+*' AND abs(player_id / ?1 - 1) < 1e-14);",
+                                              table);
+        sqlite3_stmt* stmt;
+        if (sqlite3_prepare_v2(db_fsd, query.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
+            continue;
+        }
+        sqlite3_bind_text(stmt, 1, access_code.c_str(), -1, SQLITE_STATIC);
+        if (sqlite3_step(stmt) == SQLITE_DONE) {
+            recovered += sqlite3_changes(db_fsd);
+        }
+        sqlite3_finalize(stmt);
+    }
+    if (recovered > 0) {
+        spdlog::info("Recovered {} rows of an account from an old database", recovered);
+        load_score_cache();
+    }
+}
+
 std::optional<PlayerData> ScoresManager::get_player_data(const std::string& player_id) {
     if (is_guest_id(player_id)) {
         auto [it, fresh] = guest_data.try_emplace(player_id);
@@ -1021,6 +1077,9 @@ std::optional<PlayerData> ScoresManager::get_player_data(const std::string& play
 
     if (sqlite3_step(stmt) != SQLITE_ROW) {
         sqlite3_finalize(stmt);
+        if (player_id.size() == 20) {
+            recover_access_code(player_id);
+        }
 
         // Player not found â€” insert a default row with the requested player_id
         sqlite3_stmt* ins;
