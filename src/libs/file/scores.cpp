@@ -1119,6 +1119,11 @@ void ScoresManager::clear_guests() {
 }
 
 void ScoresManager::save_player_data(const PlayerData& player) {
+    for (PlayerData* cached : {&player_1_data, &player_2_data}) {
+        if (cached->player_id == player.player_id) {
+            *cached = player;
+        }
+    }
     if (is_guest_id(player.player_id)) {
         guest_data[player.player_id] = player;
         return;
