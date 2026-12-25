@@ -248,7 +248,7 @@ void GameScreen::start_song(double chart_ms) {
             spdlog::info("Song started at {}", chart_ms);
         }
         if (movie.has_value()) {
-            movie->start(get_current_ms());
+            movie->start(chart_ms);
             movie->set_volume(0.0);
         }
         song_started = true;
@@ -335,6 +335,9 @@ void GameScreen::resume_playback(std::optional<double> chart_ms) {
     double current_ms = get_current_ms();
 
     if (chart_ms) {
+        if (movie.has_value() && movie->is_started() && *chart_ms < clock.position()) {
+            movie->start(audio_start_ms());
+        }
         clock.seek(current_ms, *chart_ms);
         paused_audio_time = static_cast<float>(std::max(0.0, (*chart_ms - audio_start_ms()) / 1000.0));
         song_started = true;
@@ -483,7 +486,7 @@ std::optional<Screens> GameScreen::global_keys() {
 
 void GameScreen::update_background(double current_ms) {
     if (movie.has_value()) {
-        movie->update(current_ms);
+        movie->update(clock.position());
     } else {
         bpm = players[0]->bpm;
         if (background.has_value()) {
