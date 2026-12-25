@@ -890,6 +890,10 @@ static int game_main(int argc, char* argv[]) {
         run_frame();
     }
 
+    if (L.current_screen == Screens::SETTINGS) {
+        SettingsScreen::save();
+    }
+
     shutdown_midi_input();
     input_thread_running = false;
     if (input_thread.joinable()) {

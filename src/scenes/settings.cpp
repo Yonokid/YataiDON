@@ -52,11 +52,15 @@ void SettingsScreen::on_screen_start() {
     screen_init = true;
 }
 
-Screens SettingsScreen::on_screen_end(Screens next_screen) {
+void SettingsScreen::save() {
     save_config(*global_data.config);
     scores_manager.save_player_data(scores_manager.player_1_data);
     scores_manager.save_player_data(scores_manager.player_2_data);
     spdlog::info("Settings saved");
+}
+
+Screens SettingsScreen::on_screen_end(Screens next_screen) {
+    save();
 
     hide_cursor();
 

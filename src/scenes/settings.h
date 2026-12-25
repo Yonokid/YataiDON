@@ -47,6 +47,8 @@ public:
     TouchInput touch_input() const override { return TouchInput::SCREEN; }
     SettingsScreen() : Screen("settings") {}
 
+    static void save();
+
     void on_screen_start() override;
     Screens on_screen_end(Screens next_screen) override;
     std::optional<Screens> update() override;
