@@ -13,6 +13,7 @@
 #include "../parsers/song_parser.h"
 
 static void ensure_dan_table(sqlite3* db);
+static bool update_tables(sqlite3* db_fsd, int version);
 
 ScoresManager::ScoresManager(const fs::path& db_path) {
     if (sqlite3_open(db_path.string().c_str(), &db_fsd) != SQLITE_OK) {
@@ -20,6 +21,11 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
         sqlite3_close(db_fsd);
         db_fsd = nullptr;
         throw std::runtime_error("Failed to open database: " + err);
+    }
+
+    const bool can_update = sqlite3_exec(db_fsd, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) == SQLITE_OK;
+    if (!can_update) {
+        spdlog::error("ScoresManager: cannot update the database: {}", sqlite3_errmsg(db_fsd));
     }
 
     sqlite3_stmt* version_stmt = nullptr;
@@ -35,6 +41,18 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
     int version = sqlite3_column_int(version_stmt, 0);
     sqlite3_finalize(version_stmt);
 
+    if (can_update &&
+        (!update_tables(db_fsd, version) || sqlite3_exec(db_fsd, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK)) {
+        spdlog::error("ScoresManager: update failed, the database stays at version {}: {}", version,
+                      sqlite3_errmsg(db_fsd));
+        sqlite3_exec(db_fsd, "ROLLBACK;", nullptr, nullptr, nullptr);
+    }
+
+    load_score_cache();
+}
+
+static bool update_tables(sqlite3* db_fsd, int version) {
+    bool migrations_ok = true;
     std::string create_players = "CREATE TABLE IF NOT EXISTS players"
                                  "(player_id TEXT PRIMARY KEY,"
                                  "created_at DATETIME DEFAULT CURRENT_TIMESTAMP,"
@@ -93,30 +111,37 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
     if (sqlite3_exec(db_fsd, create_players.c_str(), nullptr, nullptr, &errmsg) != SQLITE_OK) {
         spdlog::error("Failed to create players table: {}", errmsg);
         sqlite3_free(errmsg);
+        migrations_ok = false;
     }
     if (sqlite3_exec(db_fsd, create_songs.c_str(), nullptr, nullptr, &errmsg) != SQLITE_OK) {
         spdlog::error("Failed to create songs table: {}", errmsg);
         sqlite3_free(errmsg);
+        migrations_ok = false;
     }
     if (sqlite3_exec(db_fsd, create_scores.c_str(), nullptr, nullptr, &errmsg) != SQLITE_OK) {
         spdlog::error("Failed to create scores table: {}", errmsg);
         sqlite3_free(errmsg);
+        migrations_ok = false;
     }
 
-    auto run_migration = [&](const char* sql) -> bool {
+    auto run_migration = [&](const char* sql) {
+        if (sqlite3_get_autocommit(db_fsd)) {
+            migrations_ok =
+                false;
+            return;
+        }
         char* mig_errmsg = nullptr;
         if (sqlite3_exec(db_fsd, sql, nullptr, nullptr, &mig_errmsg) == SQLITE_OK) {
-            return true;
+            return;
         }
         bool duplicate_column = mig_errmsg && std::string(mig_errmsg).contains("duplicate column");
         if (!duplicate_column) {
             spdlog::error("ScoresManager migration failed: {} ({})", mig_errmsg ? mig_errmsg : "?", sql);
         }
         sqlite3_free(mig_errmsg);
-        return duplicate_column;
+        migrations_ok &= duplicate_column;
     };
 
-    bool migrations_ok = true;
     if (version < 2) {
         const char* migrations[] = {
             "ALTER TABLE players ADD COLUMN modifier_auto BOOL NOT NULL DEFAULT 0;",
@@ -142,15 +167,13 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
             "ALTER TABLE players ADD COLUMN chara_acce_index INTEGER NOT NULL DEFAULT 0;",
         };
         for (const char* sql : migrations) {
-            if (!run_migration(sql)) {
-                migrations_ok = false;
-            }
+            run_migration(sql);
         }
     }
     run_migration("ALTER TABLE scores ADD COLUMN played_at INTEGER NOT NULL DEFAULT 0;");
 
-    if (version < 4 && !run_migration("ALTER TABLE scores ADD COLUMN modifiers TEXT NOT NULL DEFAULT '{}';")) {
-        migrations_ok = false;
+    if (version < 4) {
+        run_migration("ALTER TABLE scores ADD COLUMN modifiers TEXT NOT NULL DEFAULT '{}';");
     }
 
     // Migration v5: Convert integer player_ids to string access codes
@@ -212,25 +235,11 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
                     if (sqlite3_prepare_v2(db_fsd, check_exist, -1, &check_stmt, nullptr) == SQLITE_OK) {
                         sqlite3_bind_text(check_stmt, 1, new_id.c_str(), -1, SQLITE_TRANSIENT);
                         if (sqlite3_step(check_stmt) != SQLITE_ROW) {
-
-                            // Update players table - use old_id_text for WHERE clause
-                            const char* update_player = "UPDATE players SET player_id = ? WHERE player_id = ?;";
-                            sqlite3_stmt* update_stmt;
-                            if (sqlite3_prepare_v2(db_fsd, update_player, -1, &update_stmt, nullptr) == SQLITE_OK) {
-                                sqlite3_bind_text(update_stmt, 1, new_id.c_str(), -1, SQLITE_TRANSIENT);
-                                sqlite3_bind_text(update_stmt, 2, old_id_text, -1, SQLITE_TRANSIENT);
-                                sqlite3_step(update_stmt);
-                                sqlite3_finalize(update_stmt);
-                            }
-
-                            // Update scores table
-                            const char* update_scores = "UPDATE scores SET player_id = ? WHERE player_id = ?;";
-                            if (sqlite3_prepare_v2(db_fsd, update_scores, -1, &update_stmt, nullptr) == SQLITE_OK) {
-                                sqlite3_bind_text(update_stmt, 1, new_id.c_str(), -1, SQLITE_TRANSIENT);
-                                sqlite3_bind_text(update_stmt, 2, old_id_text, -1, SQLITE_TRANSIENT);
-                                sqlite3_step(update_stmt);
-                                sqlite3_finalize(update_stmt);
-                            }
+                            // Both ids have digits only. Use old_id_text for the WHERE clauses
+                            run_migration(std::format("UPDATE players SET player_id = '{0}' WHERE player_id = '{1}';"
+                                                      "UPDATE scores SET player_id = '{0}' WHERE player_id = '{1}';",
+                                                      new_id, old_id_text)
+                                              .c_str());
                         }
                         sqlite3_finalize(check_stmt);
                     }
@@ -246,28 +255,14 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
                 "= '1' AND username = 'Kat-chan';";
             run_migration(ensure_defaults);
         }
-
-        if (migrations_ok) {
-            sqlite3_exec(db_fsd, "PRAGMA user_version = 5;", nullptr, nullptr, nullptr);
-        } else {
-            spdlog::error("ScoresManager: migration v5 failed, not raising user_version");
-        }
     }
 
     // Migration v6: access codes went from 24 to 20 digits (server dropped the 4 leading digits).
     if (version < 6) {
-        bool ok = run_migration("BEGIN;"
-                                "UPDATE OR IGNORE players SET player_id = substr(player_id, 5) WHERE LENGTH(player_id) "
-                                "= 24 AND player_id NOT GLOB '*[^0-9]*';"
-                                "UPDATE scores SET player_id = substr(player_id, 5) WHERE LENGTH(player_id) = 24 AND "
-                                "player_id NOT GLOB '*[^0-9]*';"
-                                "COMMIT;");
-        if (ok) {
-            sqlite3_exec(db_fsd, "PRAGMA user_version = 6;", nullptr, nullptr, nullptr);
-        } else {
-            sqlite3_exec(db_fsd, "ROLLBACK;", nullptr, nullptr, nullptr);
-            spdlog::error("ScoresManager: migration v6 failed, not raising user_version");
-        }
+        run_migration("UPDATE OR IGNORE players SET player_id = substr(player_id, 5) WHERE LENGTH(player_id) "
+                      "= 24 AND player_id NOT GLOB '*[^0-9]*';"
+                      "UPDATE scores SET player_id = substr(player_id, 5) WHERE LENGTH(player_id) = 24 AND "
+                      "player_id NOT GLOB '*[^0-9]*';");
     }
 
     run_migration("ALTER TABLE players ADD COLUMN modifier_skip BOOL NOT NULL DEFAULT 0;");
@@ -276,27 +271,28 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
     run_migration("ALTER TABLE players ADD COLUMN ai_intro_seen BOOL NOT NULL DEFAULT 0;");
 
     // Migration v7: dan_results (one best-of row per course title) replaced by dan_scores (attempt history).
-    if (version < 7 && run_migration("DROP TABLE IF EXISTS dan_results;")) {
-        sqlite3_exec(db_fsd, "PRAGMA user_version = 7;", nullptr, nullptr, nullptr);
+    if (version < 7) {
+        run_migration("DROP TABLE IF EXISTS dan_results;");
     }
 
     // Migration v8: dan costumes moved to the end of the costume list.
-    if (version < 8 && run_migration("UPDATE players SET chara_cos_index = CASE "
-                                     "WHEN chara_cos_index BETWEEN 36 AND 61 THEN chara_cos_index + 109 "
-                                     "WHEN chara_cos_index BETWEEN 62 AND 170 THEN chara_cos_index - 26 "
-                                     "ELSE chara_cos_index END;")) {
-        sqlite3_exec(db_fsd, "PRAGMA user_version = 8;", nullptr, nullptr, nullptr);
+    if (version < 8) {
+        run_migration("UPDATE players SET chara_cos_index = CASE "
+                      "WHEN chara_cos_index BETWEEN 36 AND 61 THEN chara_cos_index + 109 "
+                      "WHEN chara_cos_index BETWEEN 62 AND 170 THEN chara_cos_index - 26 "
+                      "ELSE chara_cos_index END;");
     }
 
     // Migration v9: song-select player board colour (0-4 = kantan..ura), picked on the site.
-    if (version < 9 && run_migration("ALTER TABLE players ADD COLUMN player_board INTEGER NOT NULL DEFAULT 3;")) {
-        sqlite3_exec(db_fsd, "PRAGMA user_version = 9;", nullptr, nullptr, nullptr);
+    if (version < 9) {
+        run_migration("ALTER TABLE players ADD COLUMN player_board INTEGER NOT NULL DEFAULT 3;");
     }
 
     // Migration v10: Don medal balance + the cap the server reports, for the song-select medal chip.
-    if (version < 10 && run_migration("ALTER TABLE players ADD COLUMN don_medals INTEGER NOT NULL DEFAULT 0;") &&
-        run_migration("ALTER TABLE players ADD COLUMN medals_max INTEGER NOT NULL DEFAULT 10000;")) {
-        sqlite3_exec(db_fsd, "PRAGMA user_version = 10;", nullptr, nullptr, nullptr);
+    if (version < 10) {
+        run_migration("ALTER TABLE players ADD COLUMN don_medals INTEGER NOT NULL DEFAULT 0;");
+        run_migration("ALTER TABLE players ADD COLUMN medals_max INTEGER NOT NULL DEFAULT 10000;");
+        run_migration("PRAGMA user_version = 10;");
     }
 
     ensure_dan_table(db_fsd);
@@ -310,7 +306,7 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
         "'Kat-chan');",
         nullptr, nullptr, nullptr);
 
-    load_score_cache();
+    return migrations_ok;
 }
 
 ScoresManager::~ScoresManager() {
