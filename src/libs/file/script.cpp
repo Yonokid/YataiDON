@@ -1040,6 +1040,14 @@ void ScriptManager::register_lua_bindings() {
 
     tex.set_function("player_num", [] -> int { return static_cast<int>(global_data.player_num); });
 
+    // speed (x10), doron, abekobe, random, shinuchi
+    tex.set_function("player_modifiers", [](int player_num) {
+        const Modifiers m = player_data_to_modifiers(
+            scores_manager.get_player_data(get_player_id(static_cast<PlayerNum>(player_num))).value_or(PlayerData{}));
+        return std::make_tuple(m.speed, m.display, m.inverse, m.random,
+                               global_data.config->general.score_method == ScoreMethod::SHINUCHI);
+    });
+
     tex.set_function("record_counts", [](int player_num, int min_course, sol::optional<int> max_course) -> sol::table {
         const auto& net = global_data.config->network;
         const RecordCounts rc = scores_manager.get_record_counts(
