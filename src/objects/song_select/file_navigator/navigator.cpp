@@ -1200,17 +1200,18 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
     } synchronous(synchronous_load);
 
     std::vector<fs::path> chain;
-    fs::path cur = song_path.parent_path();
+    fs::path cur = song_path;
     while (true) {
         fs::path folder = navigation_scan::find_box_def_folder(cur);
-        if (folder.empty()) {
+        const bool is_root = std::ranges::contains(root_paths, folder);
+        if (folder.empty() || (is_root && !chain.empty())) {
             break;
         }
         chain.push_back(folder);
-        if (std::ranges::contains(root_paths, folder.parent_path())) {
+        if (is_root || std::ranges::contains(root_paths, folder.parent_path())) {
             break;
         }
-        cur = folder.parent_path();
+        cur = folder;
     }
     if (chain.empty()) {
         spdlog::warn("jump_to_song: could not resolve a genre folder for {}", song_path.string());
@@ -1245,7 +1246,13 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
         flush_pending_boxes();
     };
 
-    load_full(chain.front().parent_path());
+    const bool at_the_top = std::ranges::contains(root_paths, chain.front());
+    if (at_the_top || (root_paths.size() > 1 && std::ranges::contains(root_paths, chain.front().parent_path()))) {
+        load_all_roots();
+        flush_pending_boxes();
+    } else {
+        load_full(chain.front().parent_path());
+    }
     for (size_t i = 0; i + 1 < chain.size(); i++) {
         load_full(chain[i]);
     }
@@ -1253,9 +1260,9 @@ bool Navigator::jump_to_song_path(const fs::path& song_path) {
     fs::path final_folder = chain.back();
     bool final_has_children = folder_scanner.has_child_folders(final_folder);
 
-    if (final_has_children || items.empty()) {
+    if (!at_the_top && (final_has_children || items.empty())) {
         load_full(final_folder);
-    } else {
+    } else if (!at_the_top) {
         int folder_index = -1;
         for (int i = 0; i < std::ssize(items); i++) {
             if (items[i]->path == final_folder) {
