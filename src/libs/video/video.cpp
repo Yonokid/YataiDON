@@ -159,7 +159,11 @@ void VideoPlayer::decode_loop() {
 }
 
 void VideoPlayer::stop_decode_thread() {
-    decode_stop.store(true);
+    {
+        // Without the lock the flag can change between the thread's check and its wait, which then never ends
+        std::scoped_lock lock(queue_mutex);
+        decode_stop.store(true);
+    }
     queue_cv.notify_all();
     if (decode_thread.joinable()) {
         decode_thread.join();
