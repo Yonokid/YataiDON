@@ -163,6 +163,8 @@ void SongSelectPlayer::init_diff_cursor() {
         song->is_ura = is_ura;
     }
 
+    selected_difficulty = Difficulty::BACK;
+    prev_diff = Difficulty::BACK;
     int last = global_data.last_difficulty[static_cast<int>(player_num)];
     if (last < static_cast<int>(Difficulty::EASY)) {
         return;
