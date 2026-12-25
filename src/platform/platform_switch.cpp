@@ -218,7 +218,7 @@ int platform_run_main(int (*game_main)(int, char**), int argc, char** argv) {
         std::filesystem::create_directories(cache);
         // A terminated homebrew process cannot leave a live SQLite owner.
         // rmdir only removes empty lock directories, never database contents.
-        for (const char* name : {"scores.db.lock", "scores_gen3.db.lock", "scores_pytaiko.db.lock"}) {
+        for (const char* name : {"scores.db.lock", "scores_gen3.db.lock"}) {
             rmdir((root / name).c_str());
         }
         if (setenv("MESA_SHADER_CACHE_DIR", cache.string().c_str(), 1) != 0) {

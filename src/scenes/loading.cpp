@@ -199,11 +199,6 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
         scores_manager.commit();
         spdlog::info("Song scan: {} files, {} from cache, {} parsed", songs.size(), cache_hits.load(), fresh.size());
 
-        if (fs::exists(fs::path("scores_pytaiko.db"))) {
-            scores_manager.py_taiko_import(fs::path("scores_pytaiko.db"));
-            fs::remove(fs::path("scores_pytaiko.db"));
-        }
-
         if (populate_library) {
             get_song_library().finish_loading();
         }

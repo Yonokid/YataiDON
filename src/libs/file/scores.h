@@ -138,7 +138,6 @@ public:
     ~ScoresManager();
     ScoresManager(const ScoresManager&) = delete;
     ScoresManager& operator=(const ScoresManager&) = delete;
-    void py_taiko_import(const fs::path& old_db_path);
     void export_to_hiroba(const std::string& access_code, const std::string& player_id);
 
     int apply_remote_scores(const std::vector<RemoteScore>& scores, const std::string& player_id);
