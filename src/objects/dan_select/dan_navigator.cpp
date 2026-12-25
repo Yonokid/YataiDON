@@ -476,8 +476,8 @@ std::vector<DanBoxData> DanNavigator::scan_roots(const std::vector<fs::path>& ro
 
     struct Cached {
         std::vector<std::pair<fs::path, fs::file_time_type>> signature;
-        size_t library_size = 0;
-        std::string language; // song titles are read in the UI language
+        std::weak_ptr<const SongIndex> library;
+        std::string language;                   // song titles are read in the UI language
         std::vector<DanBoxData> data;
     };
     static std::mutex cache_mutex;
@@ -496,13 +496,13 @@ std::vector<DanBoxData> DanNavigator::scan_roots(const std::vector<fs::path>& ro
         std::error_code ec;
         signature.emplace_back(json, fs::last_write_time(json, ec));
     }
-    const size_t library_size = get_song_library().song_file_count();
+    const std::shared_ptr<const SongIndex> library = get_song_library().snapshot();
     const std::string language = global_data.config ? global_data.config->general.language : std::string();
 
     {
         std::scoped_lock lock(cache_mutex);
         if (auto it = cache.find(roots); it != cache.end() && it->second.signature == signature &&
-                                         it->second.library_size == library_size && it->second.language == language) {
+                                         it->second.library.lock() == library && it->second.language == language) {
             return it->second.data;
         }
     }
@@ -512,7 +512,7 @@ std::vector<DanBoxData> DanNavigator::scan_roots(const std::vector<fs::path>& ro
         return data;
     }
     std::scoped_lock lock(cache_mutex);
-    cache[roots] = Cached{std::move(signature), library_size, language, data};
+    cache[roots] = Cached{std::move(signature), library, language, data};
     return data;
 }
 
