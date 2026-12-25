@@ -40,14 +40,19 @@ if (!Module.replayId) {
         FS.mount(IDBFS, {}, "/cache/songs");
         addRunDependency("persist");
         FS.syncfs(true, (err) => {
-            if (err) console.warn("persist: load failed", err);
-            else
+            if (err) {
+                console.warn("persist: load failed", err);
+                showNotice(
+                    "Saved data could not be read. Nothing will be saved in this session.",
+                );
+            } else
                 PERSISTED.forEach((name) =>
                     copyFile("/persist/" + name, "/" + name),
                 );
             if (FS.analyzePath("/config.toml").exists) addSongManifest();
             else FS.writeFile("/config.toml", DEFAULT_CONFIG);
             removeRunDependency("persist");
+            if (err) return;
             setInterval(persistSave, SYNC_MS);
             document.addEventListener(
                 "visibilitychange",
