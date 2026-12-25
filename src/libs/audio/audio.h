@@ -225,9 +225,6 @@ private:
 #if defined(YATAIDON_HAS_RTAUDIO)
     RtAudio* rt_audio = nullptr; // ALSA/JACK/PulseAudio/OSS/CoreAudio/DirectSound/ASIO/WASAPI
 #endif
-#ifdef _WIN32
-    PaStream* pa_stream = nullptr; // WDM-KS/MME
-#endif
 
     bool two_player_mode = false; // protected by rw_lock
     std::atomic<int> muted_player{0};
@@ -243,9 +240,6 @@ private:
 #if defined(YATAIDON_HAS_RTAUDIO)
     bool init_rtaudio_device(RtAudio::Api api, const char* label);
 #endif
-#ifdef _WIN32
-    bool init_portaudio_device(PaHostApiTypeId api, const char* label);
-#endif
     bool init_sdl3_device();
 
     static void mix(float* out, unsigned int framesPerBuffer, AudioEngine* engine);
@@ -253,11 +247,6 @@ private:
 #if defined(YATAIDON_HAS_RTAUDIO)
     static int rt_audio_callback(void* outputBuffer, void* inputBuffer, unsigned int framesPerBuffer, double streamTime,
                                  unsigned int status, void* userData);
-#endif
-#ifdef _WIN32
-    static int pa_stream_callback(const void* inputBuffer, void* outputBuffer, unsigned long framesPerBuffer,
-                                  const PaStreamCallbackTimeInfo* timeInfo, PaStreamCallbackFlags statusFlags,
-                                  void* userData);
 #endif
 };
 

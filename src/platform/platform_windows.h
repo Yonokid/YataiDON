@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+#include "platform.h"
+
 // Win32-only platform services; see platform.h for the shared ones.
 
 // Converts a UTF-8 string to a filesystem::path using Windows APIs.
@@ -54,8 +56,10 @@ std::wstring win32_final_path(const std::filesystem::path& path);
 // Windows audio backend initialization functions.
 // Returns true if initialization succeeded.
 // device_name: output device to open (empty = host API default).
-bool win32_init_portaudio_wdmks(double target_sample_rate, unsigned long buffer_size, const std::string& device_name);
-bool win32_init_portaudio_mme(double target_sample_rate, unsigned long buffer_size, const std::string& device_name);
+bool win32_init_portaudio_wdmks(double target_sample_rate, unsigned long buffer_size, const std::string& device_name,
+                                PlatformMixCallback mix, void* context);
+bool win32_init_portaudio_mme(double target_sample_rate, unsigned long buffer_size, const std::string& device_name,
+                              PlatformMixCallback mix, void* context);
 void win32_close_portaudio();
 
 // Enumerates PortAudio output device names for the given host API type

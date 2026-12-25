@@ -512,19 +512,17 @@ std::vector<std::string> win32_enumerate_portaudio_devices(int host_api_type) {
     return names;
 }
 
-int pa_stream_callback(const void* /*inputBuffer*/, void* outputBuffer, unsigned long framesPerBuffer,
-                       const PaStreamCallbackTimeInfo* /*timeInfo*/, PaStreamCallbackFlags /*statusFlags*/,
-                       void* userData) {
-    // This will be connected to the AudioEngine::mix function
-    // For now, we just silence the buffer
-    float* out = static_cast<float*>(outputBuffer);
-    for (unsigned long i = 0; i < framesPerBuffer * 2; ++i) {
-        out[i] = 0.0f;
-    }
+static PlatformMixCallback g_pa_mix = nullptr;
+
+static int pa_stream_callback(const void* /*inputBuffer*/, void* outputBuffer, unsigned long framesPerBuffer,
+                              const PaStreamCallbackTimeInfo* /*timeInfo*/, PaStreamCallbackFlags /*statusFlags*/,
+                              void* userData) {
+    g_pa_mix(static_cast<float*>(outputBuffer), static_cast<unsigned int>(framesPerBuffer), userData);
     return paContinue;
 }
 
-bool win32_init_portaudio_wdmks(double target_sample_rate, unsigned long buffer_size, const std::string& device_name) {
+bool win32_init_portaudio_wdmks(double target_sample_rate, unsigned long buffer_size, const std::string& device_name,
+                                PlatformMixCallback mix, void* context) {
     PaError err = Pa_Initialize();
     if (err != paNoError) {
         spdlog::error("Failed to initialize PortAudio: {}", Pa_GetErrorText(err));
@@ -562,8 +560,9 @@ bool win32_init_portaudio_wdmks(double target_sample_rate, unsigned long buffer_
     out_params.suggestedLatency = Pa_GetDeviceInfo(out_params.device)->defaultLowOutputLatency;
     out_params.hostApiSpecificStreamInfo = nullptr;
 
+    g_pa_mix = mix;
     err = Pa_OpenStream(&g_pa_stream, nullptr, &out_params, target_sample_rate, buffer_size, paNoFlag,
-                        &pa_stream_callback, nullptr);
+                        &pa_stream_callback, context);
     if (err != paNoError) {
         spdlog::error("Failed to open WDM-KS stream: {}", Pa_GetErrorText(err));
         Pa_Terminate();
@@ -590,7 +589,8 @@ bool win32_init_portaudio_wdmks(double target_sample_rate, unsigned long buffer_
     return true;
 }
 
-bool win32_init_portaudio_mme(double target_sample_rate, unsigned long buffer_size, const std::string& device_name) {
+bool win32_init_portaudio_mme(double target_sample_rate, unsigned long buffer_size, const std::string& device_name,
+                              PlatformMixCallback mix, void* context) {
     PaError err = Pa_Initialize();
     if (err != paNoError) {
         spdlog::error("Failed to initialize PortAudio: {}", Pa_GetErrorText(err));
@@ -628,8 +628,9 @@ bool win32_init_portaudio_mme(double target_sample_rate, unsigned long buffer_si
     out_params.suggestedLatency = Pa_GetDeviceInfo(out_params.device)->defaultLowOutputLatency;
     out_params.hostApiSpecificStreamInfo = nullptr;
 
+    g_pa_mix = mix;
     err = Pa_OpenStream(&g_pa_stream, nullptr, &out_params, target_sample_rate, buffer_size, paNoFlag,
-                        &pa_stream_callback, nullptr);
+                        &pa_stream_callback, context);
     if (err != paNoError) {
         spdlog::error("Failed to open MME stream: {}", Pa_GetErrorText(err));
         Pa_Terminate();

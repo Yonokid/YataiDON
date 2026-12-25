@@ -717,16 +717,6 @@ int AudioEngine::rt_audio_callback(void* outputBuffer, void* /*inputBuffer*/, un
 }
 #endif
 
-#ifdef _WIN32
-int AudioEngine::pa_stream_callback(const void* /*inputBuffer*/, void* outputBuffer, unsigned long framesPerBuffer,
-                                    const PaStreamCallbackTimeInfo* /*timeInfo*/, PaStreamCallbackFlags /*statusFlags*/,
-                                    void* userData) {
-    AudioEngine* engine = static_cast<AudioEngine*>(userData);
-    mix(static_cast<float*>(outputBuffer), static_cast<unsigned int>(framesPerBuffer), engine);
-    return paContinue;
-}
-#endif
-
 #if defined(YATAIDON_HAS_RTAUDIO)
 bool AudioEngine::init_rtaudio_device(RtAudio::Api api, const char* label) {
     rt_audio = new RtAudio(api, [](RtAudioErrorType type, const std::string& errorText) {
@@ -928,10 +918,10 @@ bool AudioEngine::init_audio_device(const fs::path& sounds_path, const AudioConf
     this->is_ready = false;
     this->master_volume = 1.0f;
     try {
-        platform_audio =
-            platform_open_audio([](float* out, unsigned int frames,
-                                   void* context) { mix(out, frames, static_cast<AudioEngine*>(context)); },
-                                this, target_sample_rate, buffer_size);
+        const PlatformMixCallback mix_callback = [](float* out, unsigned int frames, void* context) {
+            mix(out, frames, static_cast<AudioEngine*>(context));
+        };
+        platform_audio = platform_open_audio(mix_callback, this, target_sample_rate, buffer_size);
         if (platform_audio) {
             is_ready = true;
             return true;
@@ -944,9 +934,11 @@ bool AudioEngine::init_audio_device(const fs::path& sounds_path, const AudioConf
 #ifdef _WIN32
         switch (audio_config.device_type) {
         case 9:
-            return win32_init_portaudio_wdmks(target_sample_rate, buffer_size, device_name);
+            is_ready = win32_init_portaudio_wdmks(target_sample_rate, buffer_size, device_name, mix_callback, this);
+            return is_ready;
         case 10:
-            return win32_init_portaudio_mme(target_sample_rate, buffer_size, device_name);
+            is_ready = win32_init_portaudio_mme(target_sample_rate, buffer_size, device_name, mix_callback, this);
+            return is_ready;
         default:
             break;
         }
