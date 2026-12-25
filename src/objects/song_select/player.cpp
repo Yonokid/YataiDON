@@ -290,14 +290,16 @@ SongSelectState SongSelectPlayer::select_song() {
 }
 
 SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
+    const bool shared_keys = solo || player_num == PlayerNum::P1;
+    const auto shared_key = [&](int scancode) { return shared_keys && key_pressed(scancode); };
 
-    bool l_kat = is_l_kat_pressed(player_num) || key_pressed(SDL_SCANCODE_LEFT);
-    bool r_kat = is_r_kat_pressed(player_num) || key_pressed(SDL_SCANCODE_RIGHT);
-    bool l_don = is_l_don_pressed(player_num) || key_pressed(SDL_SCANCODE_RETURN);
-    bool r_don = is_r_don_pressed(player_num) || key_pressed(SDL_SCANCODE_RETURN);
-    float wheel = mouse_wheel();
+    bool l_kat = is_l_kat_pressed(player_num) || shared_key(SDL_SCANCODE_LEFT);
+    bool r_kat = is_r_kat_pressed(player_num) || shared_key(SDL_SCANCODE_RIGHT);
+    bool l_don = is_l_don_pressed(player_num) || shared_key(SDL_SCANCODE_RETURN);
+    bool r_don = is_r_don_pressed(player_num) || shared_key(SDL_SCANCODE_RETURN);
+    float wheel = shared_keys ? mouse_wheel() : 0.0f;
 
-    if (key_pressed(SDL_SCANCODE_F5)) {
+    if (shared_key(SDL_SCANCODE_F5)) {
         navigator.refresh();
         notify("Song list refreshed");
         return SongSelectState::BROWSING;
@@ -318,7 +320,7 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
     }
 
     bool navigated = false;
-    if (key_pressed(SDL_SCANCODE_LCTRL) || (l_kat && current_ms <= last_moved + 50)) {
+    if (shared_key(SDL_SCANCODE_LCTRL) || (l_kat && current_ms <= last_moved + 50)) {
         audio.play_player_sound("skip", player_num, VolumePreset::SOUND);
         navigator.skip_left();
         last_moved = current_ms;
@@ -330,7 +332,7 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
         navigated = true;
     }
 
-    if (key_pressed(SDL_SCANCODE_RCTRL) || (r_kat && current_ms <= last_moved + 50)) {
+    if (shared_key(SDL_SCANCODE_RCTRL) || (r_kat && current_ms <= last_moved + 50)) {
         audio.play_player_sound("skip", player_num, VolumePreset::SOUND);
         navigator.skip_right();
         last_moved = current_ms;
@@ -361,7 +363,7 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
         next_repeat = current_ms + 70;
     }
 
-    if (key_pressed(SDL_SCANCODE_SPACE)) {
+    if (shared_key(SDL_SCANCODE_SPACE)) {
         BaseBox* item = navigator.get_current_item();
         if (navigator.is_song(item)) {
             navigator.toggle_favorite(static_cast<SongBox*>(item));
