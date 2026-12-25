@@ -73,7 +73,6 @@ void SongSelectScreen::on_screen_start() {
     navigator.waiwai = is_waiwai_screen();
     navigator.start_path = global_data.config->paths.start_path;
     navigator.init(global_data.config->paths.tja_path);
-#ifndef __EMSCRIPTEN__
     stats_stop.request_stop();
 
     if (stats_future.valid()) {
@@ -88,7 +87,6 @@ void SongSelectScreen::on_screen_start() {
                 return navigator.get_statistics(paths, stop);
             });
     }
-#endif
     navigator.refresh_scores();
 
     player = std::make_unique<SongSelectPlayer>(global_data.player_num);
