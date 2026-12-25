@@ -412,6 +412,7 @@ namespace card_reader {
 
         std::vector<uint8_t> encoded = encode_packet(frame);
 
+        flush_input();
         if (!serial_write(encoded)) {
             return false;
         }
@@ -440,9 +441,6 @@ namespace card_reader {
                 flush_input();
                 sleep_us(10000);
                 continue;
-            }
-
-            if ((*decoded)[2] != expected_sequence) {
             }
 
             uint8_t status = (*decoded)[4];
@@ -482,6 +480,7 @@ namespace card_reader {
 
         std::vector<uint8_t> encoded = encode_packet(frame);
 
+        flush_input();
         if (!serial_write(encoded)) {
             return false;
         }
@@ -510,9 +509,6 @@ namespace card_reader {
                 flush_input();
                 sleep_us(10000);
                 continue;
-            }
-
-            if ((*decoded)[2] != expected_sequence) {
             }
 
             uint8_t status = (*decoded)[4];
@@ -605,6 +601,7 @@ namespace card_reader {
 
         std::vector<uint8_t> encoded = encode_packet(frame);
 
+        flush_input();
         if (!serial_write(encoded)) {
             return std::nullopt;
         }
@@ -629,9 +626,6 @@ namespace card_reader {
                 flush_input();
                 sleep_us(10000);
                 continue;
-            }
-
-            if ((*decoded)[2] != expected_sequence) {
             }
 
             uint8_t status = (*decoded)[4];
