@@ -377,11 +377,27 @@ void end_texture_mode() {
     ray::EndTextureMode();
 }
 
+template<class Visit>
+static void for_each_model_texture(const Model& model, Visit visit) {
+    constexpr int map_count = ray::MATERIAL_MAP_BRDF + 1;
+    for (int i = 0; i < model.materialCount; i++) {
+        for (int m = 0; model.materials[i].maps && m < map_count; m++) {
+            const Texture& texture = model.materials[i].maps[m].texture;
+            if (texture.id != 0 && texture.id != ray::rlGetTextureIdDefault()) {
+                visit(texture);
+            }
+        }
+    }
+}
+
 Model load_model(const char* path) {
-    return to<Model>(ray::LoadModel(path));
+    const Model model = to<Model>(ray::LoadModel(path));
+    for_each_model_texture(model, [](const Texture&) { s_live_textures++; });
+    return model;
 }
 
 void unload_model(Model model) {
+    for_each_model_texture(model, [](const Texture& texture) { unload_texture(texture); });
     ray::UnloadModel(to<ray::Model>(model));
 }
 

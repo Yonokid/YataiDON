@@ -701,7 +701,7 @@ Chara3D::Chara3D(std::string& head_name, std::string& body_name, bool mirror, bo
 
 Chara3D::~Chara3D() {
     for (size_t p = 0; p < parts.size(); p++) {
-        if (part_face_material_index[p] != -1 && !face_textures.empty()) {
+        if (part_face_material_index[p] != -1) {
             parts[p].materials[part_face_material_index[p]].maps[material_map::DIFFUSE].texture.id = 0;
         }
         part_anims[p].reset();
