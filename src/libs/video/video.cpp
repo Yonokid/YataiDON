@@ -8,7 +8,7 @@
 #include "../gfx/texture.h"
 #include "../profiler.h"
 
-VideoPlayer::VideoPlayer(const fs::path& path) : is_finished_arr{false, false} {
+VideoPlayer::VideoPlayer(const fs::path& path, bool with_sound) : is_finished_arr{false, false} {
     source_path = path;
     if (path.extension() == ".png" || path.extension() == ".jpg") {
         texture = load_texture(path.string().c_str());
@@ -37,7 +37,9 @@ VideoPlayer::VideoPlayer(const fs::path& path) : is_finished_arr{false, false} {
             container.reset();
             return;
         }
-        audio_stream = container->streams().audio(0);
+        if (with_sound) {
+            audio_stream = container->streams().audio(0);
+        }
         if (!video_stream) {
             spdlog::error("Video has no video stream: {}", path.string());
             container.reset();
@@ -48,7 +50,7 @@ VideoPlayer::VideoPlayer(const fs::path& path) : is_finished_arr{false, false} {
         if (audio_stream) {
             audio_s = audio.load_music_stream_memory(*audio_stream, "video_player");
         } else {
-            is_finished_arr[1] = true; // no audio track: audio side is trivially done
+            is_finished_arr[1] = true;
         }
 
         fps = video_stream->average_rate().value_or(0.f);
@@ -215,7 +217,9 @@ void VideoPlayer::start(double current_ms) {
     }
 
     stop_decode_thread();
-    audio.stop_music_stream(audio_s);
+    if (!audio_s.empty()) {
+        audio.stop_music_stream(audio_s);
+    }
     decode_stop.store(false);
     frame_index = 0;
     is_finished_arr = {false, !audio_stream};

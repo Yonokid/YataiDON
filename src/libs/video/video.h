@@ -65,7 +65,7 @@ private:
     void upload_frame(const DecodedFrame& frame);
 
 public:
-    VideoPlayer(const fs::path& path);
+    VideoPlayer(const fs::path& path, bool with_sound = true);
     ~VideoPlayer();
 
     void start(double current_ms);

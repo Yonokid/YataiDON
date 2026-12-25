@@ -146,7 +146,7 @@ void GameScreen::initialize_song_movie() {
     movie.reset();
     if (global_data.config->video.song_videos && !parser->metadata.bgmovie.empty() &&
         fs::is_regular_file(parser->metadata.bgmovie)) {
-        movie.emplace(parser->metadata.bgmovie);
+        movie.emplace(parser->metadata.bgmovie, false);
         if (!movie->is_playable()) {
             movie.reset();
         }
@@ -252,7 +252,6 @@ void GameScreen::start_song(double chart_ms) {
         }
         if (movie.has_value()) {
             movie->start(chart_ms);
-            movie->set_volume(0.0);
         }
         song_started = true;
     }
