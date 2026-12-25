@@ -56,7 +56,7 @@ static bool update_tables(sqlite3* db_fsd, int version) {
     std::string create_players = "CREATE TABLE IF NOT EXISTS players"
                                  "(player_id TEXT PRIMARY KEY,"
                                  "created_at DATETIME DEFAULT CURRENT_TIMESTAMP,"
-                                 "username TEXT NOT NULL UNIQUE,"
+                                 "username TEXT NOT NULL,"
                                  "title TEXT NOT NULL,"
                                  "title_bg INTEGER NOT NULL DEFAULT 0,"
                                  "dan INTEGER NOT NULL DEFAULT -1,"
@@ -298,6 +298,7 @@ static bool update_tables(sqlite3* db_fsd, int version) {
     const std::pair<std::string, std::string> corrections[] = {
         {"player_id INTEGER PRIMARY KEY AUTOINCREMENT", "player_id TEXT PRIMARY KEY"},
         {"player_id INTEGER", "player_id TEXT"},
+        {"username TEXT NOT NULL UNIQUE", "username TEXT NOT NULL"},
     };
     for (const std::string table : {"players", "scores"}) {
         std::string sql;
@@ -1089,20 +1090,10 @@ std::optional<PlayerData> ScoresManager::get_player_data(const std::string& play
             "CASE WHEN ?1 = '1' THEN '#F94728' ELSE '#68BFC0' END, CASE WHEN ?1 = '1' THEN '#68BFC0' ELSE '#F94728' "
             "END);";
         if (sqlite3_prepare_v2(db_fsd, ins_query, -1, &ins, nullptr) == SQLITE_OK) {
-            std::string default_name = player_id == "0"   ? "Don-chan"
-                                       : player_id == "1" ? "Kat-chan"
-                                                          : "Player " + player_id;
-            // username is UNIQUE: a migrated account may already own "Don-chan"/"Kat-chan", so suffix on collision
-            for (int n = 1; n <= 50; n++) {
-                std::string name = n == 1 ? default_name : default_name + " " + std::to_string(n);
-                sqlite3_reset(ins);
-                sqlite3_bind_text(ins, 1, player_id.c_str(), -1, SQLITE_TRANSIENT);
-                sqlite3_bind_text(ins, 2, name.c_str(), -1, SQLITE_TRANSIENT);
-                sqlite3_step(ins);
-                if (sqlite3_changes(db_fsd) > 0) {
-                    break;
-                }
-            }
+            const char* default_name = player_id == "0" ? "Don-chan" : player_id == "1" ? "Kat-chan" : "Player";
+            sqlite3_bind_text(ins, 1, player_id.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(ins, 2, default_name, -1, SQLITE_STATIC);
+            sqlite3_step(ins);
             sqlite3_finalize(ins);
         } else {
             spdlog::error("get_player: failed to insert default player {}: {}", player_id, sqlite3_errmsg(db_fsd));
