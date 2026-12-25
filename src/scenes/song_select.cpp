@@ -728,6 +728,7 @@ Screens SongSelectScreen::on_screen_end(Screens next_screen) {
     diff_sort_selector.reset();
     if (search_box) {
         set_keyboard_visible(false);
+        search_box.reset();
     }
     stats_stop.request_stop();
 
