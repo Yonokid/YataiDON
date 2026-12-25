@@ -811,6 +811,7 @@ bool AudioEngine::init_rtaudio_device(RtAudio::Api api, const char* label) {
 #endif
 
 void AudioEngine::set_suspended(bool suspended) {
+    silent_output_paused = suspended;
     if (!sdl_stream) {
         return;
     }
@@ -917,6 +918,46 @@ bool AudioEngine::init_audio_device(const fs::path& sounds_path, const AudioConf
 
     this->is_ready = false;
     this->master_volume = 1.0f;
+
+    if (open_output(audio_config) || (audio_config.device_type != 0 && init_sdl3_device())) {
+        return true;
+    }
+    return start_silent_output();
+}
+
+bool AudioEngine::start_silent_output() {
+    silent_output_stop = false;
+    silent_output_paused = false;
+    try {
+        silent_output = std::thread([this] {
+            using clock = std::chrono::steady_clock;
+            constexpr unsigned int frames = 512;
+            const auto step =
+                std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(frames / target_sample_rate));
+            std::vector<float> discarded(frames * 2);
+            auto next = clock::now();
+
+            while (!silent_output_stop) {
+                if (!silent_output_paused) {
+                    mix(discarded.data(), frames, this);
+                }
+                next += step;
+                if (clock::now() - next > std::chrono::seconds(1)) {
+                    next = clock::now();
+                }
+                std::this_thread::sleep_until(next);
+            }
+        });
+    } catch (const std::system_error& e) {
+        spdlog::error("Failed to start the silent audio output: {}", e.what());
+        return false;
+    }
+    is_ready = true;
+    spdlog::warn("No audio device could be opened; the game runs without sound");
+    return true;
+}
+
+bool AudioEngine::open_output(const AudioConfig& audio_config) {
     try {
         const PlatformMixCallback mix_callback = [](float* out, unsigned int frames, void* context) {
             mix(out, frames, static_cast<AudioEngine*>(context));
@@ -957,6 +998,10 @@ void AudioEngine::close_audio_device() {
         return;
     }
     try {
+        if (silent_output.joinable()) {
+            silent_output_stop = true;
+            silent_output.join();
+        }
         platform_close_audio(platform_audio);
         platform_audio = nullptr;
         unload_all_sounds();

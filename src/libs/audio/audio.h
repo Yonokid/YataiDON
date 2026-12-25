@@ -19,6 +19,7 @@
 #include <shared_mutex>
 #include <sndfile.h>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -220,6 +221,9 @@ private:
     SDL_AudioStream* sdl_stream = nullptr;
     PlatformAudioDevice* platform_audio = nullptr; // platform's own output, if it has one
     bool sdl_audio_subsystem_initialized = false;
+    std::thread silent_output;
+    std::atomic<bool> silent_output_stop{false};
+    std::atomic<bool> silent_output_paused{false};
     std::vector<float> sdl_scratch_buffer;
 
 #if defined(YATAIDON_HAS_RTAUDIO)
@@ -240,7 +244,9 @@ private:
 #if defined(YATAIDON_HAS_RTAUDIO)
     bool init_rtaudio_device(RtAudio::Api api, const char* label);
 #endif
+    bool open_output(const AudioConfig& audio_config);
     bool init_sdl3_device();
+    bool start_silent_output();
 
     static void mix(float* out, unsigned int framesPerBuffer, AudioEngine* engine);
     static void sdl_audio_callback(void* userdata, SDL_AudioStream* stream, int additional_amount, int total_amount);
