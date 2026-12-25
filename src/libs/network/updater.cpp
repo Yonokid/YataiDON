@@ -15,6 +15,7 @@
 #include "../math/sha256.h"
 #include "../notify.h"
 #include "android_ca.h"
+#include "http.h"
 
 #if defined(YATAIDON_HAS_HTTP)
 
@@ -63,6 +64,35 @@ namespace {
         session.SetTimeout(cpr::Timeout{timeout_ms});
         session.SetConnectTimeout(cpr::ConnectTimeout{connect_timeout_ms});
         return session.Get();
+    }
+
+    struct ManifestEntry {
+        std::string hash, path;
+    };
+
+    std::vector<ManifestEntry> parse_manifest(const std::string& text) {
+        std::vector<ManifestEntry> entries;
+        std::istringstream lines(text);
+        std::string line;
+        while (std::getline(lines, line)) {
+            trim(line);
+            if (line.empty()) {
+                continue;
+            }
+            constexpr size_t kHashLength = 64;
+            if (line.find_first_not_of("0123456789abcdef") != kHashLength || line[kHashLength] != ' ') {
+                return {};
+            }
+            std::string path = line.substr(kHashLength + 1);
+            if (path.starts_with(' ') || path.starts_with('*')) {
+                path.erase(0, 1);
+            }
+            if (path.empty()) {
+                return {};
+            }
+            entries.push_back({line.substr(0, kHashLength), std::move(path)});
+        }
+        return entries;
     }
 
     // Hashes the file in pieces rather than reading all of it into memory. Empty on a read error.
@@ -343,13 +373,16 @@ bool Updater::update(const Target& target) {
                      checksums.status_code, static_cast<int>(checksums.error.code), checksums.error.message);
         return false;
     }
+    const std::vector<ManifestEntry> manifest = parse_manifest(checksums.text);
+    if (manifest.empty()) {
+        spdlog::warn("Update ({}): {} is not a list of checksums", target.name, target.manifest_url);
+        return false;
+    }
     bool complete = true; // false once any listed file could not be fetched or written
 
     HashCache cache = load_hash_cache(target.cache);
     HashCache seen; // this manifest's files: entries for files it no longer lists are dropped
     std::unordered_set<std::string> listed;
-    std::istringstream lines(checksums.text);
-    std::string hash, rel_path;
     int updated = 0;
     struct Job {
         std::string rel_path, hash;
@@ -357,10 +390,7 @@ bool Updater::update(const Target& target) {
         std::string key;
     };
     std::vector<Job> jobs;
-    while (lines >> hash >> rel_path) {
-        if (!rel_path.empty() && rel_path.front() == '*') {
-            rel_path.erase(0, 1);
-        }
+    for (const auto& [hash, rel_path] : manifest) {
         if (fs::path(rel_path).filename() == "checksums.sha256") {
             continue;
         }
@@ -473,7 +503,7 @@ bool Updater::update(const Target& target) {
                 std::string body;
                 bool got = false;
                 for (const std::string& base : target.file_urls) {
-                    cpr::Response resp = get_url(*job_session, base + job.rel_path, 60000, 5000);
+                    cpr::Response resp = get_url(*job_session, base + http::url_encode(job.rel_path), 60000, 5000);
 
                     if (fetched(resp) && crypto::to_hex(crypto::sha256(resp.text)) == job.hash) {
                         body = std::move(resp.text);
@@ -533,8 +563,13 @@ bool Updater::update(const Target& target) {
     }
 
     int removed = 0;
+    const bool may_remove = complete && !stop_;
     for (const auto& [rel, e] : cache) {
         if (listed.contains(rel)) {
+            continue;
+        }
+        if (!may_remove) {
+            seen.emplace(rel, e);
             continue;
         }
         const fs::path local_file = (target.root / rel).lexically_normal();

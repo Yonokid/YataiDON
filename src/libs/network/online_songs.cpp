@@ -1,7 +1,6 @@
 #include "online_songs.h"
 
 #include <algorithm>
-#include <cctype>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -59,20 +58,7 @@ namespace online_songs {
             return fs::path(std::u8string(s.begin(), s.end()));
         }
 
-        std::string url_encode(const std::string& path) {
-            static constexpr char hex[] = "0123456789ABCDEF";
-            std::string out;
-            for (unsigned char c : path) {
-                if (std::isalnum(c) || c == '/' || c == '-' || c == '.' || c == '_' || c == '~') {
-                    out += static_cast<char>(c);
-                } else {
-                    out += '%';
-                    out += hex[c >> 4];
-                    out += hex[c & 15];
-                }
-            }
-            return out;
-        }
+        using http::url_encode;
 
         bool safe_relative(const std::string& rel) {
             const fs::path p = utf8_path(rel).lexically_normal();
