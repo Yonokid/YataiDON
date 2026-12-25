@@ -18,7 +18,7 @@ void SongSelectScreen::update_box_bgm() {
     bgm_dir = dir;
     std::error_code ec;
     const fs::path box_bgm = dir / "box.ogg";
-    const bool has_box_bgm = !dir.empty() && fs::exists(dir / "box.def", ec) && fs::exists(box_bgm, ec);
+    const bool has_box_bgm = !dir.empty() && fs::exists(box_bgm, ec) && fs::exists(dir / "box.def", ec);
     if (!has_box_bgm && !bgm_is_box) {
         return;
     }

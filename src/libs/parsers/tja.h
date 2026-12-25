@@ -382,6 +382,7 @@ private:
     NoteList master_notes;
     int player_num;
     std::string encoding;
+    std::string unknown_notes;
     std::vector<std::string> data;
     std::deque<NoteList> branch_m;
     std::deque<NoteList> branch_e;

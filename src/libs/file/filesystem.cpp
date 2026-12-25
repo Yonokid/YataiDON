@@ -111,8 +111,8 @@ namespace {
             if (std::ranges::none_of(roots, [&](const auto& root) { return within(path, root); })) {
                 return std::nullopt;
             }
-            std::vector<Path> result;
             if (path == ".") {
+                std::vector<Path> result;
                 for (const auto& file : files) {
                     if (within(file, path)) {
                         result.push_back(file);
@@ -121,11 +121,10 @@ namespace {
                 return result;
             }
             // A folder's descendants form one contiguous range in component-wise path order.
-            for (auto file = std::ranges::lower_bound(files, path); file != files.end() && within(*file, path);
-                 ++file) {
-                result.push_back(*file);
-            }
-            return result;
+            const auto first = std::ranges::lower_bound(files, path);
+            const auto last =
+                std::partition_point(first, files.end(), [&](const Path& file) { return within(file, path); });
+            return std::vector<Path>(first, last);
         }
     };
 

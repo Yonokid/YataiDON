@@ -1,7 +1,10 @@
 #include "config.h"
 
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <spdlog/spdlog.h>
+#include <sstream>
 #include <string_view>
 
 #include "../../platform/platform.h"
@@ -480,6 +483,13 @@ void save_config(const Config& config) {
     config_table["audio"].as_table()->insert("asio_channel", asio_channel);
 
     platform_save_config(config, config_table);
+    std::ostringstream text;
+    text << config_table;
+    if (std::ifstream saved(config_path);
+        saved && text.view() == std::string(std::istreambuf_iterator<char>(saved), {})) {
+        return;
+    }
+
     fs::path tmp_path = config_path;
     tmp_path += ".tmp";
     {
@@ -489,7 +499,7 @@ void save_config(const Config& config) {
             spdlog::error("Failed to open {} for writing", tmp_path.string());
             return;
         }
-        ofs << config_table;
+        ofs << text.view();
         ofs.close();
         if (!ofs) {
             spdlog::error("Failed to write {}", tmp_path.string());

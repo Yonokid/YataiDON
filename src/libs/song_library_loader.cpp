@@ -6,12 +6,8 @@
 #include "parsers/song_parser.h"
 
 bool is_library_song_file(const fs::path& path) {
-    if (!fs::is_regular_file(path)) {
-        return false;
-    }
-
     const auto extension = path.extension();
-    return extension == ".tja" || extension == ".osu";
+    return (extension == ".tja" || extension == ".osu") && fs::is_regular_file(path);
 }
 
 SongMetadata song_metadata_from(const TJAMetadata& metadata) {

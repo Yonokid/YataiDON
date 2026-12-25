@@ -537,7 +537,8 @@ TJAParser::notes_to_position(int diff) {
             for (char item : part) {
                 // Skip empty notes (0) and non-digits
                 if (item == '0' || (!std::isdigit(static_cast<unsigned char>(item)) && item != 'A' && item != 'B')) {
-                    if (item != '0') {
+                    if (item != '0' && !unknown_notes.contains(item)) {
+                        unknown_notes += item;
                         spdlog::warn("Unrecognized note '{}' in {}", item, file_path.string());
                     }
                     current_ms += increment;

@@ -119,7 +119,7 @@ private:
     std::unordered_map<fs::path, std::array<std::string, 5>> path_to_hashes;
     std::unordered_map<std::string, fs::path> single_hash_to_path;
     std::unordered_map<std::string, fs::path> diff_hash_to_path;
-    std::map<std::tuple<std::string, int, std::string>, Score> score_cache;
+    std::map<std::tuple<std::string, int, std::string>, Score, std::less<>> score_cache;
     std::map<std::pair<std::string, std::string>, int> play_count_cache; // (diff hash, player_id) -> plays
     void load_score_cache();
     std::optional<fs::path> find_existing_path(const std::unordered_map<std::string, fs::path>& paths,

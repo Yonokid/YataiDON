@@ -608,7 +608,7 @@ int ScoresManager::apply_remote_scores(const std::vector<RemoteScore>& scores, c
 
 std::optional<Score> ScoresManager::get_score(const std::string& hash, int difficulty, const std::string& player_id) {
     std::scoped_lock lock(maps_mutex);
-    auto it = score_cache.find(std::make_tuple(hash, difficulty, player_id));
+    auto it = score_cache.find(std::tie(hash, difficulty, player_id));
     if (it != score_cache.end()) {
         return it->second;
     }
