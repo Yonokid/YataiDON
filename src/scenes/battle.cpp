@@ -44,9 +44,16 @@ static BattleStatus load_battle_status() {
     return status;
 }
 
+std::span<const std::string> BattleSongSelectScreen::other_mode_folders() const {
+    // not ai_battle: the menu of SubdiffPicker, which both modes share, draws from it
+    static const std::vector<std::string> folders = {"ai_intro", "ai_select", "battle_story"};
+    return std::span(folders).first(wants_story ? 2 : 3);
+}
+
 void BattleSongSelectScreen::on_screen_start() {
     const BattleStatus status = load_battle_status();
-    global_data.hold_genre_voice = !status.story.empty() && script_manager.has_lua_script("battle_story");
+    wants_story = !status.story.empty() && script_manager.has_lua_script("battle_story");
+    global_data.hold_genre_voice = wants_story;
     SongSelectScreen::on_screen_start();
     if (audio.has_sound("voice_battle_begin")) {
         player->start_voice = "voice_battle_begin";
@@ -55,7 +62,7 @@ void BattleSongSelectScreen::on_screen_start() {
     info.emplace(status, battle.stage, side);
     skills.emplace(battle.moves, battle.hacchake, side);
     picker.reset();
-    if (!status.story.empty() && script_manager.has_lua_script("battle_story")) {
+    if (wants_story) {
         story = std::make_unique<StoryScript>("BattleStory", "battle_story", sol::as_table(status.story));
         if (story->unavailable()) {
             story.reset();

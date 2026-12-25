@@ -18,6 +18,7 @@
 #include <samplerate.h>
 #include <shared_mutex>
 #include <sndfile.h>
+#include <span>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -144,7 +145,7 @@ public:
 
     void queue_song_loudness(const fs::path& file_path, bool priority = false);
 
-    void load_screen_sounds(const std::string& screen_name);
+    void load_screen_sounds(const std::string& screen_name, std::span<const std::string> skipped = {});
 
     std::string load_sound(const fs::path& file_path, const std::string& name);
     std::string load_sound_file(const fs::path& file_path, const std::string& name);

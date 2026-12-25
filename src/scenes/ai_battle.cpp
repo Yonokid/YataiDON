@@ -17,12 +17,17 @@ void AISongSelectScreen::play_call_voice() {
     audio.play_sound(kadai ? "ai_select_vo_kadai" : "ai_select_vo_call", VolumePreset::VOICE);
 }
 
+std::span<const std::string> AISongSelectScreen::other_mode_folders() const {
+    static const std::vector<std::string> folders = {"battle_story", "enso_battle", "ai_intro"};
+    return std::span(folders).first(wants_intro ? 2 : 3);
+}
+
 void AISongSelectScreen::on_screen_start() {
     const std::string& code = global_data.player_num == PlayerNum::P1 ? global_data.config->network.access_code_1
                                                                       : global_data.config->network.access_code_2;
     status = code.empty() ? AIBattleStatus{} : network.fetch_ai_battle_status(code);
-    const bool wants_intro = script_manager.has_lua_script("ai_intro") &&
-                             scores_manager.first_visit(get_player_id(global_data.player_num), "ai_intro_seen");
+    wants_intro = script_manager.has_lua_script("ai_intro") &&
+                  scores_manager.first_visit(get_player_id(global_data.player_num), "ai_intro_seen");
     global_data.hold_genre_voice = wants_intro;
     SongSelectScreen::on_screen_start();
     PlayerData ai_data;

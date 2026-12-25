@@ -19,8 +19,10 @@ class BattleSongSelectScreen : public SongSelectScreen {
     std::optional<SkillPicker> skills;
     SubdiffPicker picker;
     std::unique_ptr<StoryScript> story;
+    bool wants_story = false;
 
 protected:
+    std::span<const std::string> other_mode_folders() const override;
     Screens get_game_screen_target() override { return Screens::BATTLE_GAME; }
     bool hides_dan() override { return true; }
     bool allows_second_player_join() override { return false; }

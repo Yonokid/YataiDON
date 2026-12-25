@@ -1,6 +1,7 @@
 #pragma once
 
 #include <future>
+#include <span>
 #include <stop_token>
 
 #include "../libs/gfx/color_utils.h"
@@ -118,6 +119,7 @@ protected:
     virtual bool shows_ai_assigned() { return false; }
     virtual bool is_2p_screen() { return false; }
     virtual bool is_waiwai_screen() { return false; }
+    virtual std::span<const std::string> other_mode_folders() const;
     virtual fs::path bgm_override() { return {}; }
     fs::path bgm_dir;
     bool bgm_is_box = false;
@@ -131,6 +133,9 @@ public:
     explicit SongSelectScreen(const std::string& name) : Screen(name) {}
 
     ~SongSelectScreen() override { stats_stop.request_stop(); }
+
+    std::span<const std::string> skipped_texture_subsets() const override { return other_mode_folders(); }
+    std::span<const std::string> skipped_sound_subsets() const override { return other_mode_folders(); }
 
     void on_screen_start() override;
     Screens on_screen_end(Screens next_screen) override;

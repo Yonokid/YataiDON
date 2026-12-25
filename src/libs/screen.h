@@ -134,11 +134,12 @@ public:
     virtual TouchInput touch_input() const { return TouchInput::TAPS_AS_DRUM; }
 
     virtual std::span<const std::string> skipped_texture_subsets() const { return {}; }
+    virtual std::span<const std::string> skipped_sound_subsets() const { return {}; }
 
     virtual void on_screen_start() {
         audio.set_two_player_mode(two_player_audio());
         tex.load_screen_textures(screen_name, skipped_texture_subsets());
-        audio.load_screen_sounds(screen_name);
+        audio.load_screen_sounds(screen_name, skipped_sound_subsets());
     }
 
     virtual Screens on_screen_end(Screens next_screen) {

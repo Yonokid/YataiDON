@@ -33,6 +33,12 @@ void SongSelectScreen::update_box_bgm() {
     bgm_is_box = has_box_bgm;
 }
 
+std::span<const std::string> SongSelectScreen::other_mode_folders() const {
+    static const std::vector<std::string> folders = {"ai_battle", "ai_intro", "ai_select", "battle_story",
+                                                     "enso_battle"};
+    return folders;
+}
+
 void SongSelectScreen::on_screen_start() {
     bgm_dir.clear();
     bgm_is_box = false;

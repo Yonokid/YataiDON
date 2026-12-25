@@ -20,10 +20,12 @@ class AISongSelectScreen : public SongSelectScreen {
     std::unique_ptr<Chara3D> ai_chara;
 
     AIBattleStatus status;
+    bool wants_intro = false;
 
     void play_call_voice();
 
 protected:
+    std::span<const std::string> other_mode_folders() const override;
     Screens get_game_screen_target() override { return Screens::AI_GAME; }
     bool hides_dan() override { return true; }
     fs::path bgm_override() override {

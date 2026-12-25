@@ -1395,13 +1395,16 @@ bool AudioEngine::has_loop_intro(const std::string& name) {
     return it != sounds.end() && it->second.loop_start_frame > 0;
 }
 
-void AudioEngine::load_screen_sounds(const std::string& screen_name) {
+void AudioEngine::load_screen_sounds(const std::string& screen_name, std::span<const std::string> skipped) {
     std::vector<std::pair<fs::path, std::string>> queue;
     std::unordered_set<std::string> claimed;
 
     std::string manifest_key = sounds_path.lexically_normal().string() + "/" + screen_name;
     for (const auto& root : skin_ancestor_roots()) {
         manifest_key += ":" + root.string();
+    }
+    for (const std::string& subset : skipped) {
+        manifest_key += "-" + subset;
     }
     if (auto cached = sound_manifest_cache().get(manifest_key)) {
         queue = *cached;
@@ -1421,13 +1424,16 @@ void AudioEngine::load_screen_sounds(const std::string& screen_name) {
             queue.emplace_back(file, name);
         };
 
-        auto scan = [&](const fs::path& dir) {
+        auto scan = [&](const fs::path& dir, std::span<const std::string> left_out = {}) {
             if (!fs::exists(dir)) {
                 return;
             }
             try {
                 for (const auto& entry : fs::directory_iterator(dir)) {
                     if (entry.is_directory()) {
+                        if (std::ranges::contains(left_out, entry.path().filename().string())) {
+                            continue;
+                        }
                         for (const auto& file : fs::directory_iterator(entry.path())) {
                             if (file.is_regular_file()) {
                                 want(file.path(), entry.path().stem().string() + "_" + file.path().stem().string(),
@@ -1471,9 +1477,9 @@ void AudioEngine::load_screen_sounds(const std::string& screen_name) {
         }
 
         if (has_screen_sounds) {
-            scan(path);
+            scan(path, skipped);
             for (const fs::path& dir : ancestor_sounds) {
-                scan(dir / screen_name);
+                scan(dir / screen_name, skipped);
             }
         }
 
