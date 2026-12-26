@@ -27,18 +27,15 @@ Screens CampaignScreen::on_screen_end(Screens next_screen) {
 }
 
 void CampaignScreen::give_reward(int cos_index) {
-    for (const std::string& id : {scores_manager.player_1, scores_manager.player_2}) {
-        if (id.empty()) {
+    for (const PlayerNum seat : global_data.entry.resume_seats) {
+        if (seat == PlayerNum::ALL) {
             continue;
         }
+        const std::string id = get_player_id(seat);
         if (auto pd = scores_manager.get_player_data(id)) {
             pd->chara_cos_index = cos_index;
             pd->chara_is_costume = true;
-            const auto& net = global_data.config->network;
-            const std::string& code = id == scores_manager.player_1 ? net.access_code_1 : net.access_code_2;
-            if (!code.empty()) {
-                network.unlock_campaign_costume(code, cos_index);
-            }
+            network.unlock_campaign_costume(id, cos_index);
             save_player_costume(*pd);
             (id == scores_manager.player_1 ? scores_manager.player_1_data : scores_manager.player_2_data) = *pd;
         }
