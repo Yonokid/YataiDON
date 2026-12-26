@@ -515,10 +515,6 @@ void GameScreen::update_background(double current_ms) {
 }
 
 void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) {
-    if (pause_used) {
-        return;
-    }
-
     Player* target = nullptr;
 
     for (const auto& player : players) {
@@ -527,14 +523,14 @@ void GameScreen::save_score(const std::string& player_id, PlayerNum player_num) 
         }
     }
 
-    if (!target || target->is_auto_play() || target->is_replay()) {
+    if (!target) {
         return;
     }
 
     SessionData& sd = global_data.session_data[static_cast<int>(player_num)];
     auto& result = sd.result_data;
 
-    if (target->get_modifiers().subdiff != 0) {
+    if (pause_used || target->is_auto_play() || target->is_replay() || target->get_modifiers().subdiff != 0) {
         result.prev_score = result.score;
         return;
     }
