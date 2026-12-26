@@ -21,7 +21,7 @@ Player::Player(std::optional<SongParser>& parser_ref, PlayerNum player_num_param
     : JudgeCore(difficulty_param, modifiers_param, score_method_param == ScoreMethod::GEN3, is_2p_param),
       player_num(player_num_param), input_player(player_num_param),
       visual_offset(global_data.config->general.visual_offset), score_method(std::move(score_method_param)),
-      parser(parser_ref), combo_display(combo, 0), score_counter(is_2p, player_num) {
+      parser(parser_ref), course(difficulty_param), combo_display(combo, 0), score_counter(is_2p, player_num) {
     PlayerSoundScope audio_owner(player_num);
     init_player_textures();
     reset_chart();
@@ -37,7 +37,7 @@ Player::Player(std::optional<SongParser>& parser_ref, PlayerNum player_num_param
     }
 
     if (parser.has_value() && !parser->metadata.course_data.empty() &&
-        parser->metadata.course_data[difficulty].is_branching) {
+        parser->metadata.course_data[course].is_branching) {
         branch_indicator = BranchIndicator();
     }
 
@@ -259,7 +259,7 @@ void Player::spawn_ending_anim(Background* background) {
 
 void Player::reload_for_dan(std::optional<SongParser>& new_parser, int new_difficulty) {
     parser = new_parser;
-    difficulty = new_difficulty;
+    course = new_difficulty;
 
     don_notes.clear();
     kat_notes.clear();
@@ -710,7 +710,8 @@ void Player::reset_chart() {
     draw_note_buffer.clear();
     barlines.clear();
 
-    auto [notes, branch_m_temp, branch_e_temp, branch_n_temp] = parser->notes_to_position(difficulty);
+    difficulty = course;
+    auto [notes, branch_m_temp, branch_e_temp, branch_n_temp] = parser->notes_to_position(course);
     prepare_chart(notes, branch_m_temp, branch_e_temp, branch_n_temp, modifiers, audio_end_ms);
 
     bpm = parser->metadata.bpm;

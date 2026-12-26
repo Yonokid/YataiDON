@@ -237,6 +237,7 @@ private:
     int visual_offset;
     std::string score_method;
     std::optional<SongParser> parser;
+    int course; // as numbered in the chart; load_chart() may judge it as another difficulty
     Nameplate nameplate;
     std::unique_ptr<Chara3D> chara;
 
