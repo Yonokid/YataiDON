@@ -277,7 +277,7 @@ void JudgeCore::load_chart(const NoteList& notes, std::deque<NoteList> branch_m_
         base_score = calculate_base_score(total_notes);
         return;
     }
-    if (difficulty < 0 || difficulty >= std::ssize(course_data)) {
+    if (!course_data.contains(difficulty)) {
         score_init = calculate_base_score(total_notes);
         return;
     }
