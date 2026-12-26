@@ -1089,6 +1089,11 @@ void TJAParser::handle_BARLINEON(const std::string& value, ParserState& state) {
 }
 
 void TJAParser::handle_BRANCHSTART(const std::string& value, ParserState& state) {
+    const size_t sections = std::max({branch_n.size(), branch_e.size(), branch_m.size()});
+    for (auto* branch : {&branch_n, &branch_e, &branch_m}) {
+        branch->resize(sections);
+    }
+
     state.start_branch_ms = this->current_ms;
     state.start_branch_bpm = state.bpm;
     state.start_branch_time_sig = state.time_signature;

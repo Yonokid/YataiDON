@@ -201,10 +201,10 @@ void PracticeGameScreen::sync_branch_display() {
             section = &branch_n_all[i];
         }
 
-        if (!section) {
-            if (i < branch_m_all.size()) {
+        if (!section || section->notes.empty()) {
+            if (i < branch_m_all.size() && !branch_m_all[i].notes.empty()) {
                 section = &branch_m_all[i];
-            } else if (i < branch_n_all.size()) {
+            } else if (i < branch_n_all.size() && !branch_n_all[i].notes.empty()) {
                 section = &branch_n_all[i];
             } else if (i < branch_e_all.size()) {
                 section = &branch_e_all[i];
