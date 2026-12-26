@@ -57,7 +57,7 @@ protected:
     bool pause_used = false;
     virtual void open_pause_menu();
     virtual void close_pause_menu();
-    virtual void restart_from_pause() { restart_song(); }
+    virtual bool restart_from_pause() { return restart_song(); }
     std::optional<Screens> update_pause_menu();
     std::vector<PauseMenu::Mode> switchable_modes() const;
 
@@ -103,7 +103,7 @@ public:
     void poll_pending_song();
     void set_players_audio_end();
 
-    void restart_song();
+    [[nodiscard]] bool restart_song();
 
     void resync_song(double current_ms);
 

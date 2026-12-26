@@ -23,8 +23,8 @@ bool ReplayViewerScreen::load(const fs::path& file) {
 }
 
 std::optional<Screens> ReplayViewerScreen::global_keys() {
-    if (check_key_pressed(global_data.config->keys.restart_key)) {
-        restart_song();
+    if (check_key_pressed(global_data.config->keys.restart_key) && !restart_song()) {
+        return on_screen_end(select_screen());
     }
     return std::nullopt;
 }
@@ -34,8 +34,10 @@ std::optional<Screens> ReplayViewerScreen::update() {
     if (failed) {
         return std::nullopt;
     }
-    if (screen_init && score_saved && clock.position() >= players[0]->end_time + LOOP_DELAY_MS) {
-        restart_song();
+    if (screen_init && score_saved && clock.position() >= players[0]->end_time + LOOP_DELAY_MS && !restart_song()) {
+        on_screen_end(select_screen());
+        failed = true;
+        return std::nullopt;
     }
     if (GameScreen::update() && !screen_init) {
         failed = true;

@@ -441,7 +441,9 @@ std::optional<Screens> GameScreen::update_pause_menu() {
             break;
         case PauseMenu::Action::RESTART:
             pause_menu.close();
-            restart_from_pause();
+            if (!restart_from_pause()) {
+                return on_screen_end(select_screen());
+            }
             clear_input_buffers();
             break;
         case PauseMenu::Action::QUIT:
@@ -454,9 +456,14 @@ std::optional<Screens> GameScreen::update_pause_menu() {
     return std::nullopt;
 }
 
-void GameScreen::restart_song() {
-    unload_song();
-    initialize_chart(global_data.session_data[static_cast<int>(restart_player_num())].selected_song);
+bool GameScreen::restart_song() {
+    try {
+        unload_song();
+        initialize_chart(global_data.session_data[static_cast<int>(restart_player_num())].selected_song);
+    } catch (const std::exception& e) {
+        spdlog::error("Could not restart the song: {}", e.what());
+        return false;
+    }
 
     if (background.has_value()) {
         for (const auto& player : players) {
@@ -468,6 +475,7 @@ void GameScreen::restart_song() {
     audio.play_sound("restart", VolumePreset::SOUND);
     init_skip();
     reset_song_clock();
+    return true;
 }
 
 std::optional<Screens> GameScreen::global_keys() {
@@ -475,8 +483,8 @@ std::optional<Screens> GameScreen::global_keys() {
         return update_pause_menu();
     }
 
-    if (check_key_pressed(global_data.config->keys.restart_key)) {
-        restart_song();
+    if (check_key_pressed(global_data.config->keys.restart_key) && !restart_song()) {
+        return on_screen_end(select_screen());
     }
 
     if (check_key_pressed(global_data.config->keys.back_key)) {

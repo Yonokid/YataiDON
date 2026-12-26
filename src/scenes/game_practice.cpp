@@ -337,13 +337,16 @@ void PracticeGameScreen::change_practice_speed(bool down, bool up) {
     }
 }
 
-void PracticeGameScreen::restart_practice() {
-    restart_song();
+bool PracticeGameScreen::restart_practice() {
+    if (!restart_song()) {
+        return false;
+    }
     initialize_practice_chart();
     max_progress = 0;
     hide_cursor();                // Hide cursor on restart
     set_touch_drum_enabled(true); // Re-enable touch drum (input + drawing) on restart
     menu.close();
+    return true;
 }
 
 void PracticeGameScreen::open_pause_menu() {
@@ -375,7 +378,9 @@ std::optional<Screens> PracticeGameScreen::handle_menu_action(PracticeMenu::Acti
     case PracticeMenu::Action::ANOTHER_SONG:
         return on_screen_end(Screens::PRACTICE_SELECT);
     case PracticeMenu::Action::RESTART:
-        restart_practice();
+        if (!restart_practice()) {
+            return on_screen_end(select_screen());
+        }
         return std::nullopt;
     case PracticeMenu::Action::AUTO_ON:
         if (practice_player) {
@@ -471,12 +476,12 @@ void PracticeGameScreen::review_jump(int card) {
     }
 }
 
-void PracticeGameScreen::start_last_play() {
+bool PracticeGameScreen::start_last_play() {
     phase = Phase::LAST_PLAY;
     if (auto* session = PracticeTimer::active()) {
         session->hidden = true;
     }
-    restart_practice();
+    return restart_practice();
 }
 
 void PracticeGameScreen::start_review() {
@@ -553,7 +558,9 @@ std::optional<Screens> PracticeGameScreen::handle_mouse_input() {
 
 std::optional<Screens> PracticeGameScreen::global_keys_practice() {
     if (phase == Phase::PRACTICE && check_key_pressed(global_data.config->keys.restart_key)) {
-        restart_practice();
+        if (!restart_practice()) {
+            return on_screen_end(select_screen());
+        }
         return std::nullopt;
     }
 
@@ -861,7 +868,9 @@ std::optional<Screens> PracticeGameScreen::update() {
         session->update(current_ms, running);
 
         if (phase == Phase::PRACTICE && session->is_finished()) {
-            start_last_play();
+            if (!start_last_play()) {
+                return on_screen_end(Screens::ENTRY);
+            }
         } else if (phase == Phase::REVIEW && session->is_up()) {
             return on_screen_end(Screens::ENTRY);
         }

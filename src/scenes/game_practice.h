@@ -124,7 +124,7 @@ private:
     };
     static constexpr int REVIEW_SECONDS = 30;
     Phase phase = Phase::PRACTICE;
-    void start_last_play();
+    [[nodiscard]] bool start_last_play();
     void start_review();
 
     double now_ms = 0;
@@ -219,11 +219,11 @@ private:
     bool pause_menu_resumes = false;
     void open_pause_menu() override;
     void close_pause_menu() override;
-    void restart_from_pause() override { restart_practice(); }
+    bool restart_from_pause() override { return restart_practice(); }
     Screens select_screen() const override { return Screens::PRACTICE_SELECT; }
     void open_practice_menu();
     void change_practice_speed(bool down, bool up);
-    void restart_practice();
+    [[nodiscard]] bool restart_practice();
     std::optional<Screens> handle_menu_action(PracticeMenu::Action action);
     std::optional<Screens> global_keys_practice();
     void animate_scrobble_to(int new_index);
