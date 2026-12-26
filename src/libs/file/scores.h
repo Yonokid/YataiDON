@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <mutex>
@@ -188,10 +189,11 @@ std::string dan_song_hash(const DanSongEntry& song);
 // Identity of a dan course: sha256 over its songs' chart hashes + difficulties and its exams.
 std::string dan_course_id(const std::vector<DanSongEntry>& songs, const std::vector<Exam>& exams);
 
-extern ScoresManager* _scores_manager_ptr;
+extern std::atomic<ScoresManager*> _scores_manager_ptr;
 inline ScoresManager& get_scores_manager() {
-    assert(_scores_manager_ptr && "scores_manager used before init_scores_manager()");
-    return *_scores_manager_ptr;
+    ScoresManager* manager = _scores_manager_ptr;
+    assert(manager && "scores_manager used before init_scores_manager()");
+    return *manager;
 }
 #define scores_manager get_scores_manager()
 void init_scores_manager(bool gen3);

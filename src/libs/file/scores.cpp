@@ -628,11 +628,11 @@ static void ensure_song_cache_table(sqlite3* db) {
                  "titles TEXT, subtitles TEXT, levels TEXT);",
                  nullptr, nullptr, nullptr);
     // tables made by version 1 lack the metadata columns (their rows are re-parsed anyway)
-    static bool columns_checked = false;
-    if (columns_checked) {
+    static sqlite3* checked = nullptr;
+    if (checked == db) {
         return;
     }
-    columns_checked = true;
+    checked = db;
     for (const char* col : {"titles", "subtitles", "levels"}) {
         std::string sql = std::string("ALTER TABLE song_cache ADD COLUMN ") + col + " TEXT;";
         sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr); // fails harmlessly if present
@@ -1312,9 +1312,12 @@ void ScoresManager::rollback() {
     }
 }
 
-ScoresManager* _scores_manager_ptr = nullptr;
+std::atomic<ScoresManager*> _scores_manager_ptr = nullptr;
 
 void init_scores_manager(bool gen3) {
-    delete _scores_manager_ptr; // calling this more than once would otherwise leak the previous manager
-    _scores_manager_ptr = new ScoresManager(gen3 ? "scores_gen3.db" : "scores.db");
+    static std::array<ScoresManager*, 2> opened{};
+    if (!opened[gen3]) {
+        opened[gen3] = new ScoresManager(gen3 ? "scores_gen3.db" : "scores.db");
+    }
+    _scores_manager_ptr = opened[gen3];
 }

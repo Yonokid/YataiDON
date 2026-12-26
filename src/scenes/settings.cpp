@@ -46,6 +46,7 @@ void SettingsScreen::on_screen_start() {
         AccountOnEntry{global_data.config->network.access_code_2, scores_manager.player_2_data.username}};
     show_cursor(); // the access code boxes reveal on mouse hover
     assets_on_entry.emplace(*global_data.config);
+    gen3_on_entry = global_data.config->general.score_method == ScoreMethod::GEN3;
 
     t_background = tex.get_texture("background/background");
     t_footer = tex.get_texture("background/footer");
@@ -84,6 +85,18 @@ Screens SettingsScreen::on_screen_end(Screens next_screen) {
     allnet_indicator.reset();
     t_background = nullptr;
     t_footer = nullptr;
+
+    const bool gen3 = global_data.config->general.score_method == ScoreMethod::GEN3;
+    if (gen3 != gen3_on_entry) {
+        navigator.reset_library();
+        init_scores_manager(gen3);
+        scores_manager.player_1 = global_data.config->network.access_code_1;
+        scores_manager.player_2 = global_data.config->network.access_code_2;
+        scores_manager.player_1_data = scores_manager.get_player_data(scores_manager.player_1).value_or(PlayerData{});
+        scores_manager.player_2_data = scores_manager.get_player_data(scores_manager.player_2).value_or(PlayerData{});
+        next_screen = Screens::LOADING;
+    }
+
     if (assets_on_entry && !assets_on_entry->needs_reload(*global_data.config)) {
         return Screen::on_screen_end(next_screen);
     }
