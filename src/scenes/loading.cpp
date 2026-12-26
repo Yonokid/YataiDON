@@ -154,10 +154,6 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
                     const bool in_library = populate_library && is_library_song_file(songs[i]);
                     std::scoped_lock lock(scores_mutex);
                     const SongCacheEntry& meta = from_cache ? cached->second : stamp;
-                    // a cached file's songs row was written when it was parsed
-                    if (!from_cache) {
-                        scores_manager.add_song(meta.hashes, meta.title, meta.subtitle);
-                    }
                     scores_manager.add_path_binding(songs[i], meta.hashes);
                     if (in_library) {
                         get_song_library().add(songs[i], SongMetadata{meta.title, meta.subtitle, meta.titles,

@@ -23,6 +23,7 @@ void ResultScreen::on_screen_start() {
     fade_in.emplace(global_data.player_num);
     skipped_time = 0;
     skip_enabled_ms = 0;
+    early_hits_dropped = false;
     fs::path loading_graphic_path = session_data.selected_song.parent_path() / "Loading.png";
     background.reset();
     if (exists(loading_graphic_path)) {
@@ -145,6 +146,11 @@ void ResultScreen::update_input_and_timeout(double current_ms) {
     }
 
     if (skip_enabled_ms > 0 && current_ms >= skip_enabled_ms) {
+        if (!early_hits_dropped) {
+            early_hits_dropped = true;
+            clear_input_buffers();
+            take_touch_tap();
+        }
         if (!owns_back_key() && check_key_pressed(global_data.config->keys.back_key) && reveal_end_ms() > 0) {
             quitting = true;
             start_fade_out();

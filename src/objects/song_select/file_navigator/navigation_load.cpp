@@ -149,7 +149,7 @@ class NavigationLoad {
 
         std::error_code ec;
         auto last_write = fs::last_write_time(entry->path, ec);
-        entry->is_new = !ec && last_write < fs::file_time_type::clock::now() - ch::weeks(2);
+        entry->is_new = !ec && last_write >= fs::file_time_type::clock::now() - ch::weeks(2);
         emit(std::move(*entry));
     }
 

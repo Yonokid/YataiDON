@@ -153,6 +153,10 @@ std::optional<Screens> EntryScreen::on_timeout() {
         }
         state = EntryState::SELECT_MODE;
     }
+    if (state == EntryState::ACCESS_CODE) {
+        access_code_popup_.reset();
+        state = EntryState::SELECT_MODE;
+    }
     if (!timeout_enters_selected()) {
         select_game_on_timeout();
         return std::nullopt;
@@ -1037,8 +1041,8 @@ std::optional<Screens> EntryScreen::update() {
         box_manager->select_box();
     }
     if (state != EntryState::NAME_ENTRY && state != EntryState::CAMPAIGN && state != EntryState::BNCOIN &&
-        state != EntryState::PRACTICE_HELP && state != EntryState::ENTRY_INFO && state != EntryState::ACCESS_CODE &&
-        !login_pending() && !network.probing() && !box_manager->is_box_selected()) {
+        state != EntryState::PRACTICE_HELP && state != EntryState::ENTRY_INFO && !login_pending() &&
+        !network.probing() && !box_manager->is_box_selected()) {
         timer->update(current_time);
         if (timer_fired_) {
             if (auto next = on_timeout()) {

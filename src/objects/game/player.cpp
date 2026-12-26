@@ -306,35 +306,32 @@ void Player::handle_timeline(double ms_from_start) {
     if (timeline.empty() && timeline_buffer.empty()) {
         return;
     }
-    // Drain everything due: one per frame lets same-time commands trail by frames
+    for (auto i = std::ssize(timeline_buffer) - 1; i >= 0; i--) {
+        handle_timeline_entry(ms_from_start, i);
+    }
     while (!timeline.empty() && ms_from_start > timeline.front().start_time) {
         timeline_buffer.push_back(timeline.front());
         timeline.pop_front();
+        handle_timeline_entry(ms_from_start, std::ssize(timeline_buffer) - 1);
     }
+}
 
-    for (auto i = std::ssize(timeline_buffer) - 1; i >= 0; i--) {
-        // NOTE: handlers may erase timeline_buffer[i]; take a copy and stop
-        // dispatching as soon as the entry has been consumed.
-        TimelineObject entry = timeline_buffer[i];
-        const size_t before = timeline_buffer.size();
-        handle_bpmchange(ms_from_start, entry, i);
+void Player::handle_timeline_entry(double ms_from_start, int buffer_index) {
+    // NOTE: handlers may erase timeline_buffer[buffer_index]; take a copy and stop
+    // dispatching as soon as the entry has been consumed.
+    const TimelineObject entry = timeline_buffer[buffer_index];
+    const size_t before = timeline_buffer.size();
+    for (auto handler : {&Player::handle_bpmchange, &Player::handle_judgeposition, &Player::handle_gogotime,
+                         &Player::handle_lyric, &Player::handle_camera}) {
+        (this->*handler)(ms_from_start, entry, buffer_index);
         if (timeline_buffer.size() != before) {
-            continue;
+            return;
         }
-        handle_judgeposition(ms_from_start, entry, i);
-        if (timeline_buffer.size() != before) {
-            continue;
-        }
-        handle_gogotime(ms_from_start, entry, i);
-        if (timeline_buffer.size() != before) {
-            continue;
-        }
-        handle_lyric(ms_from_start, entry, i);
-        if (timeline_buffer.size() != before) {
-            continue;
-        }
-        handle_camera(ms_from_start, entry, i);
     }
+}
+
+double Player::autoplay_subdivision(double ms_from_start) const {
+    return bpm == 0 ? 0 : std::trunc(ms_from_start / ((240000.0 / bpm) / 24.0));
 }
 
 void Player::autoplay_manager(double ms_from_start, double current_ms, std::optional<Background>& background) {
@@ -342,16 +339,14 @@ void Player::autoplay_manager(double ms_from_start, double current_ms, std::opti
         return;
     }
 
-    double subdivision_in_ms;
     DrumType hit_type;
     if (is_drumroll || is_balloon) {
-        if (bpm == 0) {
-            subdivision_in_ms = 0;
-        } else {
-            subdivision_in_ms = static_cast<int>(ms_from_start / ((240000.0 / bpm) / 24.0));
+        if (mirrors_rolls) {
+            return;
         }
-        if (subdivision_in_ms > last_subdivision) {
-            last_subdivision = subdivision_in_ms;
+        const double subdivision = autoplay_subdivision(ms_from_start);
+        if (subdivision > last_subdivision) {
+            last_subdivision = subdivision;
             hit_type = DrumType::DON;
             autoplay_hit_side = autoplay_hit_side == Side::LEFT ? Side::RIGHT : Side::LEFT;
             spawn_hit_effects(hit_type, autoplay_hit_side);
@@ -796,7 +791,7 @@ void Player::reset_chart() {
         }
     }
 
-    std::ranges::sort(this->timeline, {}, &TimelineObject::start_time);
+    std::ranges::stable_sort(this->timeline, {}, &TimelineObject::start_time);
 
     last_subdivision = -1;
     gauge = Gauge(judgeable_note_count, gauge_difficulty, gauge_stars, player_num);
@@ -940,6 +935,7 @@ void Player::handle_bpmchange(double ms_from_start, const TimelineObject& timeli
     // autoplay only want the tempo
     bpm = std::abs(timeline_object.bpm.value());
     chara->set_bpm(bpm);
+    last_subdivision = std::min(last_subdivision, autoplay_subdivision(ms_from_start));
 
     if (buffer_index != std::ssize(timeline_buffer) - 1) {
         timeline_buffer[buffer_index] = std::move(timeline_buffer.back());
@@ -1207,6 +1203,9 @@ void Player::on_score_popup(int amount, bool tick) {
 }
 
 void Player::on_drumroll_hit(DrumType drum_type, double current_ms) {
+    if (on_roll_hit) {
+        on_roll_hit(drum_type);
+    }
     const bool is_big = !other_notes.empty() && other_notes.front().type == NoteType::ROLL_HEAD_L;
     draw_arc_list.emplace_back(NoteType(drum_type), current_ms, arc_player(), is_big, false, 0.0f, 0.0f, rainbow_arc,
                                false, fade_arc);
@@ -1233,6 +1232,9 @@ void Player::on_balloon_start() {
 }
 
 void Player::on_balloon_hit(const Note& balloon, double current_ms, bool popped) {
+    if (on_roll_hit) {
+        on_roll_hit(DrumType::DON);
+    }
     if (!balloon_counter.has_value() || balloon_counter->has_popped()) {
         balloon_counter = BalloonCounter(balloon.count.value(), is_2p);
         balloon_popped = false;
@@ -1298,8 +1300,8 @@ void Player::on_branch_merged(BranchDifficulty chosen, const std::deque<Note>& n
     std::deque<TimelineObject> visual;
     std::ranges::copy_if(section.timeline, std::back_inserter(visual),
                          [](const TimelineObject& t) { return !is_judge_timeline_entry(t); });
-    timeline.insert(timeline.begin(), visual.begin(), visual.end());
-    std::ranges::sort(timeline, {}, &TimelineObject::start_time);
+    timeline.insert(timeline.end(), visual.begin(), visual.end());
+    std::ranges::stable_sort(timeline, {}, &TimelineObject::start_time);
 
     if (!branch_indicator.has_value() || branch_indicator->difficulty == chosen) {
         return;
@@ -1442,6 +1444,18 @@ void Player::play_replay_hits(double ms_from_start, double current_ms) {
         }
         end_frame(frame_ms);
     }
+}
+
+void Player::mirror_roll_hit(DrumType drum_type, double current_ms) {
+    if (!is_drumroll && !is_balloon) {
+        return;
+    }
+    PlayerSoundScope audio_owner(player_num);
+    autoplay_hit_side = autoplay_hit_side == Side::LEFT ? Side::RIGHT : Side::LEFT;
+    spawn_hit_effects(drum_type, autoplay_hit_side);
+    audio.play_player_sound(drum_type == DrumType::DON ? don_hitsound : kat_hitsound, player_num,
+                            VolumePreset::HITSOUND);
+    check_note(0, drum_type, current_ms); // the time only matters for notes
 }
 
 void Player::handle_input(double ms_from_start, double current_ms, std::optional<Background>& background) {
@@ -2148,28 +2162,9 @@ void Player::seek_to(double resume_time) {
     seek_judge(resume_time);
 
     while (!timeline.empty() && timeline.front().start_time <= resume_time) {
-        TimelineObject entry = timeline.front();
+        timeline_buffer.push_back(timeline.front());
         timeline.pop_front();
-        timeline_buffer.push_back(entry);
-        int idx = static_cast<int>(timeline_buffer.size()) - 1;
-        const size_t before = timeline_buffer.size();
-        handle_bpmchange(resume_time, entry, idx);
-        if (timeline_buffer.size() != before) {
-            continue;
-        }
-        handle_judgeposition(resume_time, entry, idx);
-        if (timeline_buffer.size() != before) {
-            continue;
-        }
-        handle_gogotime(resume_time, entry, idx);
-        if (timeline_buffer.size() != before) {
-            continue;
-        }
-        handle_lyric(resume_time, entry, idx);
-        if (timeline_buffer.size() != before) {
-            continue;
-        }
-        handle_camera(resume_time, entry, idx);
+        handle_timeline_entry(resume_time, std::ssize(timeline_buffer) - 1);
     }
 
     const double boundary_eps = 1.0;

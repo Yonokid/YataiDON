@@ -57,6 +57,7 @@ protected:
 
     PauseMenu pause_menu;
     bool pause_used = false;
+    virtual bool result_recorded() const { return score_saved; }
     virtual void open_pause_menu();
     virtual void close_pause_menu();
     virtual bool restart_from_pause() { return restart_song(); }

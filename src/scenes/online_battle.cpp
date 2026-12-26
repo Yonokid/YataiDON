@@ -762,7 +762,12 @@ void OnlineGameScreen::hold_until_start() {
 }
 
 std::optional<Screens> OnlineGameScreen::update() {
+    const bool lost = started && !match_over && match_socket.state() == OnlineSocket::State::CLOSED;
     pump();
+    if (lost && !online.opponent_left) {
+        spdlog::warn("Online: connection to Hiroba lost during the match");
+        online.opponent_left = true;
+    }
     if (!started && players.size() == 2) {
         if (online.opponent_left || match_socket.state() == OnlineSocket::State::CLOSED) {
             return on_screen_end(Screens::ONLINE_SELECT);

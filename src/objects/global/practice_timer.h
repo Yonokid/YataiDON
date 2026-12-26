@@ -14,6 +14,7 @@ class PracticeTimer : public LuaScript {
     int max_seconds;   // full gauge
 public:
     bool hidden = false;
+    static inline int song_speed = 10;
     PracticeTimer(int limit_seconds, double current_ms);
     // running = false freezes the clock (paused game)
     void update(double current_ms, bool running = true);

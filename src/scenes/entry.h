@@ -91,10 +91,10 @@ private:
 #endif
     std::vector<std::string> used_cards_; // held card must not log in twice
     std::string login_card_;
-    std::string title_card_hex_;          // card that came from the title screen
-    std::string pending_card_hex_;        // scanned on title, consumed on first update
-    bool local_login_ = false;            // Don pressed: scores.db only, never register
-    bool login_ready_ = false;            // next join_player already logged in (Insert / auto login)
+    std::string title_card_hex_;   // card that came from the title screen
+    std::string pending_card_hex_; // scanned on title, consumed on first update
+    bool local_login_ = false;     // Don pressed: scores.db only, never register
+    bool login_ready_ = false;     // next join_player already logged in (Insert / auto login)
     std::map<std::string, double> card_retry_ms_;
 
     std::unique_ptr<Chara3D> make_preview_chara(PlayerNum player_num);

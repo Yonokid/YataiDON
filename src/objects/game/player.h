@@ -112,6 +112,10 @@ public:
     // decides how autoplay lands each note; unset means every note is a Good
     std::function<Judgments(const Note&)> autoplay_judge;
     std::function<void(const Note&, Judgments)> on_note_judged;
+    std::function<void(DrumType)> on_roll_hit; // a drumroll or balloon hit landed
+    // AI battle: the lane hits rolls and balloons only through mirror_roll_hit
+    bool mirrors_rolls = false;
+    void mirror_roll_hit(DrumType drum_type, double current_ms);
     const std::unordered_map<int, int>& get_roll_hits() const { return roll_hits; }
     void hide_puchi();
     void hide_lane_badges() { show_lane_badges = false; }
@@ -261,7 +265,7 @@ private:
     AnimIndex rest_anim() const;
     void on_miss();
     Side autoplay_hit_side{Side::LEFT};
-    int last_subdivision{-1};
+    double last_subdivision{-1};
     bool balloon_popped = false;
 
     std::deque<Note> barlines;
@@ -338,9 +342,11 @@ private:
     void reset_chart();
 
     void handle_timeline(double ms_from_start);
+    void handle_timeline_entry(double ms_from_start, int buffer_index);
 
     void play_replay_hits(double ms_from_start, double current_ms);
 
+    double autoplay_subdivision(double ms_from_start) const;
     void autoplay_manager(double ms_from_start, double current_ms, std::optional<Background>& background);
 
     float get_position_x(const Note& note, double current_ms);

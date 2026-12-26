@@ -702,8 +702,8 @@ void Navigator::request_folder_summaries() {
     auto add = [&](FolderBox* folder) {
         if (folder && !folder->collection.starts_with("WAIWAI_") && folder->collection != AI_ASSIGNED_COLLECTION &&
             folder->collection != ONLINE_PASS_COLLECTION && folder->collection != ONLINE_SHARED_COLLECTION &&
-            folder->collection != "RECOMMENDED" &&
-            !folder_summaries.contains(folder->path) && !failed_folder_summaries.contains(folder->path)) {
+            folder->collection != "RECOMMENDED" && !folder_summaries.contains(folder->path) &&
+            !failed_folder_summaries.contains(folder->path)) {
             request.summary_paths.push_back(folder->path);
         }
     };

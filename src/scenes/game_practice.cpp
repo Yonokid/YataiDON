@@ -75,6 +75,7 @@ void PracticeGameScreen::init_practice_textures() {
 }
 
 void PracticeGameScreen::on_screen_start() {
+    clock.set_rate(get_current_ms(), song_playback_rate());
     GameScreen::on_screen_start();
     tex.load_folders("game", {"practice"});
     init_practice_textures();

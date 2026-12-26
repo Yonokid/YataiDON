@@ -118,11 +118,10 @@ void AISongSelectScreen::select_song(SongBox* song) {
     if (picker.blocks_select()) {
         return;
     }
+    SongSelectScreen::select_song(song);
     const auto human = static_cast<int>(global_data.player_num);
     global_data.session_data[human].subdiff = picker.subdiff();
     global_data.session_data[human].ai_assigned = song->collection == AI_ASSIGNED_COLLECTION;
-
-    SongSelectScreen::select_song(song);
     audio.play_sound("ai_select_vo_begin", VolumePreset::VOICE);
 }
 
@@ -149,6 +148,9 @@ Modifiers AIGameScreen::get_player_modifiers(PlayerNum pn) {
 void AIGameScreen::start_match() {
     ai_hits_seen = 0;
     ai_match = {};
+    roll_echo.clear();
+    human()->on_roll_hit = [this](DrumType type) { roll_echo.push_back(type); };
+    opponent()->mirrors_rolls = true;
     brain = AIBrain{.condition = ai_condition};
     opponent()->use_costume(AI_COSTUME);
     opponent()->autoplay_judge = [this](const Note&) {
@@ -177,7 +179,7 @@ void AIGameScreen::record_match(const SessionData& session) {
         match.sections.push_back({tally.good, tally.ok, tally.bad, tally.drumroll, won});
     }
     match.won = sections_won * 2 > section_count;
-    match.saves = !human()->is_auto_play() && !human()->is_replay() && !skipped && session.subdiff == 0;
+    match.saves = !human()->is_auto_play() && !human()->is_replay() && !skipped && !pause_used && session.subdiff == 0;
     const auto& courses = parser->metadata.course_data;
     const auto course = courses.find(session.selected_difficulty);
     match.stars = std::clamp(course == courses.end() ? 1 : static_cast<int>(course->second.level), 1, 10);
@@ -202,6 +204,10 @@ void AIGameScreen::record_match(const SessionData& session) {
 
 // a skin whose overlay has handle_skip offers the skip: read from the AI's unplayed lane, as in a solo play
 void AIGameScreen::update_opponent() {
+    for (const DrumType type : roll_echo) {
+        opponent()->mirror_roll_hit(type, get_current_ms());
+    }
+    roll_echo.clear();
     if (!overlay_active() || !overlay->wants_skip()) {
         return;
     }

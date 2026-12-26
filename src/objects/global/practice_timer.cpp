@@ -52,6 +52,7 @@ void PracticeTimer::begin_session(double current_ms) {
 
 void PracticeTimer::end_session() {
     global_data.practice_timer.reset();
+    song_speed = 10;
 }
 
 PracticeTimer* PracticeTimer::active() {

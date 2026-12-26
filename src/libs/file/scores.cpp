@@ -82,17 +82,6 @@ static bool update_tables(sqlite3* db_fsd, int version) {
                                  "chara_acce_index INTEGER NOT NULL DEFAULT 0,"
                                  "modifier_skip BOOL NOT NULL DEFAULT 0);";
 
-    std::string create_songs = "CREATE TABLE IF NOT EXISTS songs"
-                               "(song_id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                               "hash_0 TEXT,"
-                               "hash_1 TEXT,"
-                               "hash_2 TEXT,"
-                               "hash_3 TEXT,"
-                               "hash_4 TEXT,"
-                               "title TEXT NOT NULL,"
-                               "subtitle TEXT,"
-                               "UNIQUE(hash_0, hash_1, hash_2, hash_3, hash_4));";
-
     std::string create_scores = "CREATE TABLE IF NOT EXISTS scores"
                                 "(score_id INTEGER PRIMARY KEY AUTOINCREMENT,"
                                 "player_id TEXT NOT NULL REFERENCES players(player_id),"
@@ -115,11 +104,6 @@ static bool update_tables(sqlite3* db_fsd, int version) {
         sqlite3_free(errmsg);
         migrations_ok = false;
     }
-    if (sqlite3_exec(db_fsd, create_songs.c_str(), nullptr, nullptr, &errmsg) != SQLITE_OK) {
-        spdlog::error("Failed to create songs table: {}", errmsg);
-        sqlite3_free(errmsg);
-        migrations_ok = false;
-    }
     if (sqlite3_exec(db_fsd, create_scores.c_str(), nullptr, nullptr, &errmsg) != SQLITE_OK) {
         spdlog::error("Failed to create scores table: {}", errmsg);
         sqlite3_free(errmsg);
@@ -128,8 +112,7 @@ static bool update_tables(sqlite3* db_fsd, int version) {
 
     auto run_migration = [&](const char* sql) {
         if (sqlite3_get_autocommit(db_fsd)) {
-            migrations_ok =
-                false;
+            migrations_ok = false;
             return;
         }
         char* mig_errmsg = nullptr;
@@ -344,9 +327,6 @@ static bool update_tables(sqlite3* db_fsd, int version) {
 }
 
 ScoresManager::~ScoresManager() {
-    if (add_song_stmt) {
-        sqlite3_finalize(add_song_stmt);
-    }
     if (db_fsd) {
         sqlite3_close(db_fsd);
     }
@@ -769,29 +749,6 @@ void ScoresManager::remove_song_cache(const std::string& path) {
     sqlite3_bind_text(stmt, 1, path.c_str(), -1, SQLITE_STATIC);
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
-}
-
-void ScoresManager::add_song(const std::array<std::string, 5>& hashes, const std::string& title,
-                             const std::string& subtitle) {
-    // prepared once: the loading screen calls this for every chart in the library
-    if (!add_song_stmt) {
-        const char* query = "INSERT OR IGNORE INTO songs (title, subtitle, hash_0, hash_1, hash_2, hash_3, hash_4) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?);";
-        if (sqlite3_prepare_v2(db_fsd, query, -1, &add_song_stmt, nullptr) != SQLITE_OK) {
-            spdlog::error("add_song: failed to prepare statement: {}", sqlite3_errmsg(db_fsd));
-            add_song_stmt = nullptr;
-            return;
-        }
-    }
-    sqlite3_stmt* stmt = add_song_stmt;
-    sqlite3_bind_text(stmt, 1, title.c_str(), -1, SQLITE_STATIC);
-    sqlite3_bind_text(stmt, 2, subtitle.c_str(), -1, SQLITE_STATIC);
-    for (int i = 0; i < 5; i++) {
-        sqlite3_bind_text(stmt, 3 + i, hashes[i].c_str(), -1, SQLITE_STATIC);
-    }
-    sqlite3_step(stmt);
-    sqlite3_reset(stmt);
-    sqlite3_clear_bindings(stmt);
 }
 
 // Rows that were saved for an account while player_id was an INTEGER column: the code lost its leading zero there, or

@@ -51,6 +51,7 @@ class AIGameScreen : public SectionBattleGame {
     std::mt19937 rng{std::random_device{}()};
     AIBrain brain;
     size_t ai_hits_seen = 0;
+    std::vector<DrumType> roll_echo; // the player's roll hits the AI has yet to repeat
 
     void record_match(const SessionData& session);
 

@@ -13,8 +13,8 @@
 class Updater {
 public:
     struct Status {
-        bool running = false;            // a pass is currently in progress
-        bool finished = false;           // a pass has completed (true even when disabled)
+        bool running = false;  // a pass is currently in progress
+        bool finished = false; // a pass has completed (true even when disabled)
         bool any_updated = false;
         std::string current_skin;        // skin being processed ("" between skins)
         std::string current_file;        // file being downloaded ("" while scanning)

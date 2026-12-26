@@ -141,6 +141,8 @@ void SongSelectScreen::select_song(SongBox* song) {
         session_data.song_hash = song->hash_for(session_data.selected_difficulty);
         session_data.genre_index = genre_index;
         session_data.genre_label = song->song_genre_label;
+        session_data.subdiff = 0;
+        session_data.ai_assigned = false;
         global_data.last_difficulty[player_index] = session_data.selected_difficulty;
     }
 
@@ -307,7 +309,12 @@ void SongSelectScreen::handle_input_diff_sorting() {
     if (!diff_sort_selector) {
         return;
     }
-    auto result = player->handle_input_diff_sort(&diff_sort_selector.value());
+    std::optional<std::pair<int, int>> result;
+    for (SongSelectPlayer* p : {player.get(), second_player()}) {
+        if (p && !result && diff_sort_selector->controlled_by(p->player_num)) {
+            result = p->handle_input_diff_sort(&diff_sort_selector.value());
+        }
+    }
     if (result) {
         diff_sort_selector.reset();
         state = SongSelectState::BROWSING;
@@ -749,6 +756,11 @@ std::optional<Screens> SongSelectScreen::update() {
 Screens SongSelectScreen::on_screen_end(Screens next_screen) {
     navigator.script = nullptr;
     navigator.release_text();
+    for (SongSelectPlayer* p : {player.get(), second_player()}) {
+        if (p) {
+            p->save_open_panels();
+        }
+    }
     release_players();
     song_num.reset();
     script.reset();

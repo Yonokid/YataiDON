@@ -368,7 +368,8 @@ void GameScreen::resume_playback(std::optional<double> chart_ms) {
 
 void GameScreen::open_pause_menu() {
     pause_playback();
-    pause_used = true;
+    pause_menu.show_note = !result_recorded();
+    pause_used |= pause_menu.show_note;
     pause_menu.open_menu(get_frame_ms(), switchable_modes());
     clear_input_buffers();
 }

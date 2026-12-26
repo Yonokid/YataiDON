@@ -185,6 +185,7 @@ std::optional<std::pair<int, int>> DiffSortSelect::input_select() {
         }
         which_dialog = false;
         stats_player = which_index / 2;
+        controller = stats_player + 1;
         compute_sums();
         bg_resize->start();
         diff_fade_in->start();

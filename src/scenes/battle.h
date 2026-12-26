@@ -78,6 +78,7 @@ class BattleGameScreen : public GameScreen {
     void pop_next();
     void update_battle();
     void submit_song();
+    bool result_recorded() const override { return ended; }
 
 protected:
     Screens select_screen() const override { return Screens::BATTLE_SELECT; }

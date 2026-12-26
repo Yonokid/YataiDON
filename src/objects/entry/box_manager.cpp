@@ -204,7 +204,7 @@ void BoxManager::select_box() {
         audio.play_sound("kat", VolumePreset::HITSOUND);
         return;
     }
-    if (location == Screens::SONG_SELECT) {
+    if (location == Screens::SONG_SELECT || location == Screens::SONG_SELECT_2P) {
         audio.play_sound("mode_game", VolumePreset::VOICE);
     } else if (location == Screens::AI_SELECT) {
         audio.play_sound("mode_ai", VolumePreset::VOICE);

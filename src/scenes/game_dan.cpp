@@ -555,7 +555,7 @@ void DanGameScreen::save_result_data(bool all_failed) {
     }
     sd.dan_result_data.odai_result = result;
     sd.dan_result_data.skipped = skipped;
-    sd.dan_result_data.auto_play = players[0]->is_auto_play() || players[0]->is_replay();
+    sd.dan_result_data.auto_play = players[0]->is_auto_play() || players[0]->is_replay() || pause_used;
     spdlog::info("Dan course verdict: check={} ok={} bad={} odai_result={}{}", check, total_ok, total_bad, result,
                  all_failed ? " (fail-out)" : "");
 }

@@ -155,9 +155,10 @@ void DanResultScreen::apply_reward() {
     if (shodan && rd.course.index >= 0) {
         if (auto pd = scores_manager.get_player_data(pid)) {
             if (pd->dan <= rd.course.index) {
+                const bool same_dan = pd->dan == rd.course.index;
                 pd->dan = rd.course.index;
-                pd->gold = rd.odai_result >= 4;
-                pd->rainbow = rd.odai_result == 6;
+                pd->gold = rd.odai_result >= 4 || (same_dan && pd->gold);
+                pd->rainbow = rd.odai_result == 6 || (same_dan && pd->rainbow);
                 scores_manager.save_player_data(*pd);
                 spdlog::info("Dan rank-up: '{}' -> nameplate dan={} gold={} rainbow={} (rank {} > prev {})",
                              rd.dan_title, pd->dan, pd->gold, pd->rainbow, new_rank, prev_best);

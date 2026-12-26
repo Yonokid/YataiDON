@@ -31,7 +31,8 @@ struct Modifiers {
     int subdiff = 0;
     bool skip = false;
     bool no_kusudama = false;
-    // 2P: hit_ms of the kusudamas both charts have with the same length, and their summed count; the rest become balloons
+    // 2P: hit_ms of the kusudamas both charts have with the same length, and their summed count; the rest become
+    // balloons
     std::optional<std::map<long long, int>> shared_kusudamas;
 };
 
@@ -391,7 +392,7 @@ private:
     ChartRange find_chart(int diff) const;
     std::vector<std::vector<std::string>> data_to_notes(int diff);
 
-    void add_tempo_point(double bpm);
+    void add_tempo_point(double bpm, const ParserState& state);
 
     std::map<std::string, CommandHandler> build_command_registry();
     void register_extended_commands(std::map<std::string, CommandHandler>& registry);

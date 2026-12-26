@@ -4,6 +4,7 @@
 #include "../libs/gfx/color_utils.h"
 #include "../libs/input/input.h"
 #include "../objects/game/practice_menu.h"
+#include "../objects/global/practice_timer.h"
 #include "game.h"
 
 class PracticeDrumHitEffect : public DrumHitEffect {
@@ -112,7 +113,7 @@ private:
 
     static constexpr int MIN_SONG_SPEED = 5;
     static constexpr int MAX_SONG_SPEED = 99;
-    int song_speed = 10;
+    int& song_speed = PracticeTimer::song_speed;
 
     enum class Phase {
         PRACTICE,

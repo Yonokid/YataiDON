@@ -609,7 +609,7 @@ std::vector<int> TJAParser::parse_balloon_data(const std::string& data) {
     std::string token;
 
     while (std::getline(ss, token, ',')) {
-        if (!token.empty()) {
+        if (!trim(token).empty()) {
             int parsed_token;
             try {
                 parsed_token = std::stoi(token);
@@ -979,6 +979,9 @@ void TJAParser::handle_SCROLL(const std::string& value, ParserState& state) {
         replace_all(normalized, ".i", "j");
         replace_all(normalized, "i", "j");
         replace_all(normalized, ",", "");
+        if (const size_t j = normalized.find('j'); j == 0 || normalized[j - 1] == '+' || normalized[j - 1] == '-') {
+            normalized.insert(j, 1, '1');
+        }
 
         std::smatch match;
 
@@ -1033,13 +1036,16 @@ void TJAParser::handle_BPMCHANGE(const std::string& value, ParserState& state) {
     timeline_obj.bpm = parsed_bpm;
     state.bpm = parsed_bpm;
     state.curr_timeline->push_back(timeline_obj);
-    add_tempo_point(parsed_bpm);
+    add_tempo_point(parsed_bpm, state);
 }
 
 // Branches rewind current_ms; their repeated tempo changes land before the last point and are
 // skipped, so the beat map follows the first branch.
-void TJAParser::add_tempo_point(double bpm) {
+void TJAParser::add_tempo_point(double bpm, const ParserState& state) {
     auto& points = master_notes.tempo_map.points;
+    while (state.branch == -1 && points.size() > 1 && points.back().ms > current_ms) {
+        points.pop_back();
+    }
     if (current_ms < points.back().ms) {
         return;
     }
@@ -1078,9 +1084,9 @@ void TJAParser::handle_DELAY(const std::string& value, ParserState& state) {
     }
     if (delay_ms > 0) {
         // The beat count stands still through a delay (seen with #BMSCROLL / #HBSCROLL)
-        add_tempo_point(0.0);
+        add_tempo_point(0.0, state);
         this->current_ms += delay_ms;
-        add_tempo_point(state.bpm);
+        add_tempo_point(state.bpm, state);
     } else {
         this->current_ms += delay_ms;
     }

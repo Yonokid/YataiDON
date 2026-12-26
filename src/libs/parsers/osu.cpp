@@ -70,7 +70,7 @@ namespace {
         const size_t end = line.find('"', pos);
         return end == std::string_view::npos ? std::string_view{} : line.substr(pos, end - pos);
     }
-}
+} // namespace
 
 std::string OsuParser::read_file(const fs::path& path) {
     std::string text;

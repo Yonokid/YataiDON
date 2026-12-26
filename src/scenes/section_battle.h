@@ -37,6 +37,7 @@ protected:
     virtual void update_opponent() {}
     virtual void on_section_closed(int) {}
     virtual void on_match_over() {}
+    bool result_recorded() const override { return match_over; }
     virtual bool opponent_angry() const { return false; }
     virtual bool shows_opponent_name() const { return false; }
     // chart time the opponent's lane is final up to; a section closes only once both sides are past it

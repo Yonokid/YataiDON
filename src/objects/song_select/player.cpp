@@ -575,6 +575,13 @@ bool SongSelectPlayer::close_panels_on_timeout() {
     return true;
 }
 
+void SongSelectPlayer::save_open_panels() {
+    if (close_panels_on_timeout()) {
+        scores_manager.save_player_data(player_data);
+        push_modifiers();
+    }
+}
+
 void SongSelectPlayer::confirm_on_timeout() {
     if (voice_played || is_ready || curr_diffs.empty()) {
         return;

@@ -78,6 +78,7 @@ public:
     SongSelectState handle_input_selecting();
     void confirm_on_timeout();
     bool close_panels_on_timeout();
+    void save_open_panels();
     void lock_back();
     bool back_locked = false;
     std::optional<Difficulty> difficulty_at(Vec2 world);

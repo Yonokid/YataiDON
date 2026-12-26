@@ -115,7 +115,6 @@ struct RemoteDan;
 class ScoresManager {
 private:
     sqlite3* db_fsd;
-    sqlite3_stmt* add_song_stmt = nullptr;
     mutable std::mutex maps_mutex;
     std::unordered_map<fs::path, std::array<std::string, 5>> path_to_hashes;
     std::unordered_map<std::string, fs::path> single_hash_to_path;
@@ -157,7 +156,6 @@ public:
     std::optional<fs::path> get_path_by_hash(const std::string& single_hash);
     std::optional<fs::path> get_path_by_diff_hash(const std::string& diff_hash);
     std::vector<std::string> diff_hashes();
-    void add_song(const std::array<std::string, 5>& hash, const std::string& title, const std::string& subtitle);
     // song_cache: path -> entry, current SONG_CACHE_VERSION only
     std::unordered_map<std::string, SongCacheEntry> load_song_cache();
     void store_song_cache(const std::string& path, const SongCacheEntry& entry);

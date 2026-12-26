@@ -49,6 +49,7 @@ private:
     bool which_dialog = false;
     int which_index = 1;
     int stats_player = 0;
+    int controller = 0; // 0 = both players
 
     void compute_sums();
 
@@ -67,6 +68,8 @@ public:
     void draw(); // the skin's SongSelect:draw_sort_window (or the default sort_window module)
 
     std::optional<std::array<int, 3>> take_result();
+
+    bool controlled_by(PlayerNum player) const { return controller == 0 || controller == static_cast<int>(player); }
 
     // state the Lua sort window draws from
     bool lua_one_menu() const { return one_menu_sort; }

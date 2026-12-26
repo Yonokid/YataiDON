@@ -170,7 +170,7 @@ namespace card_reader {
 
         // State
         bool is_polling_ = false;
-        CardInfo card_info_;            // worker-owned
+        CardInfo card_info_; // worker-owned
         bool poll_answered_ = false;
         std::recursive_mutex io_mutex_; // serializes serial transactions
         std::thread worker_;

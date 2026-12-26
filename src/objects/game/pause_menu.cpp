@@ -93,5 +93,5 @@ void PauseMenu::draw(double now_ms) {
         enabled.push_back(m.enabled);
     }
     call(fn_draw, "PauseMenu:draw", index, now_ms - opened_ms, in_modes, has_enabled_mode(), sol::as_table(keys),
-         sol::as_table(enabled));
+         sol::as_table(enabled), show_note);
 }

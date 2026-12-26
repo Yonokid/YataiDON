@@ -169,8 +169,8 @@ void BattleSongSelectScreen::select_song(SongBox* song) {
     if (picker.blocks_select()) {
         return;
     }
-    global_data.session_data[static_cast<int>(global_data.player_num)].subdiff = picker.subdiff();
     SongSelectScreen::select_song(song);
+    global_data.session_data[static_cast<int>(global_data.player_num)].subdiff = picker.subdiff();
 }
 
 Modifiers BattleGameScreen::get_player_modifiers(PlayerNum pn) {
@@ -373,11 +373,11 @@ void BattleGameScreen::update_battle() {
 void BattleGameScreen::submit_song() {
     const std::string& code = battle_access_code();
     const Player& player = *players[0];
-    if (!battle.tracked || code.empty() || player.is_auto_play() || player.is_replay()) {
+    network.reset_battle();
+    if (!battle.tracked || code.empty() || player.is_auto_play() || player.is_replay() || pause_used || skipped) {
         return;
     }
     const SessionData& session = global_data.session_data[static_cast<int>(global_data.player_num)];
-    network.reset_battle();
     network.submit_battle(code, session.song_hash, difficulty, stage, skill_notes, total_damage,
                           total_damage / BATTLE_POWER_DAMAGE, chests, orb_chests, skill_slots);
 }

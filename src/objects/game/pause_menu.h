@@ -22,6 +22,7 @@ public:
     };
 
     bool open = false;
+    bool show_note = true;
     int index = 0;
     Screens chosen_mode = Screens::GAME;
 

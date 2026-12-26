@@ -37,6 +37,7 @@ protected:
     static constexpr double kFastInputDelayMs = 250.0;
     static constexpr double kAutoNextSceneMs = 3600 * kFrameMs;
     double skip_enabled_ms = 0;
+    bool early_hits_dropped = false;
     std::deque<ResultPlayer> players;
     std::optional<FadeIn> fade_in;
 

@@ -480,7 +480,7 @@ std::vector<DanBoxData> DanNavigator::scan_roots(const std::vector<fs::path>& ro
     struct Cached {
         std::vector<std::pair<fs::path, fs::file_time_type>> signature;
         std::weak_ptr<const SongIndex> library;
-        std::string language;                   // song titles are read in the UI language
+        std::string language; // song titles are read in the UI language
         std::vector<DanBoxData> data;
     };
     static std::mutex cache_mutex;
