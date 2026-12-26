@@ -68,19 +68,8 @@ void GameScreen::on_screen_start() {
     }
     transition->start();
 
-    reset_song_clock();
-
     init_skip();
-
-    std::optional<Note> first_note = players.back()->get_first_note();
-    if (first_note.has_value()) {
-        double travel_time = first_note->hit_ms - first_note->load_ms;
-        double initial_ms = parser->metadata.offset * 1000 + global_data.config->general.audio_offset;
-        double extra_delay = initial_ms - start_delay + travel_time;
-        if (extra_delay > 0.0) {
-            clock.seek(get_current_ms(), clock.position() - extra_delay);
-        }
-    }
+    start_lead_in();
 
     global_data.mode_switch = false;
     platform_trim_heap();
@@ -272,6 +261,21 @@ void GameScreen::reset_playback() {
 void GameScreen::reset_song_clock(double opening_delay_ms) {
     clock.reset(get_current_ms(),
                 parser->metadata.offset * 1000.0 + global_data.config->general.audio_offset - opening_delay_ms);
+}
+
+void GameScreen::start_lead_in() {
+    reset_song_clock();
+    const double initial_ms = parser->metadata.offset * 1000 + global_data.config->general.audio_offset;
+    double extra_delay = 0.0;
+    for (const auto& player : players) {
+        if (const std::optional<Note> first_note = player->get_first_note()) {
+            const double travel_time = first_note->hit_ms - first_note->load_ms;
+            extra_delay = std::max(extra_delay, initial_ms - start_delay + travel_time);
+        }
+    }
+    if (extra_delay > 0.0) {
+        clock.seek(get_current_ms(), clock.position() - extra_delay);
+    }
 }
 
 void GameScreen::restart_lead_in() {
@@ -479,7 +483,7 @@ bool GameScreen::restart_song() {
     result_transition = ResultTransition(scene_player_num());
     audio.play_sound("restart", VolumePreset::SOUND);
     init_skip();
-    reset_song_clock();
+    start_lead_in();
     return true;
 }
 
