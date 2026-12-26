@@ -940,10 +940,14 @@ void PracticeGameScreen::draw_bar_scrobble(const Note& bar, double current_ms) c
     float y_off =
         static_cast<float>((bar.hit_ms - current_ms) * (bar.bpm / 240000.0f * bar.scroll_y * scroll_distance()));
     float angle = (y_off != 0) ? std::atan2(bar.scroll_y, bar.scroll_x) * 180.0f / std::numbers::pi_v<float> : 0.0f;
-    tex.draw_texture(t_notes_0, {.frame = bar.is_branch_start,
-                                 .x = x + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->x - t_notes_9->width / 2.0f,
-                                 .y = y_off + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->y + (184 * tex.screen_scale),
-                                 .rotation = angle});
+    const float half_w = t_notes_0->x2[0] / 2.0f;
+    const float half_h = t_notes_0->y2[0] / 2.0f;
+    tex.draw_texture(t_notes_0,
+                     {.frame = bar.is_branch_start,
+                      .x = x + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->x - t_notes_9->width / 2.0f + half_w,
+                      .y = y_off + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->y + (184 * tex.screen_scale) + half_h,
+                      .origin = {half_w, half_h},
+                      .rotation = angle});
 }
 
 void PracticeGameScreen::draw_drumroll_scrobble(const Note& head, double current_ms) const {

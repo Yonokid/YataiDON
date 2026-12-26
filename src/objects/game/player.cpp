@@ -1476,11 +1476,14 @@ void Player::draw_bar(double current_ms, float y, const Note& bar) {
     } else {
         angle = 0;
     }
-    tex.draw_texture(t_notes_0,
-                     {.frame = bar.is_branch_start,
-                      .x = x_position + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->x - (t_notes_9->width / 2.0f),
-                      .y = y_position + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->y,
-                      .rotation = angle});
+    const float half_w = t_notes_0->x2[0] / 2.0f;
+    const float half_h = t_notes_0->y2[0] / 2.0f;
+    tex.draw_texture(t_notes_0, {.frame = bar.is_branch_start,
+                                 .x = x_position + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->x -
+                                      (t_notes_9->width / 2.0f) + half_w,
+                                 .y = y_position + tex.get_skin_config(SC::GAME_MOJI_DRUMROLL)->y + half_h,
+                                 .origin = {half_w, half_h},
+                                 .rotation = angle});
 }
 
 void Player::draw_drumroll(double current_ms, float y, const Note& head, int current_eighth, bool moji_pass) {
@@ -1510,13 +1513,11 @@ void Player::draw_drumroll(double current_ms, float y, const Note& head, int cur
     float y_pos = y + tex.get_skin_config(SC::GAME_NOTES)->y + get_position_y(head, current_ms) + judge_y;
     start_position += judge_x;
     end_position += judge_x;
-    float moji_y = y + tex.get_skin_config(SC::GAME_MOJI)->y;
+    float moji_y = y + tex.get_skin_config(SC::GAME_MOJI)->y + get_position_y(head, current_ms) + judge_y;
     if (moji_pass) {
-        tex.draw_texture(t_moji_drumroll_mid, {.x = start_position, .y = moji_y + judge_y, .x2 = length});
-        tex.draw_texture(t_moji,
-                         {.frame = head.moji, .x = start_position - (t_moji->width / 2.0f), .y = moji_y + judge_y});
-        tex.draw_texture(t_moji,
-                         {.frame = tail.moji, .x = end_position - (t_moji->width / 2.0f), .y = moji_y + judge_y});
+        tex.draw_texture(t_moji_drumroll_mid, {.x = start_position, .y = moji_y, .x2 = length});
+        tex.draw_texture(t_moji, {.frame = head.moji, .x = start_position - (t_moji->width / 2.0f), .y = moji_y});
+        tex.draw_texture(t_moji, {.frame = tail.moji, .x = end_position - (t_moji->width / 2.0f), .y = moji_y});
         return;
     }
 
@@ -1531,10 +1532,9 @@ void Player::draw_drumroll(double current_ms, float y, const Note& head, int cur
         } else {
             tex.draw_texture(t_drumroll_tail, {.color = color, .x = end_position, .y = y_pos});
         }
-        tex.draw_texture(note_tex_ids[static_cast<int>(head.type)], {.color = color,
-                                                                     .frame = current_eighth % 2,
-                                                                     .x = start_position - t_notes_9->width / 2.0f,
-                                                                     .y = y_pos + judge_y});
+        tex.draw_texture(
+            note_tex_ids[static_cast<int>(head.type)],
+            {.color = color, .frame = current_eighth % 2, .x = start_position - t_notes_9->width / 2.0f, .y = y_pos});
     }
 }
 
@@ -1742,7 +1742,7 @@ void Player::draw_notes(double current_ms, float y) {
             double effective_ms = (current_ms < moving_start_ms) ? moving_start_ms : current_ms;
 
             x_position = get_position_x(note, effective_ms);
-            y_position = get_position_y(note, current_ms);
+            y_position = get_position_y(note, effective_ms);
         } else {
             x_position = get_position_x(note, current_ms);
             y_position = get_position_y(note, current_ms);
