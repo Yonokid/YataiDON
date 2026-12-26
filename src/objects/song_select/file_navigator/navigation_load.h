@@ -32,6 +32,7 @@ struct PreparedPresentation {
     fs::path path;
     BoxDef box_def;
     bool preserve_order = false;
+    int sort_rank = 0;
     bool is_new = false;
     std::optional<float> fade_delay;
 

@@ -712,6 +712,7 @@ void NavigationLoad::load_collection_difficulty(const fs::path& path, const BoxD
         if (!h.sibling.empty()) {
             apply_song_genre(song.get(), parse_box_def(h.sibling));
         }
+        song->sort_rank = h.unmet ? 0 : 1;
         song->fade_in(266);
         enqueue_inline_box(std::move(song));
         songs_added++;

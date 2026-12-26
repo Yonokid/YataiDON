@@ -602,6 +602,7 @@ void Navigator::apply_entry(PreparedEntry prepared, bool inline_mode) {
                 }
 
                 box->preserve_order = entry.preserve_order;
+                box->sort_rank = entry.sort_rank;
                 box->is_new = entry.is_new;
 
                 if (entry.fade_delay) {
@@ -635,6 +636,9 @@ void sort_items(std::vector<std::unique_ptr<BaseBox>>& items, int first_index, i
         }
 
         std::ranges::sort(sortable, [](const std::unique_ptr<BaseBox>& a, const std::unique_ptr<BaseBox>& b) {
+            if (a->sort_rank != b->sort_rank) {
+                return a->sort_rank < b->sort_rank;
+            }
             return alpha_less(strip_text_markup(a->text_name), strip_text_markup(b->text_name));
         });
 

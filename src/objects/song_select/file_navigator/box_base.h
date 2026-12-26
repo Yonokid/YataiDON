@@ -76,6 +76,7 @@ public:
 
     bool is_new = false;
     bool preserve_order = false;
+    int sort_rank = 0;
 
     BaseBox(fs::path path, const BoxDef& box_def);
     virtual ~BaseBox();
