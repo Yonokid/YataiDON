@@ -23,8 +23,7 @@ std::span<const std::string> AISongSelectScreen::other_mode_folders() const {
 }
 
 void AISongSelectScreen::on_screen_start() {
-    const std::string& code = global_data.player_num == PlayerNum::P1 ? global_data.config->network.access_code_1
-                                                                      : global_data.config->network.access_code_2;
+    const std::string code = get_player_id(global_data.player_num);
     status = code.empty() ? AIBattleStatus{} : network.fetch_ai_battle_status(code);
     wants_intro = script_manager.has_lua_script("ai_intro") &&
                   scores_manager.first_visit(get_player_id(global_data.player_num), "ai_intro_seen");
@@ -188,8 +187,7 @@ void AIGameScreen::record_match(const SessionData& session) {
     }
     scores_manager.save_ai_section_wins(session.song_hash, session.selected_difficulty,
                                         get_player_id(global_data.player_num), sections_won, section_count);
-    const std::string& code = global_data.player_num == PlayerNum::P1 ? global_data.config->network.access_code_1
-                                                                      : global_data.config->network.access_code_2;
+    const std::string code = get_player_id(global_data.player_num);
     if (code.empty()) {
         return;
     }

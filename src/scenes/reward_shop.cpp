@@ -8,12 +8,12 @@
 static constexpr double kAnswerTimeoutMs = 5000.0;
 static constexpr int kShopSeconds = 60;
 
-static const std::string& seat_code(int seat) {
-    return seat == 0 ? global_data.config->network.access_code_1 : global_data.config->network.access_code_2;
-}
-
 static PlayerNum seat_num(int seat) {
     return seat == 0 ? PlayerNum::P1 : PlayerNum::P2;
+}
+
+static std::string seat_code(int seat) {
+    return get_player_id(seat_num(seat));
 }
 
 void RewardShopScreen::on_screen_start() {

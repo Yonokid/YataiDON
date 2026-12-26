@@ -1705,8 +1705,7 @@ void NetworkClient::update(double current_ms) {
             seat.last_weekly = json_bool(doc, "weekly");
             seat.last_monthly = json_bool(doc, "monthly");
             // keep the stored balance current so the song-select medal chip is right without a relogin
-            const auto& net_cfg = global_data.config->network;
-            const std::string& code = it->first == 1 ? net_cfg.access_code_2 : net_cfg.access_code_1;
+            const std::string code = get_player_id(it->first == 1 ? PlayerNum::P2 : PlayerNum::P1);
             if (auto pd = scores_manager.get_player_data(code)) {
                 pd->don_medals = seat.now + seat.add;
                 if (seat.max > 0) {

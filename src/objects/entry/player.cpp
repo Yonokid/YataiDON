@@ -232,9 +232,7 @@ void EntryPlayer::handle_input() {
                 parsed = true;
                 wear_outfit(*pd, *outfit);
                 scores_manager.save_player_data(*pd);
-                network.apply_outfit(player_num == PlayerNum::P2 ? global_data.config->network.access_code_2
-                                                                 : global_data.config->network.access_code_1,
-                                     outfit->slot);
+                network.apply_outfit(player_id, outfit->slot);
             } else if (pd) {
                 parsed = true;
                 try {

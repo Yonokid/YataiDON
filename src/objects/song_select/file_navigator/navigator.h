@@ -146,6 +146,8 @@ public:
     bool remote = false;                 // online battle guest: boxes built from the host's view, not from disk
     bool waiwai = false;
     bool is_2p = false;
+    // Whose records the first (P1) and second (P2) list show; a player on their own has the first one on either drum
+    std::string records_of(PlayerNum seat) const;
     bool inline_streaming = false;
     fs::path current_path;
     fs::path start_path;

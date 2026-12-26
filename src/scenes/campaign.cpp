@@ -85,10 +85,12 @@ std::optional<Screens> CampaignScreen::update() {
         if (const int cos = event->get_reward(); cos >= 0) {
             give_reward(cos);
         }
-        const auto& net = global_data.config->network;
         for (const PlayerNum seat : global_data.entry.resume_seats) {
-            const std::string& code = seat == PlayerNum::P1 ? net.access_code_1 : net.access_code_2;
-            if (seat == PlayerNum::ALL || code.empty()) {
+            if (seat == PlayerNum::ALL) {
+                continue;
+            }
+            const std::string code = get_player_id(seat);
+            if (code.empty()) {
                 continue;
             }
             if (const int cos = event->get_unlock(static_cast<int>(seat)); cos >= 0) {

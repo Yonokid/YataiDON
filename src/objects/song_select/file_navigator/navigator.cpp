@@ -475,8 +475,8 @@ LoadRequest Navigator::make_load_request(LoadRequest::Kind kind, const fs::path&
 
     request.back_def = inline_back_def;
     request.language = global_data.config->general.language;
-    request.player_1 = global_data.config->network.access_code_1;
-    request.player_2 = global_data.config->network.access_code_2;
+    request.player_1 = records_of(PlayerNum::P1);
+    request.player_2 = records_of(PlayerNum::P2);
     request.score_revision = score_revision;
     request.search = current_search;
     request.hide_dan = hide_dan;
@@ -654,6 +654,14 @@ void sort_items(std::vector<std::unique_ptr<BaseBox>>& items, int first_index, i
     }
 }
 
+std::string Navigator::records_of(PlayerNum seat) const {
+    if (is_2p) {
+        return get_player_id(seat);
+    }
+    const auto& network = global_data.config->network;
+    return seat == PlayerNum::P1 ? network.access_code_1 : network.access_code_2;
+}
+
 void Navigator::invalidate_folder_summaries() {
     if (summary_loading) {
         loader.cancel();
@@ -665,8 +673,8 @@ void Navigator::invalidate_folder_summaries() {
     ++score_revision;
     folder_summaries.clear();
     failed_folder_summaries.clear();
-    summary_player_1 = global_data.config->network.access_code_1;
-    summary_player_2 = global_data.config->network.access_code_2;
+    summary_player_1 = records_of(PlayerNum::P1);
+    summary_player_2 = records_of(PlayerNum::P2);
 
     for (auto& item : items) {
         if (auto* folder = dynamic_cast<FolderBox*>(item.get())) {
@@ -725,8 +733,7 @@ void Navigator::flush_pending_boxes() {
         invalidate_folder_summaries();
     }
 
-    if (summary_player_1 != global_data.config->network.access_code_1 ||
-        summary_player_2 != global_data.config->network.access_code_2) {
+    if (summary_player_1 != records_of(PlayerNum::P1) || summary_player_2 != records_of(PlayerNum::P2)) {
         invalidate_folder_summaries();
     }
 
@@ -1985,6 +1992,9 @@ Statistics Navigator::get_statistics(const std::vector<fs::path>& paths, const s
         }
     }
 
+    const std::string player_1 = records_of(PlayerNum::P1);
+    const std::string player_2 = records_of(PlayerNum::P2);
+
     for (const auto& [song_path, levels] : songs) {
         if (stop.stop_requested()) {
             break;
@@ -2005,14 +2015,14 @@ Statistics Navigator::get_statistics(const std::vector<fs::path>& paths, const s
                 continue;
             }
 
-            if (auto score = scores_manager.get_score(hash, course, scores_manager.player_1)) {
+            if (auto score = scores_manager.get_score(hash, course, player_1)) {
                 cs.full_combos += score->crown >= Crown::FC;
                 cs.clears += score->crown >= Crown::CLEAR;
             }
-            if (scores_manager.player_2.empty()) {
+            if (player_2.empty()) {
                 continue;
             }
-            if (auto score = scores_manager.get_score(hash, course, scores_manager.player_2)) {
+            if (auto score = scores_manager.get_score(hash, course, player_2)) {
                 cs.full_combos_2p += score->crown >= Crown::FC;
                 cs.clears_2p += score->crown >= Crown::CLEAR;
             }

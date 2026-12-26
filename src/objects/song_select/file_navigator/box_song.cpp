@@ -74,15 +74,16 @@ SongBox::SongBox(const fs::path& path, const BoxDef& box_def, SongParser parser,
 
 void SongBox::refresh_scores() {
     auto cached_hashes = scores_manager.get_hashes(path);
-    const auto& config = global_data.config->network;
+    const std::string player_1 = navigator.records_of(PlayerNum::P1);
+    const std::string player_2 = navigator.records_of(PlayerNum::P2);
 
     for (size_t i = 0; i < hashes.size(); ++i) {
         if (!cached_hashes[i].empty()) {
             hashes[i] = std::move(cached_hashes[i]);
         }
 
-        scores[i] = scores_manager.get_score(hashes[i], i, config.access_code_1);
-        scores_p2[i] = navigator.is_2p ? scores_manager.get_score(hashes[i], i, config.access_code_2) : std::nullopt;
+        scores[i] = scores_manager.get_score(hashes[i], i, player_1);
+        scores_p2[i] = navigator.is_2p ? scores_manager.get_score(hashes[i], i, player_2) : std::nullopt;
     }
 
     score_history.reset();

@@ -71,9 +71,7 @@ std::optional<Screens> RetryGameScreen::update() {
     }
 
     if (scene->is_finished()) {
-        const auto& network_config = global_data.config->network;
-        const std::string& access_code =
-            global_data.player_num == PlayerNum::P2 ? network_config.access_code_2 : network_config.access_code_1;
+        const std::string access_code = get_player_id(global_data.player_num);
         if (!access_code.empty()) {
             network.submit_revive_result(access_code, scene->is_success());
         }

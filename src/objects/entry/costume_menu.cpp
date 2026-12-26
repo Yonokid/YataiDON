@@ -116,9 +116,7 @@ void CostumeMenu::load_costume_icons(const std::string& subdir, const std::strin
 
 const OwnedCosmetics& CostumeMenu::owned() {
     if (!owned_cosmetics) {
-        owned_cosmetics =
-            network.fetch_owned_cosmetics(player_num == PlayerNum::P2 ? global_data.config->network.access_code_2
-                                                                      : global_data.config->network.access_code_1);
+        owned_cosmetics = network.fetch_owned_cosmetics(get_player_id(player_num));
     }
     return *owned_cosmetics;
 }

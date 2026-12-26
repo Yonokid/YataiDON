@@ -44,9 +44,8 @@ namespace {
     OnlineMatch online;
     AIMatchResult online_result;
 
-    const std::string& own_access_code() {
-        return global_data.player_num == PlayerNum::P1 ? global_data.config->network.access_code_1
-                                                       : global_data.config->network.access_code_2;
+    std::string own_access_code() {
+        return get_player_id(global_data.player_num);
     }
 
     bool is_int(const rapidjson::Value& doc, const char* key) {
