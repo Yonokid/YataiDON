@@ -14,6 +14,22 @@
 
 static bool g_appearance_reloaded = false;
 
+static bool is_placeholder_code(const std::string& code) {
+    return code == "0" || code == "1";
+}
+
+static void restore_hidden_codes() {
+    auto& cfg = global_data.config->network;
+    for (int slot = 0; slot < 2; slot++) {
+        std::string& code = slot == 0 ? cfg.access_code_1 : cfg.access_code_2;
+        if (global_data.card.overridden[slot] && is_placeholder_code(code)) {
+            code = global_data.card.prev_code[slot];
+            global_data.card.overridden[slot] = false;
+            (slot == 0 ? scores_manager.player_1 : scores_manager.player_2) = code;
+        }
+    }
+}
+
 void EntryScreen::on_screen_start() {
     Screen::on_screen_start();
     network.reset_medals();
@@ -44,6 +60,7 @@ void EntryScreen::on_screen_start() {
     const bool resuming = global_data.entry.join_pending || global_data.entry.campaign_resume;
     campaign_shown_ = resuming;
     if (!resuming) {
+        restore_hidden_codes();
         clear_user_appearance();
         global_data.campaign.name.clear();
         global_data.campaign.kinotake_team[0] = global_data.campaign.kinotake_team[1] = -1;
@@ -171,10 +188,6 @@ void EntryScreen::resume_from_campaign() {
     side = 1;
     state = EntryState::SELECT_MODE;
     start_timer(MODE_SECONDS);
-}
-
-static bool is_placeholder_code(const std::string& code) {
-    return code == "0" || code == "1";
 }
 
 bool EntryScreen::login_slot(const std::string& card_hex, std::function<void()> then) {
