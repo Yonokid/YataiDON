@@ -244,8 +244,9 @@ void set_working_directory_to_executable() {
 
 static bool resolve_safe_extract_path(const fs::path& base_dir, const fs::path& canonical_base_dir,
                                       const std::string& entry_name, fs::path& out_file) {
-    out_file = (base_dir / entry_name).lexically_normal();
-    const fs::path rel = out_file.lexically_relative(base_dir);
+    const fs::path base = base_dir.lexically_normal();
+    out_file = (base / entry_name).lexically_normal();
+    const fs::path rel = out_file.lexically_relative(base);
     if (rel.empty() || *rel.begin() == "..") {
         return false;
     }
