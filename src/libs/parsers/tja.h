@@ -31,8 +31,8 @@ struct Modifiers {
     int subdiff = 0;
     bool skip = false;
     bool no_kusudama = false;
-    // 2P: kusudamas only stay where both charts have one (llround(hit_ms)); the rest become balloons
-    std::optional<std::set<long long>> shared_kusudamas;
+    // 2P: hit_ms of the kusudamas both charts have with the same length, and their summed count; the rest become balloons
+    std::optional<std::map<long long, int>> shared_kusudamas;
 };
 
 enum class NoteType : int {

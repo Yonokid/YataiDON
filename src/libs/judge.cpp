@@ -603,12 +603,18 @@ void JudgeCore::check_kusudama(double current_ms, DrumType drum_type, const Note
         owner->kusudama_key = key;
         owner->kusudama_shared_hits = 0;
     }
+    int total = balloon.count.value();
+    int points = 100;
+    if (modifiers.shared_kusudamas && modifiers.shared_kusudamas->contains(key)) {
+        total = modifiers.shared_kusudamas->at(key);
+        points = gen3 ? 100 : 50;
+    }
     total_drumroll++;
-    score += 100;
-    on_score_popup(100, true);
+    score += points;
+    on_score_popup(points, true);
     owner->kusudama_shared_hits++;
-    const bool popped = owner->kusudama_shared_hits == balloon.count.value();
-    on_kusudama_hit(owner, balloon, current_ms, popped);
+    const bool popped = owner->kusudama_shared_hits == total;
+    on_kusudama_hit(owner, total, current_ms, popped);
 
     if (popped) {
         is_balloon = false;

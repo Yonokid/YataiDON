@@ -137,7 +137,7 @@ protected:
     virtual void on_balloon_hit(const Note& balloon, double current_ms, bool popped) {}
     virtual void on_balloon_start() {}
     virtual void on_balloon_missed() {}
-    virtual void on_kusudama_hit(JudgeCore* owner, const Note& balloon, double current_ms, bool popped) {}
+    virtual void on_kusudama_hit(JudgeCore* owner, int total, double current_ms, bool popped) {}
     virtual void on_branch_merged(BranchDifficulty chosen, const std::deque<Note>& notes, const NoteList& section) {}
     // 2P kusudama: the other lane, which shares the hit count
     virtual JudgeCore* judge_partner() { return nullptr; }

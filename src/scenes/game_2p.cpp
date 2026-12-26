@@ -1,8 +1,7 @@
 #include "game_2p.h"
 
 #include <algorithm>
-#include <iterator>
-#include <set>
+#include <map>
 
 #include "../libs/input/input.h"
 #include "../libs/math/animation.h"
@@ -11,12 +10,17 @@ void Game2PScreen::release_chart_resources() {
     parser_2p.reset();
 }
 
-static std::set<long long> kusudama_times(SongParser& parser, int difficulty) {
-    std::set<long long> times;
+// Count of each kusudama of a course, by start and end time
+static std::map<std::pair<long long, long long>, int> kusudamas(SongParser& parser, int difficulty) {
+    std::map<std::pair<long long, long long>, int> found;
     auto add = [&](const NoteList& list) {
-        for (const Note& note : list.notes) {
-            if (note.type == NoteType::KUSUDAMA) {
-                times.insert(std::llround(note.hit_ms));
+        for (auto note = list.notes.begin(); note != list.notes.end(); ++note) {
+            if (note->type != NoteType::KUSUDAMA) {
+                continue;
+            }
+            auto tail = std::ranges::find(note, list.notes.end(), NoteType::TAIL, &Note::type);
+            if (tail != list.notes.end()) {
+                found[{std::llround(note->hit_ms), std::llround(tail->hit_ms)}] = note->count.value_or(0);
             }
         }
     };
@@ -27,7 +31,7 @@ static std::set<long long> kusudama_times(SongParser& parser, int difficulty) {
             add(section);
         }
     }
-    return times;
+    return found;
 }
 
 void Game2PScreen::initialize_chart(const fs::path& song) {
@@ -45,12 +49,15 @@ void Game2PScreen::initialize_chart(const fs::path& song) {
     const auto p1_index = static_cast<int>(PlayerNum::P1);
     const auto p2_index = static_cast<int>(PlayerNum::P2);
 
-    // a kusudama is shared, so one only the other lane lacks plays as a balloon
     const int diff_1 = global_data.session_data[p1_index].selected_difficulty;
     const int diff_2 = global_data.session_data[p2_index].selected_difficulty;
-    std::set<long long> shared;
-    std::ranges::set_intersection(kusudama_times(*parser, diff_1), kusudama_times(*parser_2p, diff_2),
-                                  std::inserter(shared, shared.begin()));
+    const auto kusudamas_2 = kusudamas(*parser_2p, diff_2);
+    std::map<long long, int> shared;
+    for (const auto& [times, count] : kusudamas(*parser, diff_1)) {
+        if (const auto other = kusudamas_2.find(times); other != kusudamas_2.end()) {
+            shared[times.first] = count + other->second;
+        }
+    }
     Modifiers mods_1 = get_player_modifiers(PlayerNum::P1);
     Modifiers mods_2 = get_player_modifiers(PlayerNum::P2);
     mods_1.shared_kusudamas = shared;

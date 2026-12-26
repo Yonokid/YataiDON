@@ -364,7 +364,7 @@ private:
     void on_balloon_start() override;
     void on_balloon_hit(const Note& balloon, double current_ms, bool popped) override;
     void on_balloon_missed() override;
-    void on_kusudama_hit(JudgeCore* owner, const Note& balloon, double current_ms, bool popped) override;
+    void on_kusudama_hit(JudgeCore* owner, int total, double current_ms, bool popped) override;
     void on_branch_merged(BranchDifficulty chosen, const std::deque<Note>& notes, const NoteList& section) override;
     JudgeCore* judge_partner() override { return kusudama_partner; }
 

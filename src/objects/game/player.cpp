@@ -1257,13 +1257,13 @@ void Player::on_balloon_missed() {
     }
 }
 
-void Player::on_kusudama_hit(JudgeCore* owner_judge, const Note& balloon, double current_ms, bool popped) {
+void Player::on_kusudama_hit(JudgeCore* owner_judge, int total, double current_ms, bool popped) {
     Player* owner = static_cast<Player*>(owner_judge); // every lane on screen is a Player
     if (owner->kusudama_counter.has_value() && owner->kusudama_counter->has_missed()) {
         owner->kusudama_counter.reset();
     }
     if (!owner->kusudama_counter.has_value()) {
-        owner->kusudama_counter = KusudamaCounter(balloon.count.value());
+        owner->kusudama_counter = KusudamaCounter(total);
     }
     if (bg_hook) {
         bg_hook->handle_kusudama(PlayerNum(is_2p + 1));
