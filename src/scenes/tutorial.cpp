@@ -89,6 +89,10 @@ Modifiers TutorialScreen::get_player_modifiers(PlayerNum pn) {
 }
 
 void TutorialScreen::create_players() {
+    hits.clear();
+    pending_rims.clear();
+    last_kat_ms = -FOLLOW_ALONG_MS;
+    rim_count = 0;
     players.push_back(std::make_unique<TutorialPlayer>(parser, global_data.player_num,
                                                        get_player_modifiers(global_data.player_num), hits));
 }
@@ -97,10 +101,6 @@ void TutorialScreen::on_screen_start() {
     SessionData& session_data = global_data.session_data[static_cast<int>(global_data.player_num)];
     prev_difficulty = session_data.selected_difficulty;
     session_data.selected_difficulty = static_cast<int>(Difficulty::EASY);
-    hits.clear();
-    pending_rims.clear();
-    last_kat_ms = -FOLLOW_ALONG_MS;
-    rim_count = 0;
 
     return_screen = global_data.previous_screen == "SONG_SELECT_2P"       ? Screens::SONG_SELECT_2P
                     : global_data.previous_screen == "WAIWAI_SONG_SELECT" ? Screens::WAIWAI_SONG_SELECT
@@ -144,7 +144,7 @@ std::optional<Screens> TutorialScreen::update() {
     hits.clear();
 
     // players drumming along with the autoplay kats must not count toward the skip
-    while (is_l_kat_pressed(skip_player) || is_r_kat_pressed(skip_player)) {
+    while (!pause_menu.open && (is_l_kat_pressed(skip_player) || is_r_kat_pressed(skip_player))) {
         if (ms - last_kat_ms >= FOLLOW_ALONG_MS) {
             pending_rims.push_back(ms);
         }
