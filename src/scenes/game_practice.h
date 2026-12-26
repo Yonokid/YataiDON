@@ -219,7 +219,7 @@ private:
     bool pause_menu_resumes = false;
     void open_pause_menu() override;
     void close_pause_menu() override;
-    bool restart_from_pause() override { return restart_practice(); }
+    bool restart_from_pause() override;
     Screens select_screen() const override { return Screens::PRACTICE_SELECT; }
     void open_practice_menu();
     void change_practice_speed(bool down, bool up);

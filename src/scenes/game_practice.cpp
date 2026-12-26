@@ -354,6 +354,14 @@ bool PracticeGameScreen::restart_practice() {
     return true;
 }
 
+bool PracticeGameScreen::restart_from_pause() {
+    if (phase != Phase::PRACTICE) {
+        close_pause_menu();
+        return true;
+    }
+    return restart_practice();
+}
+
 void PracticeGameScreen::open_pause_menu() {
     pause_menu_resumes = !clock.is_paused();
     pause_practice();
@@ -578,7 +586,11 @@ std::optional<Screens> PracticeGameScreen::global_keys_practice() {
     int other_idx = static_cast<int>(other_player) - 1;
     int player_idx = static_cast<int>(global_data.player_num) - 1;
 
-    if (phase == Phase::LAST_PLAY || review_panel_open()) {
+    if (phase == Phase::LAST_PLAY) {
+        return std::nullopt;
+    }
+    if (review_panel_open()) {
+        clear_input_buffers();
         return std::nullopt;
     }
     if (phase == Phase::REVIEW && !menu.open) {
@@ -797,6 +809,9 @@ std::optional<Screens> PracticeGameScreen::update() {
     update_background(current_ms);
 
     if (pause_menu.open) {
+        if (auto* session = PracticeTimer::active()) {
+            session->update(current_ms, false);
+        }
         return update_pause_menu();
     }
 

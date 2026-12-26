@@ -14,14 +14,15 @@ PracticeTimer::PracticeTimer(int limit_seconds, double current_ms)
 }
 
 void PracticeTimer::update(double current_ms, bool running) {
-    bool frozen = global_data.config && global_data.config->limits.timer_frozen;
-    double dt = running && !frozen ? current_ms - last_ms : 0.0;
+    double dt = running ? current_ms - last_ms : 0.0;
     last_ms = current_ms;
     if (is_up()) {
         up_ms += dt;
         return;
     }
-    remaining_ms -= dt;
+    if (!global_data.config || !global_data.config->limits.timer_frozen) {
+        remaining_ms -= dt;
+    }
     if (remaining_ms <= 0) {
         up_ms = 0;
     }
