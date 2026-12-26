@@ -64,6 +64,10 @@ void EntryScreen::on_screen_start() {
         clear_user_appearance();
         global_data.campaign.name.clear();
         global_data.campaign.kinotake_team[0] = global_data.campaign.kinotake_team[1] = -1;
+        global_data.credit.songs_played = 0;
+        global_data.credit.songs[0] = global_data.credit.songs[1] = 0;
+        network.reset_don_points();
+        global_data.first_login_player = PlayerNum::P1;
     }
 
     if (online) {
