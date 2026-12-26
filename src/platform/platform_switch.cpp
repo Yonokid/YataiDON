@@ -393,6 +393,10 @@ bool platform_preload_song_previews() {
     return true;
 }
 
+size_t platform_sound_cache_bytes() {
+    return 96u << 20;
+}
+
 bool platform_retains_assets() {
     return true;
 }

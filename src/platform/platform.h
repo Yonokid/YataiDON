@@ -131,6 +131,8 @@ bool platform_preload_song_previews();
 // (see asset_cache.h), so revisiting a screen skips disk reads and decoding.
 bool platform_retains_assets();
 
+size_t platform_sound_cache_bytes();
+
 // Applies allocator settings that keep large transient buffers from fragmenting the heap.
 void platform_configure_allocator();
 

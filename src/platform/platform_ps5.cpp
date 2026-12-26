@@ -253,6 +253,10 @@ bool platform_preload_song_previews() {
     return true;
 }
 
+size_t platform_sound_cache_bytes() {
+    return 256u << 20;
+}
+
 void platform_configure_allocator() {}
 void platform_trim_heap() {}
 

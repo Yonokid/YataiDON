@@ -122,6 +122,10 @@ bool platform_preload_song_previews() {
     return false;
 }
 
+size_t platform_sound_cache_bytes() {
+    return 256u << 20;
+}
+
 void platform_load_config(Config&, const toml::table&) {}
 
 void platform_save_config(const Config&, toml::table&) {}

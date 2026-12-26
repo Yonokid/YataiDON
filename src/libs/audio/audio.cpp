@@ -1154,7 +1154,7 @@ static float* adopt_decoded_pcm(std::vector<float>& samples, int channels, unsig
 
 // Decoded sounds and each screen's sound list, kept across screens.
 static AssetCache<sound>& decoded_sound_cache() {
-    static AssetCache<sound> cache(asset_cache_budget(96u << 20));
+    static AssetCache<sound> cache(asset_cache_budget(platform_sound_cache_bytes()));
     return cache;
 }
 using SoundManifest = std::vector<std::pair<fs::path, std::string>>;
