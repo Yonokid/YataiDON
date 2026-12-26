@@ -20,6 +20,7 @@ void PracticeMenu::unload() {
 void PracticeMenu::open_menu() {
     open = true;
     index = ROW_COUNT - 1;
+    last_mouse_pos.reset();
 }
 
 void PracticeMenu::close() {
@@ -147,6 +148,14 @@ PracticeMenu::Action PracticeMenu::handle_mouse_input(const Camera2D& camera, Ve
                                                       bool auto_on) {
     if (!open) {
         return Action::NONE;
+    }
+
+    if (!clicked) {
+        const bool moved = last_mouse_pos && *last_mouse_pos != mouse_pos;
+        last_mouse_pos = mouse_pos;
+        if (!moved) {
+            return Action::NONE;
+        }
     }
 
     // Convert mouse position from screen coordinates to virtual coordinates

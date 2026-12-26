@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 
 #include "../../libs/file/script.h"
 
@@ -70,5 +71,6 @@ private:
     void open_dialog(Dialog which, bool auto_on);
     const char* dialog_name() const;
 
+    std::optional<Vec2> last_mouse_pos;
     sol::protected_function fn_draw, fn_draw_dialog, fn_hit_test;
 };
