@@ -764,7 +764,7 @@ void NavigationLoad::load_from_song_list(const fs::path& path, const fs::path& l
         }
         if (!entry.title.empty() || !entry.subtitle.empty()) {
             auto by_title = index->find_exact_title(entry.title, entry.subtitle);
-            if (by_title && scores_manager.get_single_hash(*by_title) == entry.hash) {
+            if (by_title && (song_path.empty() || scores_manager.get_single_hash(*by_title) == entry.hash)) {
                 song_path = *by_title;
             }
         }

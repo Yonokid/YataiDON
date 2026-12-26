@@ -251,13 +251,39 @@ void Navigator::preload(std::vector<fs::path> songs_paths) {
     is_preloaded = true;
 }
 
+static bool is_entry_of(const SongListEntry& entry, const std::string& hash, const std::string& title,
+                        const std::string& subtitle) {
+    if (entry.title.empty() && entry.subtitle.empty()) {
+        return entry.hash == hash;
+    }
+    return entry.title == title && entry.subtitle == subtitle;
+}
+
+void Navigator::remember_favorite(const SongListEntry& entry) {
+    if (entry.title.empty() && entry.subtitle.empty()) {
+        favorite_hashes.insert(entry.hash);
+    } else {
+        favorite_songs.insert(entry.title + "|" + entry.subtitle);
+    }
+}
+
+bool Navigator::is_favorite_song(const SongBox& song) const {
+    const auto& metadata = song.parser.metadata;
+    const std::string key = localized_text(metadata.title, "en", LocalizedTextFallback::ENGLISH_OR_FIRST) + "|" +
+                            localized_text(metadata.subtitle, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
+    return favorite_songs.contains(key) ||
+           (!favorite_hashes.empty() &&
+            favorite_hashes.contains(scores_manager.get_single_hash(song.parser.file_path)));
+}
+
 void Navigator::reload_favorites() {
     favorite_songs.clear();
+    favorite_hashes.clear();
     if (!favorite_folder_path) {
         return;
     }
     for (const auto& e : read_song_list(song_list_file(*favorite_folder_path))) {
-        favorite_songs.insert(e.title + "|" + e.subtitle);
+        remember_favorite(e);
     }
 }
 
@@ -292,8 +318,6 @@ void Navigator::init(std::vector<fs::path> songs_paths) {
         if (!is_preloaded) {
             preload(std::move(songs_paths));
         }
-        reload_favorites();
-
         load_start_folder();
         is_init = true;
     } else if (!resume_directory_load()) {
@@ -334,6 +358,12 @@ void Navigator::init(std::vector<fs::path> songs_paths) {
             if (!items.empty()) {
                 get_current_item()->expand_box();
             }
+        }
+    }
+    reload_favorites();
+    for (auto& item : items) {
+        if (auto* song = dynamic_cast<SongBox*>(item.get())) {
+            song->is_favorite = is_favorite_song(*song);
         }
     }
     vertical_gallery = tex.options.contains(SCO::HORIZONTAL_SONG_SELECT) && tex.options.at(SCO::HORIZONTAL_SONG_SELECT);
@@ -542,13 +572,7 @@ void Navigator::apply_entry(PreparedEntry prepared, bool inline_mode) {
                         apply_song_genre(song.get(), *entry.song_genre);
                     }
 
-                    const auto& titles = song->parser.metadata.title;
-                    const auto& subtitles = song->parser.metadata.subtitle;
-
-                    std::string key = localized_text(titles, "en", LocalizedTextFallback::ENGLISH_OR_FIRST) + "|" +
-                                      localized_text(subtitles, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
-
-                    song->is_favorite = entry.is_favorite || favorite_songs.contains(key);
+                    song->is_favorite = entry.is_favorite || is_favorite_song(*song);
                     box = std::move(song);
                 } else if constexpr (std::is_same_v<Entry, PreparedBack>) {
                     box = make_back_box(entry.path, &entry.box_def);
@@ -858,22 +882,21 @@ void Navigator::toggle_favorite(SongBox* song) {
     fs::path song_list_path = song_list_file(*favorite_folder_path);
     auto entries = read_song_list(song_list_path);
 
-    bool was_favorite = favorite_songs.contains(key);
-    if (was_favorite) {
+    std::string hash = scores_manager.get_single_hash(song->parser.file_path);
+    if (is_favorite_song(*song)) {
         favorite_songs.erase(key);
-        std::erase_if(entries, [&](const SongListEntry& e) { return e.title == title && e.subtitle == subtitle; });
+        favorite_hashes.erase(hash);
+        std::erase_if(entries, [&](const SongListEntry& e) { return is_entry_of(e, hash, title, subtitle); });
         song->is_favorite = false;
         notify("Removed from favorites");
     } else {
-        std::string hash = scores_manager.get_single_hash(song->parser.file_path);
-
         if (hash.empty()) {
             spdlog::warn("Cannot favorite song without a hash: {}", song->path.string());
             return;
         }
 
-        favorite_songs.insert(key);
         entries.insert(entries.begin(), {std::move(hash), title, subtitle});
+        remember_favorite(entries.front());
         song->is_favorite = true;
         notify("Added to favorites");
     }
@@ -901,7 +924,7 @@ void Navigator::add_to_recent(const SongBox* song) {
     }
 
     auto entries = read_song_list(song_list_path);
-    std::erase_if(entries, [&](const SongListEntry& e) { return e.title == title && e.subtitle == subtitle; });
+    std::erase_if(entries, [&](const SongListEntry& e) { return is_entry_of(e, hash, title, subtitle); });
     entries.insert(entries.begin(), {std::move(hash), title, subtitle});
     if (std::ssize(entries) > 25) {
         entries.resize(25);

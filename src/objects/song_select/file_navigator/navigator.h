@@ -98,6 +98,7 @@ private:
     std::optional<fs::path> recent_folder_path;
     std::optional<fs::path> favorite_folder_path;
     std::set<std::string> favorite_songs;
+    std::set<std::string> favorite_hashes;
     navigation_scan::FolderScanner folder_scanner;
     std::unordered_map<std::string, BoxDef> box_def_cache;
 
@@ -122,6 +123,8 @@ private:
     void request_inline(const fs::path& path, BoxDef box_def);
     void promote_recent_box(const SongBox* song);
     void reload_favorites();
+    void remember_favorite(const SongListEntry& entry);
+    bool is_favorite_song(const SongBox& song) const;
     void collapse_inline_now();
     void flush_pending_boxes();
     void exit_inline();
