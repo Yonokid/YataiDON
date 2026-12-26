@@ -136,7 +136,7 @@ void PracticeGameScreen::initialize_practice_chart() {
     if (auto* tja = std::get_if<TJAParser>(&parser->impl)) {
         tja->scroll_disabled = true;
     }
-    const Modifiers& practice_modifiers = get_player_modifiers(global_data.player_num);
+    const Modifiers& practice_modifiers = practice_player->get_modifiers();
     apply_modifiers(notes, practice_modifiers);
 
     base_chart = std::move(notes);
@@ -179,6 +179,15 @@ void PracticeGameScreen::sync_branch_display() {
     bars.clear();
     markers.clear();
 
+    auto add_gogo_markers = [&](const NoteList& notes) {
+        for (const auto& tl : notes.timeline) {
+            if (tl.gogo_time.has_value() && tl.gogo_time.value()) {
+                markers.push_back(tl.start_time);
+            }
+        }
+    };
+    add_gogo_markers(base_chart);
+
     size_t checkpoints = std::max({branch_m_all.size(), branch_e_all.size(), branch_n_all.size()});
     for (size_t i = 0; i < checkpoints; ++i) {
         BranchDifficulty chosen = (practice_player && i < practice_player->branch_history.size())
@@ -207,11 +216,7 @@ void PracticeGameScreen::sync_branch_display() {
         }
 
         scrobble_note_list.insert(scrobble_note_list.end(), section->notes.begin(), section->notes.end());
-        for (const auto& tl : section->timeline) {
-            if (tl.gogo_time.has_value() && tl.gogo_time.value()) {
-                markers.push_back(tl.start_time);
-            }
-        }
+        add_gogo_markers(*section);
     }
 
     std::ranges::sort(scrobble_note_list, {}, &Note::hit_ms);
@@ -688,6 +693,9 @@ std::optional<Screens> PracticeGameScreen::global_keys_practice() {
                     auto marked = std::ranges::find(jump_bars, scrobble_index);
                     if (marked != jump_bars.end()) {
                         *marked = -1; // already marked here: remove it
+                        if (jump_arrow_bar == scrobble_index) {
+                            jump_arrow_bar = -1;
+                        }
                     } else {
                         auto free_slot = std::ranges::find(jump_bars, -1);
                         if (free_slot != jump_bars.end()) {
@@ -1258,7 +1266,6 @@ void PracticeGameScreen::draw() {
     }
 
     draw_overlay(false);
-    pause_menu.draw(get_frame_ms());
 }
 
 static float ease_out(double p) {
