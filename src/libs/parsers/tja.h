@@ -386,6 +386,8 @@ private:
         int end = -1;
         ScrollType scroll_type = ScrollType::NMSCROLL;
     };
+    static std::optional<int> course_of(const std::string& line);
+    bool starts_without_course() const;
     ChartRange find_chart(int diff) const;
     std::vector<std::vector<std::string>> data_to_notes(int diff);
 

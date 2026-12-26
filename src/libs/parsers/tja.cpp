@@ -4,7 +4,6 @@
 #include <array>
 #include <bit>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -210,6 +209,26 @@ void TJAParser::parse(const std::vector<std::string>& lines) {
     branch_n = std::deque<NoteList>();
 }
 
+std::optional<int> TJAParser::course_of(const std::string& line) {
+    if (!line.starts_with("COURSE")) {
+        return std::nullopt;
+    }
+
+    struct CourseAlias {
+        std::string_view name;
+        int difficulty;
+    };
+
+    static constexpr CourseAlias course_aliases[] = {
+        {"0", 0}, {"easy", 0}, {"1", 1},   {"normal", 1}, {"2", 2},     {"hard", 2}, {"3", 3},   {"oni", 3},
+        {"4", 4}, {"edit", 4}, {"ura", 4}, {"5", 5},      {"tower", 5}, {"6", 6},    {"dan", 6},
+    };
+
+    const std::string course = to_lower(trim(split_after_colon(line)));
+    const auto alias = std::ranges::find(course_aliases, course, &CourseAlias::name);
+    return alias != std::end(course_aliases) ? alias->difficulty : -1;
+}
+
 void TJAParser::get_metadata() {
     struct NumericField {
         std::string_view keyword;
@@ -224,6 +243,11 @@ void TJAParser::get_metadata() {
     };
 
     int current_diff = -1;
+    if (starts_without_course()) {
+        current_diff = 3;
+        metadata.course_data[current_diff] = CourseData();
+    }
+    size_t chart_start = 0;
     // each STYLE section restarts from the course's pre-STYLE values
     std::map<size_t, CourseData> start_values; // keyed by the first line after #START
     std::map<int, CourseData> style_base;
@@ -231,12 +255,17 @@ void TJAParser::get_metadata() {
     for (size_t i = 0; i < data.size(); i++) {
         const std::string& item = data[i];
         if (item.starts_with("#START") && current_diff != -1) {
-            start_values[i + 1] = metadata.course_data[current_diff];
+            chart_start = i + 1;
+            start_values[chart_start] = metadata.course_data[current_diff];
+        } else if (item.starts_with("#END") && current_diff != -1) {
+            CourseData& cd = metadata.course_data[current_diff];
+            cd.is_branching = cd.papamama = false;
+            chart_start = 0;
         }
         if (item.starts_with("#BRANCH") && current_diff != -1) {
-            metadata.course_data[current_diff].is_branching = true;
+            start_values[chart_start].is_branching = metadata.course_data[current_diff].is_branching = true;
         } else if (item.starts_with("#PAPAMAMA") && current_diff != -1) {
-            metadata.course_data[current_diff].papamama = true;
+            start_values[chart_start].papamama = metadata.course_data[current_diff].papamama = true;
         } else if (item[0] == '#' || std::isdigit(static_cast<unsigned char>(item[0]))) {
             continue;
         } else if (item.starts_with("SUBTITLE")) {
@@ -296,24 +325,11 @@ void TJAParser::get_metadata() {
             }
         } else if (item.starts_with("SCENEPRESET")) {
             metadata.scene_preset = split_after_colon(item);
-        } else if (item.starts_with("COURSE")) {
-            std::string course = to_lower(trim(split_after_colon(item)));
-
-            struct CourseAlias {
-                std::string_view name;
-                int difficulty;
-            };
-
-            static constexpr CourseAlias course_aliases[] = {
-                {"0", 0}, {"easy", 0}, {"1", 1},   {"normal", 1}, {"2", 2},     {"hard", 2}, {"3", 3},   {"oni", 3},
-                {"4", 4}, {"edit", 4}, {"ura", 4}, {"5", 5},      {"tower", 5}, {"6", 6},    {"dan", 6},
-            };
-
-            const auto alias = std::ranges::find(course_aliases, course, &CourseAlias::name);
-            current_diff = alias != std::end(course_aliases) ? alias->difficulty : -1;
+        } else if (const auto course = course_of(item)) {
+            current_diff = *course;
 
             if (current_diff == -1) {
-                spdlog::warn("Unrecognized COURSE value '{}' in {}", course, file_path.string());
+                spdlog::warn("Unrecognized COURSE value '{}' in {}", split_after_colon(item), file_path.string());
             }
 
             if (current_diff != -1) {
@@ -337,6 +353,7 @@ void TJAParser::get_metadata() {
                 CourseData& cd = metadata.course_data[current_diff];
                 const CourseData& base = style_base.try_emplace(current_diff, cd).first->second;
                 cd.balloon = base.balloon;
+                cd.branch_balloon = base.branch_balloon;
                 cd.scoreinit = base.scoreinit;
                 cd.scorediff = base.scorediff;
             } else if (item.starts_with("BALLOON")) {
@@ -400,9 +417,7 @@ void TJAParser::get_metadata() {
     for (auto& [diff, cd] : metadata.course_data) {
         auto it = start_values.find(static_cast<size_t>(find_chart(diff).start));
         if (it != start_values.end()) {
-            cd.balloon = it->second.balloon;
-            cd.scoreinit = it->second.scoreinit;
-            cd.scorediff = it->second.scorediff;
+            cd = it->second;
         }
     }
 
@@ -611,38 +626,25 @@ std::vector<int> TJAParser::parse_balloon_data(const std::string& data) {
     return result;
 }
 
-TJAParser::ChartRange TJAParser::find_chart(int diff) const {
-    std::string diff_name;
-    auto it = DIFFS.find(diff);
-    if (it != DIFFS.end()) {
-        diff_name = to_lower(it->second);
-    }
+bool TJAParser::starts_without_course() const {
+    const auto first = std::ranges::find_if(
+        data, [](const std::string& line) { return line.starts_with("#START") || course_of(line).has_value(); });
+    return first != data.end() && first->starts_with("#START");
+}
 
+TJAParser::ChartRange TJAParser::find_chart(int diff) const {
     int note_start = -1;
     int note_end = -1;
     int p1_start = -1;
     int p2_start = -1;
-    bool target_found = false;
+    bool target_found = diff == 3 && starts_without_course();
     ScrollType scroll_type = ScrollType::NMSCROLL;
 
     for (size_t i = 0; i < data.size(); i++) {
         const std::string& line = data[i];
 
-        if (line.starts_with("COURSE:")) {
-            // P1/P2 charts may follow the Single chart, so keep looking until the course ends
-            if (target_found && note_start != -1) {
-                break;
-            }
-            std::string course_value = to_lower(trim(line.substr(7)));
-
-            bool is_digit = !course_value.empty() &&
-                            std::ranges::all_of(course_value, [](unsigned char c) { return std::isdigit(c) != 0; });
-            int number = -1;
-            std::from_chars(course_value.data(), course_value.data() + course_value.size(), number);
-
-            // get_metadata also accepts COURSE:Ura for the Edit course
-            target_found = (is_digit && number == diff) || course_value == diff_name ||
-                           (course_value == "ura" && diff_name == "edit");
+        if (const auto course = course_of(line)) {
+            target_found = *course == diff;
         } else if (target_found) {
             if (line == "#START" && note_start == -1) {
                 note_start = i + 1;
@@ -696,9 +698,9 @@ TJAParser::ChartRange TJAParser::find_chart(int diff) const {
 
     // chart ends at the first #END after its own #START
     if (note_start != -1) {
-        note_end = -1;
+        note_end = static_cast<int>(data.size());
         for (size_t i = note_start; i < data.size(); i++) {
-            if (data[i] == "#END") {
+            if (data[i] == "#END" || data[i].starts_with("#START") || course_of(data[i]).has_value()) {
                 note_end = i;
                 break;
             }
