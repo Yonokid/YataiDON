@@ -155,12 +155,14 @@ Exam DanNavigator::parse_exam(const rapidjson::Value& e) {
             // kept as a 0 placeholder so the song indices stay aligned)
             for (auto& pair : v.GetArray()) {
                 int red = 0, gold = Exam::GOLD_FULL;
-                if (pair.IsArray() && pair.Size() >= 1 && pair[0].IsInt()) {
+                const bool has_border = pair.IsArray() && pair.Size() >= 1 && pair[0].IsInt();
+                if (has_border) {
                     red = pair[0].GetInt();
                     gold = pair.Size() >= 2 && pair[1].IsInt() ? pair[1].GetInt() : Exam::GOLD_FULL;
                 }
                 exam.song_red.push_back(red);
                 exam.song_gold.push_back(gold);
+                exam.song_no_border.push_back(!has_border);
             }
             if (!exam.song_red.empty()) {
                 exam.red = exam.song_red[0];
@@ -339,12 +341,15 @@ std::optional<DanBoxData> DanNavigator::load_dan_box_data(const fs::path& json_p
             }
             if (ex.per_song()) {
                 std::vector<int> red, gold;
+                std::vector<bool> no_border;
                 for (size_t idx : kept) {
                     red.push_back(idx < ex.song_red.size() ? ex.song_red[idx] : 0);
                     gold.push_back(idx < ex.song_gold.size() ? ex.song_gold[idx] : Exam::GOLD_FULL);
+                    no_border.push_back(idx >= ex.song_no_border.size() || ex.song_no_border[idx]);
                 }
                 ex.song_red = red;
                 ex.song_gold = gold;
+                ex.song_no_border = no_border;
                 ex.red = red[0];
                 ex.gold = gold[0];
             }

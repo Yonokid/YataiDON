@@ -18,6 +18,8 @@ struct Exam {
     bool gothrough = true;
     std::vector<int> song_red;
     std::vector<int> song_gold;
+    std::vector<bool> song_no_border;
+    bool no_border = false;
     static constexpr int GOLD_FULL = -1;
     bool per_song() const { return !song_red.empty(); }
     // The exam as it applies to song i: red/gold swapped for that song's pair.
@@ -27,10 +29,12 @@ struct Exam {
         if (per_song() && i >= 0 && i < std::ssize(song_red)) {
             ex.red = song_red[i];
             ex.gold = i < std::ssize(song_gold) ? song_gold[i] : song_red[i];
+            ex.no_border = i < std::ssize(song_no_border) && song_no_border[i];
         }
         // the view of one song is a plain pair again (captions print a single number)
         ex.song_red.clear();
         ex.song_gold.clear();
+        ex.song_no_border.clear();
         return ex;
     }
 };
@@ -38,6 +42,9 @@ struct Exam {
 inline std::string_view dan_bar_state(const Exam& exam, int value, bool live = false, bool near_end = false,
                                       bool just_before_end = false) {
     const bool down = (exam.range == "less");
+    if (exam.no_border) {
+        return down ? "down_100" : "up_100";
+    }
     // CheckMax
     if (exam.gold > 0 && ((down && value < exam.gold) || (!down && value >= exam.gold))) {
         if (!live || !down) {

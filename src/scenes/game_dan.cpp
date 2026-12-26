@@ -340,6 +340,9 @@ DanInfoCache DanGameScreen::calculate_dan_info() {
                     sp = 1.0f - sp;
                     sv = std::max(0, ex.red - sv);
                 }
+                if (ex.no_border) {
+                    sp = 1.0f;
+                }
                 info.song_value[j] = std::max(0, sv);
                 info.song_progress[j] = std::max(0.0f, std::min(1.0f, sp));
                 const bool live_j = (j == song_index);
@@ -376,6 +379,9 @@ void DanGameScreen::check_exam_failures(bool course_finished, bool song_finished
         }
         const Exam& base = exams[i];
         const Exam exam = base.gothrough ? exam_for(base, -1) : exam_for(base, std::min(song_index, 2));
+        if (exam.no_border) {
+            continue;
+        }
         int val = exam.gothrough ? get_exam_progress(exam) : get_exam_progress_song(exam, song_index);
         bool at_boundary = exam.gothrough ? course_finished : (song_finished || course_finished);
 
@@ -409,6 +415,9 @@ void DanGameScreen::check_exam_failures(bool course_finished, bool song_finished
 }
 
 int DanGameScreen::exam_tier(const Exam& exam, int value) {
+    if (exam.no_border) {
+        return 2;
+    }
     const bool has_gold = exam.gold > 0 && exam.gold != exam.red;
     if (exam.range == "less") {
         if (value >= exam.red) {
