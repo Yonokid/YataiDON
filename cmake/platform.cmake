@@ -79,7 +79,8 @@ elseif(ANDROID)
     target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3)
   endif()
   target_compile_definitions(${PROJECT_NAME} PRIVATE PLATFORM_ANDROID)
-  target_link_options(${PROJECT_NAME} PRIVATE -Wl,-z,max-page-size=16384)
+  # FFmpeg's NEON code reads its tables directly, which a shared library allows only with -Bsymbolic
+  target_link_options(${PROJECT_NAME} PRIVATE -Wl,-z,max-page-size=16384 -Wl,-Bsymbolic)
 elseif(EMSCRIPTEN)
   set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX ".html" LINK_DEPENDS
     "${CMAKE_SOURCE_DIR}/platform/web/worklet_env.js;${CMAKE_SOURCE_DIR}/platform/web/persist.js;${CMAKE_SOURCE_DIR}/platform/web/replay.js;${CMAKE_SOURCE_DIR}/platform/web/shell.html")

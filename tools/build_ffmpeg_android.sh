@@ -63,7 +63,6 @@ echo "==> Configuring FFmpeg for ${ABI} (API ${API})..."
     --enable-static \
     --disable-shared \
     --enable-pic \
-    --disable-asm \
     --disable-programs \
     --disable-doc \
     --disable-avdevice \

@@ -32,7 +32,7 @@ if [[ "$ARCH" == arm64 ]]; then FF_ARCH=aarch64; fi
     --strip="$(xcrun --sdk "$SDK" --find strip)" \
     --extra-cflags="-target $TRIPLE -isysroot $SYSROOT" \
     --extra-ldflags="-target $TRIPLE -isysroot $SYSROOT" \
-    --enable-static --disable-shared --enable-pic --disable-asm \
+    --enable-static --disable-shared --enable-pic --disable-x86asm \
     --disable-autodetect --disable-programs --disable-doc --disable-debug \
     --disable-avdevice --disable-postproc --disable-avfilter \
     --disable-network --disable-videotoolbox --disable-audiotoolbox \
