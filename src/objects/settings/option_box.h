@@ -108,6 +108,7 @@ public:
 
 class IntOptionBox : public BaseOptionBox {
     int value;
+    int min_value;
     std::unique_ptr<OutlinedText> value_text;
     std::unique_ptr<FadeAnimation> flicker_fade;
     std::vector<std::pair<int, std::string>> value_list;
@@ -131,7 +132,12 @@ public:
 };
 
 class StrOptionBox : public BaseOptionBox {
+protected:
     std::string value;
+
+    void set_values(const std::map<std::string, std::string>& values);
+
+private:
     std::string input_string; // used for free-form editing
     std::unique_ptr<OutlinedText> value_text;
     std::unique_ptr<FadeAnimation> flicker_fade;
@@ -155,6 +161,17 @@ public:
     void move_right() override;
     void draw() override;
     void draw_overlay() override;
+};
+
+class AudioDeviceOptionBox : public StrOptionBox {
+    std::map<std::string, std::string> template_values;
+    int device_type;
+
+public:
+    AudioDeviceOptionBox(const std::string& name, const std::string& description, const std::string& path,
+                         const std::map<std::string, std::string>& values);
+
+    void update(double current_time) override;
 };
 
 // Picks which saved account (scores.db player) an access code slot logs in as.

@@ -295,7 +295,8 @@ void PracticeGameScreen::resume_practice() {
         resume_playback();
     } else {
         int resume_bar_index = std::clamp(scrobble_index, 0, static_cast<int>(bars.size()) - 1);
-        int previous_bar_index = std::max(0, resume_bar_index - global_data.config->general.practice_mode_bar_delay);
+        int previous_bar_index =
+            std::clamp(resume_bar_index - global_data.config->general.practice_mode_bar_delay, 0, resume_bar_index);
 
         double first_bar_time = bars[0].hit_ms;
         double resume_time = bars[resume_bar_index].hit_ms - first_bar_time + start_delay;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 
 #include "../../libs/gfx/camera_utils.h"
 #include "../../libs/gfx/qr_texture.h"
@@ -259,9 +260,19 @@ void BoolOptionBox::draw() {
     on_text->draw({.x = nx, .y = ny});
 }
 
+template<class T>
+static int find_or_add(std::vector<std::pair<T, std::string>>& list, const T& value, const std::string& label) {
+    auto choice = std::ranges::lower_bound(list, value, {}, &std::pair<T, std::string>::first);
+    if (choice == list.end() || choice->first != value) {
+        choice = list.emplace(choice, value, label);
+    }
+    return static_cast<int>(choice - list.begin());
+}
+
 IntOptionBox::IntOptionBox(const std::string& name, const std::string& description, const std::string& path,
                            const std::map<std::string, std::string>& values)
-    : BaseOptionBox(name, description, path), value(config_ref.get_int()), flicker_fade(make_flicker()) {
+    : BaseOptionBox(name, description, path), value(config_ref.get_int()),
+      min_value(path.ends_with("_offset") ? std::numeric_limits<int>::min() : 0), flicker_fade(make_flicker()) {
     for (const auto& [key, label] : values) {
         try {
             value_list.emplace_back(std::stoi(key), label);
@@ -273,9 +284,7 @@ IntOptionBox::IntOptionBox(const std::string& name, const std::string& descripti
     std::ranges::sort(value_list, {}, [](const auto& choice) { return choice.first; });
 
     if (!value_list.empty()) {
-        const auto choice = std::ranges::find(value_list, value, [](const auto& entry) { return entry.first; });
-        value_index = choice == value_list.end() ? 0 : static_cast<int>(choice - value_list.begin());
-        value = value_list[value_index].first;
+        value_index = find_or_add(value_list, value, std::to_string(value));
     }
 
     rebuild_text();
@@ -318,10 +327,8 @@ void IntOptionBox::update(double current_time) {
     // The engine can adjust a value after it is set (e.g. a display rejecting a refresh rate).
     if (!is_highlighted && config_ref.get_int() != value) {
         value = config_ref.get_int();
-        for (int i = 0; i < std::ssize(value_list); i++) {
-            if (value_list[i].first == value) {
-                value_index = i;
-            }
+        if (!value_list.empty()) {
+            value_index = find_or_add(value_list, value, std::to_string(value));
         }
         rebuild_text();
     }
@@ -333,7 +340,7 @@ void IntOptionBox::move_left() {
         value = value_list[value_index].first;
         dropdown.reveal(value_index);
     } else {
-        value--;
+        value = std::max(min_value, value - 1);
     }
     rebuild_text();
 }
@@ -356,12 +363,15 @@ void IntOptionBox::draw() {
 
 StrOptionBox::StrOptionBox(const std::string& name, const std::string& description, const std::string& path,
                            const std::map<std::string, std::string>& values)
-    : BaseOptionBox(name, description, path), value(config_ref.get_str()), input_string(value),
-      flicker_fade(make_flicker()), value_list(values.begin(), values.end()) {
+    : BaseOptionBox(name, description, path), value(config_ref.get_str()), flicker_fade(make_flicker()) {
+    set_values(values);
+}
+
+void StrOptionBox::set_values(const std::map<std::string, std::string>& values) {
+    input_string = value;
+    value_list.assign(values.begin(), values.end());
     if (!value_list.empty()) {
-        const auto choice = std::ranges::find(value_list, value, [](const auto& entry) { return entry.first; });
-        value_index = choice == value_list.end() ? 0 : static_cast<int>(choice - value_list.begin());
-        value = value_list[value_index].first;
+        value_index = find_or_add(value_list, value, value);
     }
 
     rebuild_text();
@@ -460,6 +470,35 @@ void StrOptionBox::draw() {
     }
 
     draw_value_button(*value_text, flicker_fade->attribute);
+}
+
+static std::map<std::string, std::string> with_audio_devices(std::map<std::string, std::string> values,
+                                                             int device_type) {
+    for (const auto& device : enumerate_audio_devices(device_type)) {
+        if (!device.empty()) {
+            values[device] = device;
+        }
+    }
+    return values;
+}
+
+AudioDeviceOptionBox::AudioDeviceOptionBox(const std::string& name, const std::string& description,
+                                           const std::string& path, const std::map<std::string, std::string>& values)
+    : StrOptionBox(name, description, path, with_audio_devices(values, global_data.config->audio.device_type)),
+      template_values(values), device_type(global_data.config->audio.device_type) {}
+
+void AudioDeviceOptionBox::update(double current_time) {
+    StrOptionBox::update(current_time);
+    if (global_data.config->audio.device_type == device_type) {
+        return;
+    }
+    device_type = global_data.config->audio.device_type;
+    const auto devices = with_audio_devices(template_values, device_type);
+    if (!devices.contains(value)) {
+        value.clear();
+        confirm();
+    }
+    set_values(devices);
 }
 
 static constexpr float ACCOUNT_CHARA_X_BASE = 520.0f;
@@ -814,7 +853,7 @@ void FloatOptionBox::update(double current_time) {
 }
 
 void FloatOptionBox::move_left() {
-    value = std::round((value * 100.0f) - 1.0f) / 100.0f;
+    value = std::max(0.0f, std::round((value * 100.0f) - 1.0f) / 100.0f);
     rebuild_text();
 }
 

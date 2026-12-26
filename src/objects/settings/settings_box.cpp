@@ -89,13 +89,7 @@ std::unique_ptr<BaseOptionBox> SettingsBox::make_option_box(const rapidjson::Val
         return std::make_unique<StrOptionBox>(name, desc, path, values_map);
     }
     if (type == "audiodevice") {
-        const int device_type = global_data.config->audio.device_type;
-        for (const auto& device : enumerate_audio_devices(device_type)) {
-            if (!device.empty()) {
-                values_map[device] = device;
-            }
-        }
-        return std::make_unique<StrOptionBox>(name, desc, path, values_map);
+        return std::make_unique<AudioDeviceOptionBox>(name, desc, path, values_map);
     }
     if (type == "keybind") {
         return std::make_unique<KeybindOptionBox>(name, desc, path);
