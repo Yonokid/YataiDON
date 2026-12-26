@@ -79,6 +79,15 @@ inline std::string localized_text(const std::map<std::string, std::string>& valu
     if (auto it = values.find(language); it != values.end()) {
         return it->second;
     }
+    if (const size_t region = language.find_first_of("-_"); region != std::string::npos) {
+        std::string code = language;
+        code[region] = language[region] == '_' ? '-' : '_';
+        for (const std::string& other : {code, language.substr(0, region)}) {
+            if (auto it = values.find(other); it != values.end()) {
+                return it->second;
+            }
+        }
+    }
 
     if (fallback == LocalizedTextFallback::NONE) {
         return "";

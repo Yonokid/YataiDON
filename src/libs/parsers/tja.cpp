@@ -45,6 +45,16 @@ namespace {
                    return is_name_char(c) || std::isdigit(static_cast<unsigned char>(c));
                });
     }
+
+    std::string region_of(const std::string& line, size_t keyword_length) {
+        std::string region;
+        for (char c : line.substr(keyword_length, line.find(':') - keyword_length)) {
+            if (!std::isspace(static_cast<unsigned char>(c))) {
+                region += c == '-' ? '_' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+        }
+        return region.empty() ? "en" : region;
+    }
 } // namespace
 
 const std::regex TJAParser::complex_number_regex(R"(([+-]?[0-9]*\.?[0-9]+)?([+-][0-9]*\.?[0-9]+)?j?)");
@@ -258,10 +268,7 @@ void TJAParser::get_metadata() {
         } else if (item[0] == '#' || std::isdigit(static_cast<unsigned char>(item[0]))) {
             continue;
         } else if (item.starts_with("SUBTITLE")) {
-            std::string region_code = "en";
-            if (item.size() > 8 && item[8] != ':') {
-                region_code = to_lower(item.substr(8, 2));
-            }
+            const std::string region_code = region_of(item, 8);
             std::string value = join_after_colon(item);
             if (value.starts_with("++")) {
                 metadata.subtitle_full_display = true;
@@ -279,11 +286,7 @@ void TJAParser::get_metadata() {
                 ex_data.limited_time = true;
             }
         } else if (item.starts_with("TITLE")) {
-            std::string region_code = "en";
-            if (item.size() > 5 && item[5] != ':') {
-                region_code = to_lower(item.substr(5, 2));
-            }
-            metadata.title[region_code] = join_after_colon(item);
+            metadata.title[region_of(item, 5)] = join_after_colon(item);
         } else if (const auto field = std::ranges::find_if(
                        numeric_fields, [&](const NumericField& field) { return item.starts_with(field.keyword); });
                    field != std::end(numeric_fields)) {
@@ -447,6 +450,14 @@ void TJAParser::get_metadata() {
             ex_data.old_audio = true;
         } else if (title.contains("限定")) {
             ex_data.limited_time = true;
+        }
+    }
+
+    for (auto* texts : {&metadata.title, &metadata.subtitle}) {
+        for (const auto& [region_code, text] : *texts) {
+            if (const size_t region = region_code.find('_'); region != std::string::npos) {
+                texts->try_emplace(region_code.substr(0, region), text);
+            }
         }
     }
 
