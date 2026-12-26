@@ -219,8 +219,9 @@ static bool is_retry_game(std::string_view screen) {
 
 static bool is_gameplay_screen(std::string_view screen) {
     return screen == "GAME" || screen == "GAME_2P" || screen == "WAIWAI_GAME" || screen == "GAME_DAN" ||
-           screen == "GAME_PRACTICE" || screen == "AI_GAME" || screen == "BATTLE_GAME" || screen == "INPUT_TEST" ||
-           screen == "INPUT_CALI" || screen == "TUTORIAL" || is_retry_game(screen);
+           screen == "GAME_PRACTICE" || screen == "AI_GAME" || screen == "BATTLE_GAME" || screen == "ONLINE_GAME" ||
+           screen == "INPUT_TEST" || screen == "INPUT_CALI" || screen == "TUTORIAL" || screen == "WAIWAI_TUTORIAL" ||
+           is_retry_game(screen);
 }
 
 // With two pads in 2P, pad 1 plays P1 and pad 2 plays P2 even when their bindings overlap.

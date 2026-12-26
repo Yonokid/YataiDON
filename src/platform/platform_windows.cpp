@@ -238,6 +238,8 @@ static int virtual_key(int scancode) {
         vk_code = '0';
     } else if (scancode >= SDL_SCANCODE_F1 && scancode <= SDL_SCANCODE_F12) {
         vk_code = VK_F1 + (scancode - SDL_SCANCODE_F1);
+    } else if (scancode >= SDL_SCANCODE_F13 && scancode <= SDL_SCANCODE_F24) {
+        vk_code = VK_F13 + (scancode - SDL_SCANCODE_F13);
     } else if (scancode >= SDL_SCANCODE_KP_1 && scancode <= SDL_SCANCODE_KP_9) {
         vk_code = VK_NUMPAD1 + (scancode - SDL_SCANCODE_KP_1);
     } else {
