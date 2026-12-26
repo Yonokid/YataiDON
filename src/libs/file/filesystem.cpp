@@ -261,7 +261,7 @@ static bool resolve_safe_extract_path(const fs::path& base_dir, const fs::path& 
     return !(parent_rel.empty() || *parent_rel.begin() == "..");
 }
 
-void extract_osz(const fs::path& osz_path) {
+void extract_osz(const fs::path& osz_path, const std::function<void()>& on_entry) {
     fs::path out_dir = osz_path.parent_path() / osz_path.stem();
     std::error_code ec;
     fs::create_directories(out_dir, ec);
@@ -276,10 +276,14 @@ void extract_osz(const fs::path& osz_path) {
         spdlog::error("extract_osz: failed to open {}", osz_path.string());
         return;
     }
+    std::unique_ptr<mz_zip_archive, decltype(&mz_zip_reader_end)> zip_closer(&zip, mz_zip_reader_end);
 
     const auto num_files = mz_zip_reader_get_num_files(&zip);
     bool all_ok = true;
     for (auto i = 0u; i < num_files; i++) {
+        if (on_entry) {
+            on_entry();
+        }
         mz_zip_archive_file_stat stat;
         if (!mz_zip_reader_file_stat(&zip, i, &stat)) {
             all_ok = false;
@@ -302,7 +306,7 @@ void extract_osz(const fs::path& osz_path) {
         }
     }
 
-    mz_zip_reader_end(&zip);
+    zip_closer.reset();
     if (all_ok) {
         fs::remove(osz_path, ec);
     } else {
@@ -510,8 +514,13 @@ static void collect_charts_from(const fs::path& path, std::vector<fs::path>& son
                                 std::vector<fs::path>& song_lists, const std::function<void(size_t)>& on_found) {
     std::vector<PlatformFileEntry> native_entries;
     const bool native_listed = platform_list_directory(path, native_entries);
-    auto native_files =
-        native_listed ? walk_native_directories(std::move(native_entries), platform_list_directory) : std::nullopt;
+    const auto list = [&](const fs::path& folder, std::vector<PlatformFileEntry>& entries) {
+        if (on_found) {
+            on_found(songs.size());
+        }
+        return platform_list_directory(folder, entries);
+    };
+    auto native_files = native_listed ? walk_native_directories(std::move(native_entries), list) : std::nullopt;
     if (native_files) {
         for (const auto& entry : *native_files) {
             if (on_found) {
@@ -536,6 +545,9 @@ static void collect_charts_from(const fs::path& path, std::vector<fs::path>& son
         return;
     }
     if (native_listed) {
+        if (on_found) {
+            on_found(songs.size());
+        }
         spdlog::warn("Native chart walk failed for {}; retrying with the portable walker", path.string());
     }
 #ifdef _WIN32
@@ -659,7 +671,11 @@ std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path,
 
         if (!osz_files.empty()) {
             for (const auto& osz : osz_files) {
-                extract_osz(osz);
+                extract_osz(osz, [&] {
+                    if (on_found) {
+                        on_found(songs.size());
+                    }
+                });
             }
             for (const auto& osz : osz_files) {
                 fs::path out_dir = osz.parent_path() / osz.stem();

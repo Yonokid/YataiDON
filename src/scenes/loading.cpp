@@ -84,6 +84,9 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
         const std::unordered_map<std::string, SongCacheEntry> cache = scores_manager.load_song_cache();
         const float listing_share = cache.empty() ? 0.0f : 0.5f;
         songs = get_song_files(global_data.config->paths.tja_path, [&](size_t found) {
+            if (cancelled) {
+                throw std::runtime_error("closed during the song scan");
+            }
             if (!cache.empty()) {
                 progress = listing_share * std::min(1.0f, static_cast<float>(found) / cache.size());
             }
@@ -98,7 +101,7 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
 
         std::atomic<size_t> next_song = 0;
         auto worker = [&] {
-            for (size_t i; (i = next_song.fetch_add(1)) < songs.size();) {
+            for (size_t i; !cancelled && (i = next_song.fetch_add(1)) < songs.size();) {
                 auto u8 = songs[i].u8string();
                 const std::string path(u8.begin(), u8.end());
 
@@ -178,6 +181,10 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
         for (auto& t : threads) {
             t.join();
         }
+        if (cancelled) {
+            scores_manager.rollback();
+            throw std::runtime_error("closed during the song scan");
+        }
 
         for (const auto& [path, entry] : fresh) {
             scores_manager.store_song_cache(path, entry);
@@ -203,7 +210,9 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
             get_song_library().finish_loading();
         }
 
-        load_navigator();
+        if (!cancelled) {
+            load_navigator();
+        }
     } catch (const std::exception& e) {
         if (populate_library) {
             get_song_library().fail_loading();

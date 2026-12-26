@@ -15,7 +15,7 @@ namespace fs = std::filesystem;
 
 void set_working_directory_to_executable();
 
-void extract_osz(const fs::path& osz_path);
+void extract_osz(const fs::path& osz_path, const std::function<void()>& on_entry = {});
 
 void ensure_skin_extracted(const std::string& skin_name);
 

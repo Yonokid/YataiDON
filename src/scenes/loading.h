@@ -30,6 +30,7 @@ private:
     bool skip_requested = false;
 
     std::thread loading_thread;
+    std::atomic<bool> cancelled{false};
 
     std::unique_ptr<FadeAnimation> fade_in;
     std::optional<AllNetIcon> allnet_indicator;
@@ -46,6 +47,7 @@ public:
     LoadingScreen() : Screen("loading") {}
 
     ~LoadingScreen() override {
+        cancelled = true;
         if (loading_thread.joinable()) {
             loading_thread.join();
         }
