@@ -1298,32 +1298,26 @@ void ScoresManager::migrate_player_id(const std::string& old_id, const std::stri
         sqlite3_finalize(stmt);
     }
 
-    // Update players table
-    const char* update_player = "UPDATE players SET player_id = ? WHERE player_id = ?;";
-    if (sqlite3_prepare_v2(db_fsd, update_player, -1, &stmt, nullptr) == SQLITE_OK) {
-        sqlite3_bind_text(stmt, 1, new_id.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 2, old_id.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_step(stmt);
-        sqlite3_finalize(stmt);
+    if (!begin_transaction()) {
+        return;
     }
-
-    // Update scores table
-    const char* update_scores = "UPDATE scores SET player_id = ? WHERE player_id = ?;";
-    if (sqlite3_prepare_v2(db_fsd, update_scores, -1, &stmt, nullptr) == SQLITE_OK) {
-        sqlite3_bind_text(stmt, 1, new_id.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 2, old_id.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_step(stmt);
-        sqlite3_finalize(stmt);
+    bool ok = true;
+    for (const char* table : {"players", "scores", "dan_scores"}) {
+        const std::string update = std::format("UPDATE {} SET player_id = ? WHERE player_id = ?;", table);
+        ok = ok && sqlite3_prepare_v2(db_fsd, update.c_str(), -1, &stmt, nullptr) == SQLITE_OK;
+        if (ok) {
+            sqlite3_bind_text(stmt, 1, new_id.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(stmt, 2, old_id.c_str(), -1, SQLITE_TRANSIENT);
+            ok = sqlite3_step(stmt) == SQLITE_DONE;
+            sqlite3_finalize(stmt);
+        }
     }
-
-    // Update dan_scores table
-    const char* update_dan = "UPDATE dan_scores SET player_id = ? WHERE player_id = ?;";
-    if (sqlite3_prepare_v2(db_fsd, update_dan, -1, &stmt, nullptr) == SQLITE_OK) {
-        sqlite3_bind_text(stmt, 1, new_id.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 2, old_id.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_step(stmt);
-        sqlite3_finalize(stmt);
+    if (!ok || !commit()) {
+        spdlog::error("migrate_player_id failed: {}", sqlite3_errmsg(db_fsd));
+        rollback();
+        return;
     }
+    load_score_cache();
 }
 
 bool ScoresManager::begin_transaction() {
