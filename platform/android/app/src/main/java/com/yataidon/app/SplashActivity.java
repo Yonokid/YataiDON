@@ -5,12 +5,12 @@ import android.content.Intent;
 import android.content.res.AssetManager;
 import android.graphics.Color;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
 import android.util.Log;
-import android.view.View;
+import android.view.Gravity;
+import android.widget.TextView;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -33,26 +33,41 @@ public class SplashActivity extends Activity {
     // Matches the hardcoded cwd in set_working_directory_to_executable() (src/libs/file/filesystem.cpp).
     private static final String GAME_DATA_DIR = "/sdcard/YataiDON";
 
+    private TextView message;
+    private boolean started;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        View background = new View(this);
-        background.setBackgroundColor(Color.BLACK);
-        setContentView(background);
+        message = new TextView(this);
+        message.setBackgroundColor(Color.BLACK);
+        message.setTextColor(Color.WHITE);
+        message.setGravity(Gravity.CENTER);
+        setContentView(message);
 
-        // Request MANAGE_EXTERNAL_STORAGE on Android 11+ so we can write /sdcard/YataiDON/.
-        // Same pre-existing fire-and-continue behavior as before this moved here:
-        // if the user hasn't granted it yet, extraction below will just fail per-file
-        // (logged, not fatal) until a later launch after they grant it.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:" + getPackageName())));
+        if (!Environment.isExternalStorageManager()) {
+            message.setText("YataiDON keeps its songs, scores and settings in " + GAME_DATA_DIR
+                    + ".\nTap here to allow access to all files.");
+            message.setOnClickListener(v -> requestStorageAccess());
+            requestStorageAccess();
         }
+    }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (started || !Environment.isExternalStorageManager()) return;
+        started = true;
+        message.setText("");
         new Thread(() -> {
             extractGameData();
             runOnUiThread(this::launchGame);
         }, "GameDataExtract").start();
+    }
+
+    private void requestStorageAccess() {
+        startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:" + getPackageName())));
     }
 
     private void launchGame() {
