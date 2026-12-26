@@ -152,9 +152,11 @@ void SongSelectScreen::select_song(SongBox* song) {
 }
 
 void SongSelectScreen::start_song_download(const fs::path& song) {
-    song_download = std::async(std::launch::async, [song] {
+    download_stop.request_stop();
+    download_stop = std::stop_source{};
+    song_download = std::async(std::launch::async, [song, stop = download_stop.get_token()] {
         std::error_code ec;
-        return online_songs::fetch_song(song) && fs::exists(song, ec);
+        return online_songs::fetch_song(song, stop) && fs::exists(song, ec);
     });
 }
 
@@ -747,6 +749,7 @@ Screens SongSelectScreen::on_screen_end(Screens next_screen) {
         set_keyboard_visible(false);
         search_box.reset();
     }
+    download_stop.request_stop();
     stats_stop.request_stop();
 
     if (stats_future.valid()) {

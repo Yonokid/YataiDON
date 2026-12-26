@@ -979,15 +979,7 @@ void NetworkClient::submit_score(const std::string& hash, int difficulty, const 
     if (judge_params.has_value()) {
         params["judge_params"] = judge_params_to_json(*judge_params);
     }
-    if (pending_score_submit.has_value()) {
-        cpr::Response response = pending_score_submit->get();
-        pending_score_submit.reset();
-        if (response.status_code != 200) {
-            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message,
-                          response.text);
-        }
-    }
-    pending_score_submit =
+    pending_scores.push_back(
         cpr::PostAsync(cpr::Url{network_url("/submit_score")}, signed_headers("POST", "/submit_score", params),
                        cpr::Parameters{
                            {"access_code", params["access_code"]},
@@ -1012,7 +1004,7 @@ void NetworkClient::submit_score(const std::string& hash, int difficulty, const 
                            {"gauge", gauge >= 0 ? std::to_string(gauge) : ""},
                            {"judge_params", judge_params.has_value() ? params["judge_params"] : ""},
                        },
-                       cpr::Timeout{5000} NETWORK_CA_OPT);
+                       cpr::Timeout{5000} NETWORK_CA_OPT));
 }
 
 void NetworkClient::submit_dan(const std::string& access_code, const std::string& course_id, const DanResultData& rd,
@@ -1918,14 +1910,17 @@ void NetworkClient::update(double current_ms) {
         }
     }
 
-    if (pending_score_submit.has_value() &&
-        pending_score_submit->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        cpr::Response response = pending_score_submit->get();
-        pending_score_submit.reset();
+    for (auto it = pending_scores.begin(); it != pending_scores.end();) {
+        if (it->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            ++it;
+            continue;
+        }
+        cpr::Response response = it->get();
         if (response.status_code != 200) {
             spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message,
                           response.text);
         }
+        it = pending_scores.erase(it);
     }
 }
 
@@ -1956,9 +1951,8 @@ void NetworkClient::shutdown() {
             pending->reset();
         }
     }
-    if (pending_score_submit.has_value()) {
-        cpr::Response response = pending_score_submit->get();
-        pending_score_submit.reset();
+    for (cpr::AsyncResponse& pending : std::exchange(pending_scores, {})) {
+        cpr::Response response = pending.get();
         if (response.status_code != 200) {
             spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message,
                           response.text);

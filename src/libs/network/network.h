@@ -423,7 +423,7 @@ private:
     std::optional<cpr::AsyncResponse> pending_jump;
     std::optional<std::string> song_jump_result;
 
-    std::optional<cpr::AsyncResponse> pending_score_submit;
+    std::vector<cpr::AsyncResponse> pending_scores;
 
     std::optional<cpr::AsyncResponse> pending_gacha;
 
