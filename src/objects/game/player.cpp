@@ -36,10 +36,7 @@ Player::Player(std::optional<SongParser>& parser_ref, PlayerNum player_num_param
         note_tex_ids[t] = tex.has_texture(name) ? tex.get_texture(name) : nullptr;
     }
 
-    if (parser.has_value() && !parser->metadata.course_data.empty() &&
-        parser->metadata.course_data[course].is_branching) {
-        branch_indicator = BranchIndicator();
-    }
+    init_branch_indicator();
 
     std::string player_id = get_player_id(player_num);
     auto pd = scores_manager.get_player_data(player_id);
@@ -57,6 +54,14 @@ Player::Player(std::optional<SongParser>& parser_ref, PlayerNum player_num_param
     chara->set_anim(AnimIndex::DON_NORMAL);
     if (global_data.config->general.judge_counter && !is_2p) {
         judge_counter = JudgeCounter();
+    }
+}
+
+void Player::init_branch_indicator() {
+    branch_indicator.reset();
+    if (parser.has_value() && !parser->metadata.course_data.empty() &&
+        parser->metadata.course_data[course].is_branching) {
+        branch_indicator = BranchIndicator();
     }
 }
 
@@ -276,6 +281,16 @@ void Player::reload_for_dan(std::optional<SongParser>& new_parser, int new_diffi
         global_data.camera = CameraConfig();
     }
     draw_judge_list.clear();
+    current_lyric.reset();
+    judge_x = 0;
+    judge_y = 0;
+    gogo_time.reset();
+    fireworks.reset();
+    if (is_gogo_time) {
+        is_gogo_time = false;
+        chara->set_anim(rest_anim());
+    }
+    init_branch_indicator();
 
     gauge.reset();
     reset_chart();
@@ -747,6 +762,7 @@ void Player::reset_chart() {
     std::ranges::copy_if(notes.timeline, std::back_inserter(this->timeline),
                          [](const TimelineObject& t) { return !is_judge_timeline_entry(t); });
     last_jpos_key = {-1e300, -1};
+    last_drumroll_color_time = -1e300;
 
     // Rasterize every #LYRIC glyph now, in one go: otherwise each new line with an
     // unseen character rebuilt the lyric-size font atlas mid-song (a ~20 ms hitch

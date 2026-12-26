@@ -274,7 +274,7 @@ private:
     std::deque<TimelineObject> timeline;
     std::vector<TimelineObject> timeline_buffer;
 
-    double last_drumroll_color_time;
+    double last_drumroll_color_time = -1e300;
     int balloon_index;
 
     std::optional<OutlinedText> current_lyric;
@@ -289,6 +289,7 @@ private:
     TextureObject* note_tex_ids[10] = {};
 
     void init_player_textures();
+    void init_branch_indicator();
 
     TextureObject* t_lane_background = nullptr;
     TextureObject* t_ai_lane_background = nullptr;
