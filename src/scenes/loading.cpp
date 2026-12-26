@@ -182,7 +182,6 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
             t.join();
         }
         if (cancelled) {
-            scores_manager.rollback();
             throw std::runtime_error("closed during the song scan");
         }
 
@@ -214,6 +213,7 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
             load_navigator();
         }
     } catch (const std::exception& e) {
+        scores_manager.rollback();
         if (populate_library) {
             get_song_library().fail_loading();
         }

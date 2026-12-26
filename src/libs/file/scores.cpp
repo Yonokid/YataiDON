@@ -23,6 +23,8 @@ ScoresManager::ScoresManager(const fs::path& db_path) {
         throw std::runtime_error("Failed to open database: " + err);
     }
 
+    sqlite3_busy_timeout(db_fsd, 3000);
+
     const bool can_update = sqlite3_exec(db_fsd, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) == SQLITE_OK;
     if (!can_update) {
         spdlog::error("ScoresManager: cannot update the database: {}", sqlite3_errmsg(db_fsd));
@@ -1331,12 +1333,16 @@ bool ScoresManager::begin_transaction() {
 bool ScoresManager::commit() {
     if (sqlite3_exec(db_fsd, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
         spdlog::error("commit failed: {}", sqlite3_errmsg(db_fsd));
+        rollback();
         return false;
     }
     return true;
 }
 
 void ScoresManager::rollback() {
+    if (sqlite3_get_autocommit(db_fsd)) {
+        return;
+    }
     if (sqlite3_exec(db_fsd, "ROLLBACK;", nullptr, nullptr, nullptr) != SQLITE_OK) {
         spdlog::error("rollback failed: {}", sqlite3_errmsg(db_fsd));
     }
