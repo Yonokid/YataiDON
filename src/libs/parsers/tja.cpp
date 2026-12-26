@@ -748,7 +748,7 @@ std::vector<std::vector<std::string>> TJAParser::data_to_notes(int diff) {
             if (comma > start) {
                 bar.push_back(line.substr(start, comma - start));
             } else if (start > 0) {
-                continue; // a doubled comma ends one bar
+                continue;
             } else if (std::ranges::all_of(bar, [](const std::string& item) { return item[0] == '#'; })) {
                 bar.emplace_back("");
             }
