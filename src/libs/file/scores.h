@@ -102,7 +102,7 @@ struct SongCacheEntry {
 
 // Bump when get_diff_hash / the parsers produce different hashes or metadata for the same file,
 // so every chart is parsed again.
-constexpr int SONG_CACHE_VERSION = 5;
+constexpr int SONG_CACHE_VERSION = 6;
 
 struct RecordCounts {
     std::array<int, 7> ranks{};  // Rank::_WHITE.._RAINBOW

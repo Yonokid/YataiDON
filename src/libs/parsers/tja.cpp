@@ -739,20 +739,24 @@ std::vector<std::vector<std::string>> TJAParser::data_to_notes(int diff) {
                 continue;
             }
             bar.push_back(line);
-        } else if (line == ",") {
-            if (bar.empty() || std::ranges::all_of(bar, [](const std::string& item) { return item[0] == '#'; })) {
+            continue;
+        }
+
+        size_t start = 0;
+        for (size_t comma; (comma = line.find(',', start)) != std::string::npos;
+             start = std::min(line.find_first_not_of(" \t", comma + 1), line.size())) {
+            if (comma > start) {
+                bar.push_back(line.substr(start, comma - start));
+            } else if (start > 0) {
+                continue; // a doubled comma ends one bar
+            } else if (std::ranges::all_of(bar, [](const std::string& item) { return item[0] == '#'; })) {
                 bar.emplace_back("");
             }
             notes.push_back(bar);
             bar.clear();
-        } else {
-            if (!line.empty() && line.back() == ',') {
-                bar.push_back(line.substr(0, line.length() - 1));
-                notes.push_back(bar);
-                bar.clear();
-            } else {
-                bar.push_back(line);
-            }
+        }
+        if (start < line.size()) {
+            bar.push_back(line.substr(start));
         }
     }
 
