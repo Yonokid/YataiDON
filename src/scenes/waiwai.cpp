@@ -178,6 +178,7 @@ void WaiwaiGameScreen::on_screen_start() {
     }
     overlay.emplace("WaiwaiGame", "waiwai_game");
     apply_shared_art();
+    restart_lead_in();
 }
 
 Screens WaiwaiGameScreen::on_screen_end(Screens next_screen) {

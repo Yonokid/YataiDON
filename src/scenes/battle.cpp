@@ -244,6 +244,7 @@ void BattleGameScreen::on_screen_start() {
     overlay.emplace();
     announce_battle();
     apply_overlay_layout();
+    restart_lead_in();
 }
 
 Screens BattleGameScreen::on_screen_end(Screens next_screen) {

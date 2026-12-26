@@ -274,6 +274,11 @@ void GameScreen::reset_song_clock(double opening_delay_ms) {
                 parser->metadata.offset * 1000.0 + global_data.config->general.audio_offset - opening_delay_ms);
 }
 
+void GameScreen::restart_lead_in() {
+    clock.seek(get_current_ms(), clock.position());
+    transition->start();
+}
+
 void GameScreen::stop_song_audio() {
     if (pending_song_load.valid()) {
         try {

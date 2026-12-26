@@ -115,6 +115,7 @@ void SectionBattleGame::on_screen_start() {
         overlay->reset();
     }
     apply_overlay_layout();
+    restart_lead_in();
 }
 
 Screens SectionBattleGame::on_screen_end(Screens next_screen) {

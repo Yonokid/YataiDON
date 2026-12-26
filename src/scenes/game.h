@@ -43,6 +43,7 @@ protected:
     double audio_start_ms() const;
     void reset_playback();
     void reset_song_clock(double opening_delay_ms = 0.0);
+    void restart_lead_in();
     void stop_song_audio();
     void unload_song();
     virtual void release_chart_resources() {}
