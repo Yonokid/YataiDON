@@ -365,6 +365,7 @@ void GameScreen::open_pause_menu() {
     pause_playback();
     pause_used = true;
     pause_menu.open_menu(get_frame_ms(), switchable_modes());
+    clear_input_buffers();
 }
 
 std::vector<PauseMenu::Mode> GameScreen::switchable_modes() const {

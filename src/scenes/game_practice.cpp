@@ -367,6 +367,7 @@ void PracticeGameScreen::open_pause_menu() {
     pause_practice();
     set_touch_drum_enabled(true);
     pause_menu.open_menu(get_frame_ms(), switchable_modes());
+    clear_input_buffers();
 }
 
 void PracticeGameScreen::close_pause_menu() {
