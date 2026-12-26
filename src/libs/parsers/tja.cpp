@@ -1094,6 +1094,7 @@ void TJAParser::handle_BRANCHSTART(const std::string& value, ParserState& state)
         branch->resize(sections);
     }
 
+    const double last_section_ms = state.start_branch_ms;
     state.start_branch_ms = this->current_ms;
     state.start_branch_bpm = state.bpm;
     state.start_branch_time_sig = state.time_signature;
@@ -1115,7 +1116,9 @@ void TJAParser::handle_BRANCHSTART(const std::string& value, ParserState& state)
         branch_obj.start_time = this->current_ms - two_measures;
     }
     branch_obj.branch_params = branch_params;
-    state.curr_timeline->push_back(branch_obj);
+    if (sections == 0 || branch_obj.start_time > last_section_ms) {
+        state.curr_timeline->push_back(branch_obj);
+    }
 
     if (!this->branch_m.empty()) {
         this->branch_m.back().timeline.push_back(branch_obj);
