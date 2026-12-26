@@ -42,6 +42,23 @@ namespace av {
         }
     }
 
+    inline void set_source_colors(SwsContext* ctx, AVColorSpace space, AVColorRange range, int width, int height) {
+        int *src_table, *dst_table;
+        int src_full, dst_full, brightness, contrast, saturation;
+        if (sws_getColorspaceDetails(ctx, &src_table, &src_full, &dst_table, &dst_full, &brightness, &contrast,
+                                     &saturation) < 0) {
+            return;
+        }
+        if (space == AVCOL_SPC_UNSPECIFIED) {
+            space = (width >= 1280 || height > 576) ? AVCOL_SPC_BT709 : AVCOL_SPC_SMPTE170M;
+        }
+        if (range != AVCOL_RANGE_UNSPECIFIED) {
+            src_full = range == AVCOL_RANGE_JPEG;
+        }
+        sws_setColorspaceDetails(ctx, sws_getCoefficients(space), src_full, dst_table, dst_full, brightness, contrast,
+                                 saturation);
+    }
+
     // ---------------------------------------------------------------------------
     // AVDecodedFrame  –  a single decoded video frame
     // ---------------------------------------------------------------------------
@@ -68,6 +85,7 @@ namespace av {
             if (!ctx) {
                 throw std::runtime_error("sws_getCachedContext failed");
             }
+            set_source_colors(ctx, frame_->colorspace, frame_->color_range, w, h);
             out.resize(static_cast<std::size_t>(w) * h * 4);
             uint8_t* dst[1] = {out.data()};
             const int dst_linesize[1] = {w * 4};

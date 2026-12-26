@@ -291,6 +291,8 @@ struct PS5HardwareVideo::Impl {
             if (!converter) {
                 throw std::runtime_error("Hardware video colour converter failed");
             }
+            const auto* params = format->streams[stream]->codecpar;
+            av::set_source_colors(converter, params->color_space, params->color_range, width, height);
             rgba.resize(size_t(width) * height * 4);
             const uint8_t* src[4] = {static_cast<uint8_t*>(out.buffer),
                                      static_cast<uint8_t*>(out.buffer) + pitch * out.height};
