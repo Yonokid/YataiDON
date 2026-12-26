@@ -36,14 +36,13 @@ LEVEL:1
 1110,
 #END)TJA";
 static constexpr double CALIBRATION_BEAT_MS = 60000.0 / 150.0;
-static constexpr double NO_AUTOPLAY_HIT_YET = -1e18;
 
 std::string_view InputCaliScreen::builtin_chart() const {
     return CALIBRATION_TJA;
 }
 
-Modifiers InputCaliScreen::get_player_modifiers(PlayerNum pn) {
-    Modifiers mods = GameScreen::get_player_modifiers(pn);
+Modifiers InputCaliScreen::get_player_modifiers(PlayerNum) {
+    Modifiers mods;
     mods.auto_play = true;
     return mods;
 }
@@ -57,9 +56,7 @@ void InputCaliScreen::on_screen_start() {
     background.emplace(global_data.player_num, 150, "TUTORIAL");
     latencies.clear();
     average_latency = 0.0;
-    if (!players.empty() && players[0]) {
-        players[0]->last_note_hit = NO_AUTOPLAY_HIT_YET;
-    }
+    average_latency_text.reset();
 }
 
 Screens InputCaliScreen::on_screen_end(Screens next_screen) {
@@ -84,7 +81,7 @@ std::optional<Screens> InputCaliScreen::update() {
     }
 
     if ((is_l_don_pressed() || is_r_don_pressed()) && !players.empty() && players[0] &&
-        players[0]->last_note_hit != NO_AUTOPLAY_HIT_YET) {
+        players[0]->last_note_hit != Player::NO_AUTOPLAY_HIT_YET) {
         double current_ms = get_current_ms();
         double latency = std::remainder(players[0]->last_note_hit - current_ms, CALIBRATION_BEAT_MS);
         latencies.push_back(latency);

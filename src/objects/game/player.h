@@ -49,7 +49,8 @@ public:
     float bpm;
     PlayerNum player_num;
     PlayerNum input_player; // whose drums play this lane: ALL for a solo #PAPAMAMA course
-    double last_note_hit;
+    static constexpr double NO_AUTOPLAY_HIT_YET = -1e18;
+    double last_note_hit = NO_AUTOPLAY_HIT_YET;
     InputLog input_log;
 
     void allow_papamama();
