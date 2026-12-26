@@ -69,6 +69,7 @@ struct SoundPlayback {
     unsigned int current_frame = 0; // Current playback position in frames
     float frame_frac = 0.0f;        // Fractional part of playback position (for pitch != 1.0)
     bool loop = false;              // Whether to loop the sound
+    bool restart = false;
 
     float volume = 1.0f; // Volume multiplier (0.0 to 1.0+)
     float playback_gain = 1.0f;
@@ -88,9 +89,6 @@ struct sound : SoundPlayback {
     // Independent cursors over the same immutable PCM, so simultaneous hits
     // from both players neither restart each other nor copy sample buffers.
     std::array<SoundPlayback, 2> player_playback;
-
-    SRC_STATE* resampler = nullptr;   // libsamplerate state (if needed)
-    float* resample_buffer = nullptr; // Buffer for resampled audio
 };
 
 struct music {
@@ -104,12 +102,10 @@ struct music {
 
     bool is_playing = false;              // Whether the music is currently playing
     unsigned long long current_frame = 0; // Current playback position in frames
-    bool loop = false;                    // Whether to loop the music
 
     float normalization_gain = 1.0f;
     float volume = 1.0f; // Volume multiplier (0.0 to 1.0+)
     float pan = 0.5f;    // Stereo pan (0.0 = left, 0.5 = center, 1.0 = right)
-    float pitch = 1.0f;  // Pitch/speed multiplier (1.0 = normal)
 
     SRC_STATE* resampler = nullptr;   // libsamplerate state (if needed)
     float* resample_buffer = nullptr; // Buffer for resampled audio
@@ -168,7 +164,6 @@ public:
     // is still playing from the previous one)
     uint64_t sound_play_count(const std::string& name);
     void set_sound_volume(const std::string& name, float volume);
-    void set_sound_pan(const std::string& name, float pan);
     void set_sound_pitch(const std::string& name, float pitch);
     float get_sound_time_played(const std::string& name) const;
     float get_sound_time_length(const std::string& name) const;
@@ -187,6 +182,7 @@ public:
     bool prepare_music_pcm(const fs::path& file_path, PreparedPCM& out, const std::atomic<bool>& cancelled);
     std::string load_music_stream_prepared(PreparedPCM&& pcm, const std::string& name);
 
+    bool can_stream(const fs::path& file_path) const;
     std::string load_music_stream(const fs::path& file_path, const std::string& name);
 #ifndef __EMSCRIPTEN__
     std::string load_music_stream_memory(const av::AVAudioStream& audio_stream, const std::string& name);
@@ -202,6 +198,7 @@ public:
     void unload_all_music();
     // Pauses the SDL output device while a mobile app is backgrounded.
     void set_suspended(bool suspended);
+    void reopen_lost_output(double current_ms);
     void seek_music_stream(const std::string& name, float position);
 
 private:
@@ -229,6 +226,10 @@ private:
 
 #if defined(YATAIDON_HAS_RTAUDIO)
     RtAudio* rt_audio = nullptr; // ALSA/JACK/PulseAudio/OSS/CoreAudio/DirectSound/ASIO/WASAPI
+    std::atomic<unsigned int> rt_callbacks{0};
+    unsigned int rt_callbacks_seen = 0;
+    double rt_checked_ms = 0.0;
+    double rt_quiet_ms = 0.0;
 #endif
 
     bool two_player_mode = false; // protected by rw_lock
@@ -239,6 +240,7 @@ private:
     std::unordered_map<std::string, music> music_streams;
 
     std::string path_to_string(const fs::path& path) const;
+    SNDFILE* open_with_sndfile(const fs::path& file_path, SF_INFO& info) const;
     float loaded_sound_gain(const fs::path& file_path, const std::string& name);
     float loaded_song_gain(const fs::path& file_path);
 

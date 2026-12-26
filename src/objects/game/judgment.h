@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "../../libs/gfx/texture.h"
 #include "../../libs/math/animation.h"
 #include "../enums.h"
@@ -8,21 +10,21 @@ class Judgment {
 private:
     Judgments type;
 
-    FadeAnimation* fade_animation_1;
-    FadeAnimation* fade_animation_2;
-    FadeAnimation* fade_animation_3 = nullptr; // null when the skin has no animation 77
-    MoveAnimation* move_animation;
-    TextureChangeAnimation* texture_animation;
+    std::unique_ptr<FadeAnimation> fade_animation_1;
+    std::unique_ptr<FadeAnimation> fade_animation_2;
+    std::unique_ptr<FadeAnimation> fade_animation_3; // null when the skin has no animation 77
+    std::unique_ptr<MoveAnimation> move_animation;
+    std::unique_ptr<TextureChangeAnimation> texture_animation;
     TextureObject* t_effect = nullptr;
     TextureObject* t_outer_effect = nullptr;
     TextureObject* t_text = nullptr;
     bool big_outer = false;
-    TextureResizeAnimation* outer_scale = nullptr;
+    std::unique_ptr<TextureResizeAnimation> outer_scale;
     TextureObject* t_ray = nullptr;
-    TextureResizeAnimation* ray_scale = nullptr;
-    FadeAnimation* ray_fade = nullptr;
-    TextureResizeAnimation* ray2_scale = nullptr;
-    FadeAnimation* ray2_fade = nullptr;
+    std::unique_ptr<TextureResizeAnimation> ray_scale;
+    std::unique_ptr<FadeAnimation> ray_fade;
+    std::unique_ptr<TextureResizeAnimation> ray2_scale;
+    std::unique_ptr<FadeAnimation> ray2_fade;
 
 public:
     Judgment(Judgments type, bool big);

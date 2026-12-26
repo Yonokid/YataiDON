@@ -535,9 +535,3 @@ std::string FumenParser::get_diff_hash(int difficulty) {
     }
     return md5_hexdigest(buffer);
 }
-
-std::string FumenParser::get_song_hash() {
-    // The oni chart stands in for the song: every song has one, and it is the
-    // one difficulty that is never a cut-down arrangement of another.
-    return get_diff_hash(3);
-}

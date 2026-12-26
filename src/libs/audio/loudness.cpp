@@ -12,6 +12,7 @@
 #include <list>
 #include <locale>
 #include <mutex>
+#include <numbers>
 #include <random>
 #include <sndfile.h>
 #include <spdlog/spdlog.h>
@@ -49,6 +50,24 @@ namespace song_loudness {
         // Short skin cues cannot all provide meaningful integrated loudness measurements.
         static const float multiplier = static_cast<float>(std::pow(10.0, skin_gain_db / 20.0));
         return multiplier;
+    }
+
+    bool mixed_by_ffmpeg([[maybe_unused]] int channels, [[maybe_unused]] int format) {
+#ifdef __EMSCRIPTEN__
+        return false;
+#else
+        if (channels <= 2 || channels > 8) {
+            return false;
+        }
+        const int type = format & SF_FORMAT_TYPEMASK;
+        const int samples = format & SF_FORMAT_SUBMASK;
+        bool pcm = samples == SF_FORMAT_PCM_16;
+#ifndef __ANDROID__
+        pcm = pcm || samples == SF_FORMAT_PCM_24;
+#endif
+        return type == SF_FORMAT_OGG || type == SF_FORMAT_FLAC ||
+               ((type == SF_FORMAT_WAV || type == SF_FORMAT_WAVEX) && pcm);
+#endif
     }
 
     static bool valid(const Measurement& measurement) {
@@ -99,11 +118,93 @@ namespace song_loudness {
             return name.str();
         }
 
+        // Finds the same true peak as libebur128, with the same filter, but leaves out stretches that are too quiet to
+        // hold a new maximum. libebur128 filters everything, which took most of the time of a measurement.
+        class TruePeak {
+            static constexpr int TAPS = 49;
+            static constexpr size_t BLOCK = 16;
+            int delay = 0;
+            std::vector<std::vector<double>> phases;
+            double bound = 0.0;
+            std::vector<float> history[2];
+
+        public:
+            double peak = 0.0;
+
+            explicit TruePeak(int rate) {
+                const int factor = rate < 96000 ? 4 : rate < 192000 ? 2 : 1;
+                if (factor == 1) {
+                    return;
+                }
+                delay = (TAPS + factor - 1) / factor;
+                phases.assign(factor, std::vector<double>(delay, 0.0));
+                for (int tap = 0; tap < TAPS; ++tap) {
+                    const double x = (tap - (TAPS - 1) / 2.0) * std::numbers::pi / factor;
+                    const double sinc = std::fabs(x) > 1e-6 ? std::sin(x) / x : 1.0;
+                    const double value = sinc * 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * tap / (TAPS - 1)));
+                    if (std::fabs(value) > 1e-6) {
+                        phases[tap % factor][delay - 1 - tap / factor] = value;
+                    }
+                }
+                for (const auto& phase : phases) {
+                    double sum = 0.0;
+                    for (double value : phase) {
+                        sum += std::fabs(value);
+                    }
+                    bound = std::max(bound, sum);
+                }
+                for (auto& channel : history) {
+                    channel.assign(delay - 1, 0.0f);
+                }
+            }
+
+            void add(const std::vector<float>& stereo) {
+                if (phases.empty()) {
+                    return;
+                }
+                const size_t frames = stereo.size() / 2;
+                const size_t before = delay - 1;
+                for (size_t side = 0; side < 2; ++side) {
+                    auto& input = history[side];
+                    input.resize(before + frames);
+                    for (size_t frame = 0; frame < frames; ++frame) {
+                        input[before + frame] = stereo[frame * 2 + side];
+                    }
+                    for (size_t start = 0; start < frames; start += BLOCK) {
+                        const size_t end = std::min(start + BLOCK, frames);
+                        float loudest = 0.0f;
+                        for (size_t i = start; i < end + before; ++i) {
+                            loudest = std::max(loudest, std::fabs(input[i]));
+                        }
+                        if (loudest * bound > peak) {
+                            filter(&input[start], end - start);
+                        }
+                    }
+                    std::copy(input.end() - before, input.end(), input.begin());
+                }
+            }
+
+        private:
+            void filter(const float* input, size_t count) {
+                for (size_t i = 0; i < count; ++i) {
+                    for (const auto& phase : phases) {
+                        double sum = 0.0;
+                        for (int tap = delay - 1; tap >= 0; --tap) {
+                            sum += input[i + tap] * phase[tap];
+                        }
+                        peak = std::max(peak, static_cast<double>(std::fabs(static_cast<float>(sum))));
+                    }
+                }
+            }
+        };
+
         struct Meter {
             ebur128_state* state;
+            TruePeak true_peak;
             std::vector<float> stereo;
 
-            explicit Meter(int rate) : state(ebur128_init(2, rate, EBUR128_MODE_I | EBUR128_MODE_TRUE_PEAK)) {}
+            explicit Meter(int rate)
+                : state(ebur128_init(2, rate, EBUR128_MODE_I | EBUR128_MODE_SAMPLE_PEAK)), true_peak(rate) {}
 
             ~Meter() {
                 if (state) {
@@ -126,6 +227,7 @@ namespace song_loudness {
                     }
                 }
 
+                true_peak.add(stereo);
                 return ebur128_add_frames_float(state, stereo.data(), frames) == EBUR128_SUCCESS;
             }
 
@@ -134,7 +236,7 @@ namespace song_loudness {
                     return std::nullopt;
                 }
                 double integrated;
-                double peak = 0.0;
+                double peak = true_peak.peak;
 
                 if (ebur128_loudness_global(state, &integrated) != EBUR128_SUCCESS || !std::isfinite(integrated)) {
                     return std::nullopt;
@@ -142,7 +244,7 @@ namespace song_loudness {
 
                 for (unsigned int channel = 0; channel < 2; ++channel) {
                     double value;
-                    if (ebur128_true_peak(state, channel, &value) != EBUR128_SUCCESS) {
+                    if (ebur128_sample_peak(state, channel, &value) != EBUR128_SUCCESS) {
                         return std::nullopt;
                     }
                     peak = std::max(peak, value);
@@ -193,6 +295,9 @@ namespace song_loudness {
             if (info.channels <= 0 || info.samplerate <= 0 || info.frames <= 0) {
                 return std::nullopt;
             }
+            if (mixed_by_ffmpeg(info.channels, info.format)) {
+                return std::nullopt;
+            }
             Meter meter(info.samplerate);
             std::vector<float> samples(4096 * info.channels);
             sf_count_t total = 0;
@@ -239,7 +344,10 @@ namespace song_loudness {
         }
 
         ~Impl() {
-            stopping = true;
+            {
+                std::scoped_lock lock(mutex);
+                stopping = true;
+            }
             wake.notify_all();
             if (worker.joinable()) {
                 worker.join();

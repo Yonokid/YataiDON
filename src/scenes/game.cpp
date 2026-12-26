@@ -50,6 +50,11 @@ void GameScreen::on_screen_start() {
     }
     initialize_chart(session_data.selected_song);
     spdlog::info("Chart initialized for song: {}", session_data.selected_song.string());
+
+    for (const char* name :
+         {"note_arc", "combo_announce", "kusudama_counter", "fail_animation", "fc_animation", "clear_animation"}) {
+        script_manager.preload(name);
+    }
     load_hitsounds();
     song_info = SongInfo(session_data.song_title, session_data.song_subtitle, parser->metadata.subtitle_full_display,
                          session_data.genre_index, global_data.credit.songs_played + 1, session_data.genre_label);
@@ -82,7 +87,6 @@ Screens GameScreen::on_screen_end(Screens next_screen) {
     transition.reset();
     skip_state = sol::table(); // never outlive the Lua state across a skin reload
     dan_state = sol::table();
-    global_data.camera = CameraConfig(); // TJA camera commands must not leak out of the song
 
     return Screen::on_screen_end(next_screen);
 }
@@ -311,6 +315,7 @@ void GameScreen::unload_song() {
     players.clear();
     release_chart_resources();
     parser.reset();
+    global_data.camera = CameraConfig(); // TJA camera commands must not leak out of the song
     reset_playback();
 }
 
@@ -351,7 +356,7 @@ void GameScreen::resume_playback(std::optional<double> chart_ms) {
         }
         clock.seek(current_ms, *chart_ms);
         paused_audio_time = static_cast<float>(std::max(0.0, (*chart_ms - audio_start_ms()) / 1000.0));
-        song_started = true;
+        song_started = *chart_ms >= audio_start_ms();
     }
 
     clock.resume(current_ms);

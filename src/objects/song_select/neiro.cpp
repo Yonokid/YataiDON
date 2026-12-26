@@ -1,5 +1,6 @@
 #include "neiro.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 
@@ -35,16 +36,23 @@ std::vector<std::string> read_neiro_names() {
     return {};
 }
 
+void keep_neiro_in_list(PlayerData& player, size_t count) {
+    if (count > 0) {
+        player.neiro_index = std::clamp(player.neiro_index, -1, static_cast<int>(count) - 1);
+    }
+}
+
 NeiroSelector::NeiroSelector(PlayerNum player_num, PlayerData* player) : player_num(player_num), player(player) {
     PlayerSoundScope audio_owner(player_num);
     static int next_instance_id = 0;
     instance_id = ++next_instance_id;
-    selected_sound = player->neiro_index;
     is_finished = false;
     is_confirmed = false;
     direction = -1;
 
     sounds = read_neiro_names();
+    keep_neiro_in_list(*player, sounds.size());
+    selected_sound = player->neiro_index;
     sounds.emplace_back(tex.skin_text("modifier_text_muon", global_data.config->general.language));
     if (selected_sound == -1) {
         selected_sound = static_cast<int>(sounds.size()) - 1;
@@ -121,7 +129,9 @@ void NeiroSelector::confirm() {
     if (move->is_started && !move->is_finished) {
         return;
     }
-    player->neiro_index = selected_sound == std::ssize(sounds) - 1 ? -1 : selected_sound;
+    if (sounds.size() > 1) {
+        player->neiro_index = selected_sound == std::ssize(sounds) - 1 ? -1 : selected_sound;
+    }
     is_confirmed = true;
     if (move_out) {
         move = move_out;

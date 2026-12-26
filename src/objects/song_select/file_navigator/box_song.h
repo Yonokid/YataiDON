@@ -11,8 +11,6 @@
 #include "score_history.h"
 
 class SongBox : public BaseBox {
-    void preregister_text() override;
-
 public:
     std::array<std::string, 5> hashes;
     std::array<std::optional<Score>, 5> scores;
@@ -27,6 +25,7 @@ public:
         std::atomic<bool> done{false};
         std::atomic<bool> cancelled{false};
         bool ok = false;
+        bool stream = false;
         AudioEngine::PreparedPCM pcm;
     };
     std::shared_ptr<PreviewLoad> preview_load;

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <thread>
 
 #include "../libs/file/config.h"
 #include "../libs/file/filesystem.h"
@@ -62,6 +61,7 @@ void EntryScreen::on_screen_start() {
     if (!resuming) {
         restore_hidden_codes();
         clear_user_appearance();
+        network.reset_kinotake_tally();
         global_data.campaign.name.clear();
         global_data.campaign.kinotake_team[0] = global_data.campaign.kinotake_team[1] = -1;
         global_data.credit.songs_played = 0;
@@ -312,10 +312,7 @@ static void apply_account_modifiers(PlayerData& pd, const std::map<std::string, 
     number("modifier_random", pd.modifier_random);
     flag("modifier_skip", pd.modifier_skip);
     number("neiro_index", pd.neiro_index);
-    const int neiro_count = static_cast<int>(read_neiro_names().size());
-    if (neiro_count > 0) {
-        pd.neiro_index = std::clamp(pd.neiro_index, -1, neiro_count - 1);
-    }
+    keep_neiro_in_list(pd, read_neiro_names().size());
 }
 
 // Main-thread half of an online login: the config, scores.db and the slot's player data.
@@ -487,7 +484,7 @@ void EntryScreen::end_name_entry(bool timed_out) {
         const std::string& code =
             name_slot_ == 0 ? global_data.config->network.access_code_1 : global_data.config->network.access_code_2;
         if (!is_placeholder_code(code) && !is_guest_id(code)) {
-            std::thread([code, name] { network.update_username(code, name); }).detach();
+            network.update_username(code, name);
         }
         if (players[name_slot_]) {
             const PlayerNum seat = players[name_slot_]->player_num;
@@ -620,6 +617,13 @@ Screens EntryScreen::on_screen_end(Screens next_screen) {
     }
 #endif
 
+    players.clear();
+    chara.reset();
+    for (auto& waiting : wait_chara) {
+        waiting.reset();
+    }
+    lua_entry.reset();
+    box_manager.reset();
     return Screen::on_screen_end(next_screen);
 }
 
@@ -938,7 +942,9 @@ static bool mode_voice_playing() {
 }
 
 std::optional<Screens> EntryScreen::update() {
-    Screen::update();
+    if (auto next = Screen::update()) {
+        return next;
+    }
     double current_time = get_current_ms();
 
     if (login_pending() && pending_login_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {

@@ -57,7 +57,6 @@ using SDL_IOStream = SDL_RWops;
 #define SDL_EVENT_MOUSE_BUTTON_DOWN SDL_MOUSEBUTTONDOWN
 #define SDL_SCANCODE_COUNT SDL_NUM_SCANCODES
 #define SDL_EVENT_FINGER_CANCELED (SDL_USEREVENT + 0x7ff) // no SDL2 equivalent; never fires
-#define SDL_KMOD_NONE KMOD_NONE
 #define SDL_AUDIO_F32 AUDIO_F32SYS
 
 #ifndef SDL_HINT_ENABLE_SCREEN_KEYBOARD
@@ -88,12 +87,6 @@ inline SDL_Scancode yd_key_scancode(const SDL_Event& e) {
 }
 inline SDL_FingerID yd_finger_id(const SDL_Event& e) {
     return e.tfinger.fingerId;
-}
-inline SDL_Scancode SDL_GetScancodeFromKey(SDL_Keycode key, SDL_Keymod* modstate) {
-    if (modstate) {
-        *modstate = KMOD_NONE;
-    }
-    return ::SDL_GetScancodeFromKey(key);
 }
 inline void SDL_StartTextInput(SDL_Window*) {
     ::SDL_StartTextInput();

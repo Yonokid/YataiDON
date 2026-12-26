@@ -22,7 +22,7 @@ namespace http {
 
     } // namespace
 
-    Response get(const std::string& url, int timeout_ms) {
+    Response get(const std::string& url, int timeout_ms, int) {
         const Fetch f = fetch(url, timeout_ms);
         if (!f) {
             return {};

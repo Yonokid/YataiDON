@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <spdlog/spdlog.h>
+#include <sys/stat.h>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -220,6 +221,11 @@ std::optional<std::vector<fs::path>> get_scanned_song_entries(const fs::path& di
     return snapshot ? snapshot->under(directory) : std::nullopt;
 }
 
+void forget_scanned_song_files() {
+    std::scoped_lock lock(snapshot_mutex);
+    song_file_snapshot.reset();
+}
+
 std::optional<ScannedFolderState> get_scanned_folder_state(const fs::path& directory) {
     std::shared_ptr<const SongFileSnapshot> snapshot;
     {
@@ -263,6 +269,12 @@ static bool resolve_safe_extract_path(const fs::path& base_dir, const fs::path& 
     return !(parent_rel.empty() || *parent_rel.begin() == "..");
 }
 
+static bool already_extracted(const fs::path& file, const mz_zip_archive_file_stat& entry) {
+    struct stat info = {};
+    return stat(file.string().c_str(), &info) == 0 && static_cast<mz_uint64>(info.st_size) == entry.m_uncomp_size &&
+           info.st_mtime == entry.m_time;
+}
+
 void extract_osz(const fs::path& osz_path, const std::function<void()>& on_entry) {
     fs::path out_dir = osz_path.parent_path() / osz_path.stem();
     std::error_code ec;
@@ -302,6 +314,10 @@ void extract_osz(const fs::path& osz_path, const std::function<void()>& on_entry
             continue;
         }
 
+        if (already_extracted(out_file, stat)) {
+            continue;
+        }
+
         if (!mz_zip_reader_extract_to_file(&zip, i, out_file.string().c_str(), 0)) {
             spdlog::warn("extract_osz: failed to extract {} from {}", stat.m_filename, osz_path.string());
             all_ok = false;
@@ -309,11 +325,11 @@ void extract_osz(const fs::path& osz_path, const std::function<void()>& on_entry
     }
 
     zip_closer.reset();
-    if (all_ok) {
-        fs::remove(osz_path, ec);
-    } else {
+    if (!all_ok) {
         spdlog::warn("extract_osz: keeping {} because extraction was incomplete", osz_path.string());
+        return;
     }
+    fs::remove(osz_path, ec);
     spdlog::info("extract_osz: extracted {} to {}", osz_path.string(), out_dir.string());
 }
 
@@ -338,6 +354,8 @@ void ensure_skin_extracted(const std::string& skin_name) {
 
     const auto num_files = mz_zip_reader_get_num_files(&zip);
 
+    constexpr std::string_view finder_folder = "__MACOSX/";
+
     std::string common_prefix;
     bool prefix_initialized = false;
     for (auto i = 0u; i < num_files; i++) {
@@ -346,6 +364,9 @@ void ensure_skin_extracted(const std::string& skin_name) {
             continue;
         }
         std::string name = stat.m_filename;
+        if (name.starts_with(finder_folder)) {
+            continue;
+        }
         auto slash = name.find('/');
         if (slash == std::string::npos) {
             common_prefix.clear();
@@ -368,6 +389,7 @@ void ensure_skin_extracted(const std::string& skin_name) {
         mz_zip_reader_end(&zip);
         return;
     }
+    bool write_failed = false;
     for (auto i = 0u; i < num_files; i++) {
         mz_zip_archive_file_stat stat;
         if (!mz_zip_reader_file_stat(&zip, i, &stat)) {
@@ -381,7 +403,7 @@ void ensure_skin_extracted(const std::string& skin_name) {
         if (!common_prefix.empty() && name.starts_with(common_prefix)) {
             name = name.substr(common_prefix.size());
         }
-        if (name.empty()) {
+        if (name.empty() || name.starts_with(finder_folder)) {
             continue;
         }
 
@@ -392,11 +414,18 @@ void ensure_skin_extracted(const std::string& skin_name) {
         }
 
         if (!mz_zip_reader_extract_to_file(&zip, i, out_file.string().c_str(), 0)) {
-            spdlog::warn("ensure_skin_extracted: failed to extract {} from {}", stat.m_filename, zip_path.string());
+            const mz_zip_error error = mz_zip_get_last_error(&zip);
+            write_failed |= error == MZ_ZIP_WRITE_CALLBACK_FAILED || error == MZ_ZIP_FILE_CLOSE_FAILED;
+            spdlog::warn("ensure_skin_extracted: failed to extract {} from {}: {}", stat.m_filename, zip_path.string(),
+                         mz_zip_get_error_string(error));
         }
     }
 
     mz_zip_reader_end(&zip);
+    if (write_failed) {
+        spdlog::error("ensure_skin_extracted: {} could not be written completely", skin_dir.string());
+        return;
+    }
     spdlog::info("ensure_skin_extracted: extracted {} to {}", zip_path.string(), skin_dir.string());
 
     std::ofstream marker_file(marker, std::ios::trunc);
@@ -576,41 +605,49 @@ static void collect_charts_from(const fs::path& path, std::vector<fs::path>& son
     // A symlinked directory that points back at one of its own ancestors would
     // otherwise make the recursive iterator loop forever. Track the canonical
     // path of every directory entered so a symlink resolving to one of them
-    // can be caught before we recurse into it again.
+    struct OpenFolder {
+        fs::directory_iterator next;
+        fs::path resolved;
+    };
     std::unordered_set<std::string> visited_dirs;
     std::error_code canon_ec;
-    {
-        fs::path root_canonical = fs::canonical(path, canon_ec);
-        if (!canon_ec) {
-            visited_dirs.insert(root_canonical.string());
-        }
+    fs::path root_canonical = fs::canonical(path, canon_ec);
+    if (canon_ec) {
+        root_canonical = fs::absolute(path);
     }
+    visited_dirs.insert(root_canonical.string());
     std::error_code it_ec;
-    auto it = fs::recursive_directory_iterator(path, fs::directory_options::skip_permission_denied |
-                                                         fs::directory_options::follow_directory_symlink);
-    for (; it != fs::end(it); it.increment(it_ec)) {
-        if (it_ec) {
-            spdlog::warn("collect_charts_from: stopping scan of {} after iteration error: {}", path.string(),
-                         it_ec.message());
-            break;
+    std::vector<OpenFolder> folders;
+    folders.push_back({fs::directory_iterator(path, fs::directory_options::skip_permission_denied), root_canonical});
+    while (!folders.empty()) {
+        auto& folder = folders.back();
+        if (folder.next == fs::directory_iterator()) {
+            folders.pop_back();
+            continue;
         }
-        const auto& entry = *it;
+        const fs::directory_entry entry = *folder.next;
+        folder.next.increment(it_ec);
+        if (it_ec) {
+            spdlog::warn("collect_charts_from: cannot read the rest of {}: {}", entry.path().parent_path().string(),
+                         it_ec.message());
+        }
         if (on_found) {
             on_found(songs.size());
         }
 
         std::error_code dir_ec;
         bool is_dir = entry.is_directory(dir_ec);
+        fs::path entry_canonical;
         if (is_dir) {
-            fs::path entry_canonical = fs::canonical(entry.path(), canon_ec);
+            canon_ec.clear();
+            entry_canonical = entry.is_symlink(dir_ec) ? fs::canonical(entry.path(), canon_ec)
+                                                       : folder.resolved / entry.path().filename();
             if (canon_ec) {
                 // Cannot prove this is not a loop -> do not recurse into it.
                 spdlog::warn("collect_charts_from: cannot canonicalize {}, skipping recursion", entry.path().string());
-                it.disable_recursion_pending();
                 continue;
             }
             if (!visited_dirs.insert(entry_canonical.string()).second) {
-                it.disable_recursion_pending();
                 continue;
             }
         }
@@ -618,7 +655,6 @@ static void collect_charts_from(const fs::path& path, std::vector<fs::path>& son
 #ifdef SUPPORT_FUMEN
         if (is_dir && (gen4::find_data_root(entry.path()) == entry.path() ||
                        gen3::find_data_root(entry.path()) == entry.path())) {
-            it.disable_recursion_pending();
             continue;
         }
 #endif
@@ -644,6 +680,15 @@ static void collect_charts_from(const fs::path& path, std::vector<fs::path>& son
             }
             if (under_fumen) {
                 songs.push_back(entry.path());
+            }
+        }
+
+        if (is_dir) {
+            fs::directory_iterator children(entry.path(), fs::directory_options::skip_permission_denied, it_ec);
+            if (it_ec) {
+                spdlog::warn("collect_charts_from: cannot open {}: {}", entry.path().string(), it_ec.message());
+            } else {
+                folders.push_back({std::move(children), std::move(entry_canonical)});
             }
         }
     }
@@ -760,9 +805,22 @@ bool write_json_file(const fs::path& file_path, const rapidjson::Document& doc) 
     writer.SetFormatOptions(rapidjson::kFormatSingleLineArray);
     doc.Accept(writer);
 
-    std::ofstream out(file_path, std::ios::binary | std::ios::trunc);
+    fs::path tmp_path = file_path;
+    tmp_path += ".tmp";
+    std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
     out << buffer.GetString() << '\n';
-    if (!out) {
+    out.close();
+    std::error_code ec;
+    if (out) {
+        platform_sync_file(tmp_path);
+        fs::rename(tmp_path, file_path, ec);
+        if (ec) {
+            fs::copy_file(tmp_path, file_path, fs::copy_options::overwrite_existing, ec);
+        }
+    }
+    const bool written = out && !ec;
+    fs::remove(tmp_path, ec);
+    if (!written) {
         spdlog::error("Failed to write {}", file_path.string());
         return false;
     }
@@ -772,16 +830,11 @@ bool write_json_file(const fs::path& file_path, const rapidjson::Document& doc) 
 
 namespace {
     fs::path g_skin_graphics_path;
-    fs::path g_parent_skin_graphics_path;
     std::vector<fs::path> g_skin_chain; // Graphics paths: the skin, its parent, the parent's parent ...
     std::mutex g_skin_path_mutex;
 
     fs::path skin_root(const fs::path& graphics_path) {
         return graphics_path.parent_path();
-    }
-
-    bool skin_has_parent_locked() {
-        return g_skin_graphics_path != g_parent_skin_graphics_path;
     }
 } // namespace
 
@@ -829,7 +882,6 @@ void set_skin_graphics_path(const fs::path& graphics_path) {
     std::vector<fs::path> chain = resolve_skin_chain(graphics_path);
     std::scoped_lock lock(g_skin_path_mutex);
     g_skin_graphics_path = graphics_path;
-    g_parent_skin_graphics_path = chain.size() > 1 ? chain[1] : graphics_path;
     g_skin_chain = std::move(chain);
 }
 
@@ -840,16 +892,6 @@ std::vector<fs::path> skin_ancestor_roots() {
         roots.push_back(skin_root(g_skin_chain[i]));
     }
     return roots;
-}
-
-bool skin_has_parent() {
-    std::scoped_lock lock(g_skin_path_mutex);
-    return skin_has_parent_locked();
-}
-
-fs::path parent_skin_root() {
-    std::scoped_lock lock(g_skin_path_mutex);
-    return skin_root(g_parent_skin_graphics_path);
 }
 
 fs::path resolve_skin_path(const fs::path& relative_path) {

@@ -252,12 +252,34 @@ namespace {
                 lines.push_back(std::move(line));
             }
         }
-        std::ofstream file(folder / "box.def", std::ios::binary | std::ios::trunc);
+        const fs::path target = folder / "box.def";
+        const fs::path temporary = folder / "box.def.tmp";
+        std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
         file << "\xEF\xBB\xBF";
         for (const std::string& line : lines) {
             file << line << "\r\n";
         }
-        return static_cast<bool>(file);
+        file.close();
+        std::error_code ec;
+        if (!file) {
+            fs::remove(temporary, ec);
+            return false;
+        }
+        fs::rename(temporary, target, ec);
+        if (ec) {
+            const fs::path aside = folder / "box.def.old";
+            std::error_code ignored;
+            fs::remove(aside, ignored);
+            fs::rename(target, aside, ignored);
+            fs::rename(temporary, target, ec);
+            if (ec) {
+                fs::rename(aside, target, ignored);
+                fs::remove(temporary, ignored);
+            } else {
+                fs::remove(aside, ignored);
+            }
+        }
+        return !ec;
     }
 
     // The colours of a #BOXCOLOR / #BACKCOLOR list (or one #FORECOLOR); nullopt when any is malformed.
@@ -435,9 +457,7 @@ void SongFilesScreen::add_to_list(const fs::path& chart) {
     try {
         SongParser parser(chart);
         const auto& meta = parser.metadata;
-        song.title = !meta.audio_tagged_title.empty()
-                         ? meta.audio_tagged_title
-                         : localized_text(meta.title, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
+        song.title = song_list_title(meta);
         song.subtitle = localized_text(meta.subtitle, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
         // hashes are made on first use, so a chart never opened in song select may have none yet
         auto hashes = scores_manager.get_hashes(chart);
@@ -456,8 +476,7 @@ void SongFilesScreen::add_to_list(const fs::path& chart) {
         return;
     }
     auto songs = read_song_list(list_path);
-    if (std::ranges::any_of(
-            songs, [&](const SongListEntry& e) { return e.title == song.title && e.subtitle == song.subtitle; })) {
+    if (std::ranges::contains(songs, song.key(), &SongListEntry::key)) {
         info(song.title + " is already in the list");
         return;
     }
@@ -957,7 +976,7 @@ void SongFilesScreen::finish_modal(bool ok) {
         if (dst == modal_target) {
             return;
         }
-        if (fs::exists(dst, ec)) {
+        if (fs::exists(dst, ec) && !fs::equivalent(modal_target, dst, ec)) {
             fail(name + " already exists");
             return;
         }

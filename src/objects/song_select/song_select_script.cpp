@@ -44,19 +44,28 @@ sol::protected_function load_skin_module_fn(const char* module, const char* fn_n
         spdlog::warn("module {} unavailable: {}", module, err.what());
         return {};
     }
+    if (result.get_type() != sol::type::table) {
+        spdlog::warn("module {} did not return a table", module);
+        return {};
+    }
     sol::table t = result;
     return t[fn_name];
 }
 
 sol::protected_function cached_skin_module_fn(const char* module, const char* fn_name, const char* global_name) {
     sol::state& lua = *script_manager.lua;
-    sol::protected_function fn = lua[global_name];
-    if (fn.valid()) {
-        return fn;
+    sol::object cached = lua[global_name];
+    if (cached.is<bool>()) {
+        return {};
     }
-    fn = load_skin_module_fn(module, fn_name);
+    if (cached.valid()) {
+        return cached;
+    }
+    sol::protected_function fn = load_skin_module_fn(module, fn_name);
     if (fn.valid()) {
         lua[global_name] = fn;
+    } else {
+        lua[global_name] = false;
     }
     return fn;
 }
@@ -68,7 +77,10 @@ float option_panel_offset(const MoveAnimation* move, bool confirmed) {
     }
     sol::protected_function slide_out =
         cached_skin_module_fn("song_select/option_panel", "slide_out", "__option_panel_slide_out");
-    auto r = slide_out.valid() ? slide_out() : sol::protected_function_result();
+    if (!slide_out.valid()) {
+        return v;
+    }
+    auto r = slide_out();
     return v + (r.valid() ? r.get<float>() : 0.0f);
 }
 

@@ -71,7 +71,6 @@ private:
     bool scan_ready = false;
     double scan_ready_ms = 0;
     double scan_begin_ms = 0;
-    bool legacy_blocking = false;
 
     void publish_scan_state(double current_ms);
 

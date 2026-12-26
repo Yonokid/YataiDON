@@ -24,7 +24,6 @@ public:
     bool start(); // false when the skin has no slide-in animation at base_id
     void update(double current_ms);
     void draw();
-    bool is_started() const;
     bool is_finished() const;
 
     double progress() const;

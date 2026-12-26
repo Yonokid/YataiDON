@@ -42,9 +42,11 @@ extern "C" {
 
 // Decode any audio file to float32 interleaved via FFmpeg.
 // Returns false on failure; on success fills frames/sample_rate/channels/data (caller frees).
-static bool ffmpeg_decode_float(const char* path, float** out_data, sf_count_t* out_frames, unsigned int* out_rate,
+static bool ffmpeg_decode_float(const fs::path& file, float** out_data, sf_count_t* out_frames, unsigned int* out_rate,
                                 unsigned int* out_channels, unsigned int requested_rate = 0,
                                 const std::atomic<bool>* cancelled = nullptr) {
+    const std::u8string utf8 = file.u8string();
+    const std::string path = "file:" + std::string(utf8.begin(), utf8.end());
     AVFormatContext* fmt = nullptr;
     if (cancelled) {
         fmt = avformat_alloc_context();
@@ -56,7 +58,7 @@ static bool ffmpeg_decode_float(const char* path, float** out_data, sf_count_t* 
         };
         fmt->interrupt_callback.opaque = const_cast<std::atomic<bool>*>(cancelled);
     }
-    if (avformat_open_input(&fmt, path, nullptr, nullptr) < 0) {
+    if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) {
         return false;
     }
     if (avformat_find_stream_info(fmt, nullptr) < 0) {
@@ -101,39 +103,67 @@ static bool ffmpeg_decode_float(const char* path, float** out_data, sf_count_t* 
     }
     int out_ch = out_layout.nb_channels;
     const int output_rate = requested_rate ? static_cast<int>(requested_rate) : dec->sample_rate;
-    if (swr_alloc_set_opts2(&swr, &out_layout, AV_SAMPLE_FMT_FLT, output_rate, &dec->ch_layout, dec->sample_fmt,
-                            dec->sample_rate, 0, nullptr) < 0 ||
-        !swr) {
-        swr_free(&swr);
-        avcodec_free_context(&dec);
-        avformat_close_input(&fmt);
-        return false;
-    }
-    if (swr_init(swr) < 0) {
+    AVChannelLayout in_layout{};
+    int in_format = AV_SAMPLE_FMT_NONE;
+    int in_rate = 0;
+    auto set_input = [&](const AVChannelLayout& layout, int format, int rate) {
+        in_format = format;
+        in_rate = rate;
+        return av_channel_layout_copy(&in_layout, &layout) >= 0 &&
+               swr_alloc_set_opts2(&swr, &out_layout, AV_SAMPLE_FMT_FLT, output_rate, &in_layout,
+                                   static_cast<AVSampleFormat>(format), rate, 0, nullptr) >= 0 &&
+               swr_init(swr) >= 0;
+    };
+    if (!set_input(dec->ch_layout, dec->sample_fmt, dec->sample_rate)) {
+        av_channel_layout_uninit(&in_layout);
         swr_free(&swr);
         avcodec_free_context(&dec);
         avformat_close_input(&fmt);
         return false;
     }
 
-    std::vector<float> pcm;
-    if (fmt->duration > 0) {
-        const double estimate = static_cast<double>(fmt->duration) / AV_TIME_BASE * output_rate * out_ch;
-        if (estimate > 0 && estimate < (32u << 20) / sizeof(float)) {
-            pcm.reserve(static_cast<size_t>(estimate));
+    std::unique_ptr<float[]> pcm;
+    size_t used = 0;
+    size_t capacity = 0;
+    auto room_for = [&](size_t samples) {
+        if (used + samples > capacity) {
+            size_t wanted = std::max(used + samples, capacity + capacity / 2);
+            if (!pcm && fmt->duration > 0) {
+                const double seconds = static_cast<double>(fmt->duration) / AV_TIME_BASE + 1.0;
+                const double estimate = seconds * output_rate * out_ch;
+                if (estimate < (128u << 20) / sizeof(float)) {
+                    wanted = std::max(wanted, static_cast<size_t>(estimate));
+                }
+            }
+            std::unique_ptr<float[]> grown(new float[wanted]);
+            std::copy_n(pcm.get(), used, grown.get());
+            pcm = std::move(grown);
+            capacity = wanted;
         }
-    }
-    std::vector<float> conversion;
+        return reinterpret_cast<uint8_t*>(pcm.get() + used);
+    };
     AVPacket* pkt = av_packet_alloc();
     AVFrame* frm = av_frame_alloc();
     if (!pkt || !frm) {
         av_packet_free(&pkt);
         av_frame_free(&frm);
+        av_channel_layout_uninit(&in_layout);
         swr_free(&swr);
         avcodec_free_context(&dec);
         avformat_close_input(&fmt);
         return false;
     }
+
+    auto flush_resampler = [&] {
+        while (swr) {
+            uint8_t* output = room_for(static_cast<size_t>(4096) * out_ch);
+            int got = swr_convert(swr, &output, 4096, nullptr, 0);
+            if (got <= 0) {
+                break;
+            }
+            used += static_cast<size_t>(got) * out_ch;
+        }
+    };
 
     auto drain = [&] {
         while (true) {
@@ -144,20 +174,27 @@ static bool ffmpeg_decode_float(const char* path, float** out_data, sf_count_t* 
             if (r < 0) {
                 break;
             }
+            if (frm->format != in_format || frm->sample_rate != in_rate ||
+                av_channel_layout_compare(&frm->ch_layout, &in_layout) != 0) {
+                flush_resampler();
+                if (!set_input(frm->ch_layout, frm->format, frm->sample_rate)) {
+                    spdlog::error("ffmpeg_decode_float: no conversion for a part of {}", path);
+                    in_rate = 0;
+                    av_frame_unref(frm);
+                    continue;
+                }
+            }
             int64_t n = swr_get_out_samples(swr, frm->nb_samples);
             if (n <= 0) {
                 av_frame_unref(frm);
                 continue;
             }
-            if (conversion.size() < static_cast<size_t>(n) * out_ch) {
-                conversion.resize(static_cast<size_t>(n) * out_ch);
-            }
-            uint8_t* op = reinterpret_cast<uint8_t*>(conversion.data());
+            uint8_t* op = room_for(static_cast<size_t>(n) * out_ch);
             int got = swr_convert(swr, &op, static_cast<int>(n), const_cast<const uint8_t**>(frm->extended_data),
                                   frm->nb_samples);
 
             if (got > 0) {
-                pcm.insert(pcm.end(), conversion.begin(), conversion.begin() + got * out_ch);
+                used += static_cast<size_t>(got) * out_ch;
             } else if (got < 0) {
                 spdlog::error("ffmpeg_decode_float: swr_convert failed for {}", path);
             }
@@ -177,23 +214,14 @@ static bool ffmpeg_decode_float(const char* path, float** out_data, sf_count_t* 
     }
     avcodec_send_packet(dec, nullptr);
     drain();
-
-    // A rate conversion retains a short filter tail after the decoder drains.
-    conversion.resize(4096 * out_ch);
-    for (;;) {
-        uint8_t* output = reinterpret_cast<uint8_t*>(conversion.data());
-        int got = swr_convert(swr, &output, 4096, nullptr, 0);
-        if (got <= 0) {
-            break;
-        }
-        pcm.insert(pcm.end(), conversion.begin(), conversion.begin() + got * out_ch);
-    }
+    flush_resampler();
 
     av_packet_free(&pkt);
     av_frame_free(&frm);
+    av_channel_layout_uninit(&in_layout);
     swr_free(&swr);
 
-    if (pcm.empty() || (cancelled && cancelled->load(std::memory_order_relaxed))) {
+    if (used == 0 || (cancelled && cancelled->load(std::memory_order_relaxed))) {
         avcodec_free_context(&dec);
         avformat_close_input(&fmt);
         return false;
@@ -201,9 +229,13 @@ static bool ffmpeg_decode_float(const char* path, float** out_data, sf_count_t* 
 
     *out_rate = static_cast<unsigned int>(output_rate);
     *out_channels = static_cast<unsigned int>(out_ch);
-    *out_frames = static_cast<sf_count_t>(pcm.size() / out_ch);
-    *out_data = new float[pcm.size()];
-    std::ranges::copy(pcm, *out_data);
+    *out_frames = static_cast<sf_count_t>(used / out_ch);
+    if (used < capacity / 5 * 4) {
+        std::unique_ptr<float[]> exact(new float[used]);
+        std::copy_n(pcm.get(), used, exact.get());
+        pcm = std::move(exact);
+    }
+    *out_data = pcm.release();
 
     avcodec_free_context(&dec);
     avformat_close_input(&fmt);
@@ -419,9 +451,18 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
     auto mix_sound = [&](const sound& sample, SoundPlayback& snd, int channel) {
         yd::atomic_ref<bool> aref_playing(snd.is_playing);
         yd::atomic_ref<unsigned int> aref_frame(snd.current_frame);
+        yd::atomic_ref<bool> aref_restart(snd.restart);
 
         if (!aref_playing.load(std::memory_order_acquire)) {
             return;
+        }
+
+        // play_sound does not wait for the mixer: the position stored at the end of a round would undo a reset
+        // made during it, so the request is kept in `restart` until the next round.
+        if (aref_restart.load()) {
+            aref_restart.store(false);
+            aref_frame.store(0, std::memory_order_relaxed);
+            yd::atomic_ref<float>(snd.frame_frac).store(0.0f, std::memory_order_relaxed);
         }
 
         const float volume = yd::atomic_ref<float>(snd.volume).load(std::memory_order_relaxed) *
@@ -448,7 +489,8 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
         while (frames_to_process > 0 && still_playing) {
             unsigned long src_frame = static_cast<unsigned long>(frame_f);
             if (src_frame >= sample.frame_count) {
-                if (yd::atomic_ref<bool>(snd.loop).load(std::memory_order_relaxed) && sample.frame_count > 0) {
+                if (yd::atomic_ref<bool>(snd.loop).load(std::memory_order_relaxed) &&
+                    sample.loop_start_frame < sample.frame_count) {
                     frame_f = sample.loop_start_frame;
                     continue;
                 }
@@ -494,7 +536,12 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
         yd::atomic_ref<float>(snd.frame_frac).store(frame_f - frame, std::memory_order_relaxed);
         aref_frame.store(frame, std::memory_order_relaxed);
         if (!still_playing) {
-            aref_playing.store(false, std::memory_order_release);
+            aref_playing.store(false);
+            if (aref_restart.load()) {
+                // played again while its last frames were mixed (play_sound sets the two in the other order, both
+                // sequentially consistent, so one of the sides sees it)
+                aref_playing.store(true);
+            }
         }
     };
     for (auto& [name, sample] : engine->sounds) {
@@ -523,22 +570,8 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
                     sf_count_t frames_read = sf_readf_float(mus.file_handle, mus.stream_buffer, mus.buffer_size);
 
                     if (frames_read == 0) {
-                        if (mus.loop) {
-                            sf_seek(mus.file_handle, 0, SEEK_SET);
-                            frames_read = sf_readf_float(mus.file_handle, mus.stream_buffer, mus.buffer_size);
-                            if (mus.resampler) {
-                                src_reset(mus.resampler);
-                            }
-                            if (frames_read == 0) {
-                                // Empty/broken stream even after seeking to the start -- stop
-                                // instead of spinning the driver thread forever.
-                                aref_playing.store(false, std::memory_order_release);
-                                break;
-                            }
-                        } else {
-                            aref_playing.store(false, std::memory_order_release);
-                            break;
-                        }
+                        aref_playing.store(false, std::memory_order_release);
+                        break;
                     }
 
                     if (mus.resampler && frames_read > 0) {
@@ -596,14 +629,8 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
                     sf_count_t to_fill = std::min(static_cast<sf_count_t>(mus.buffer_size), frames_left);
 
                     if (to_fill == 0) {
-                        if (mus.loop && mus.pcm_total_frames > 0) {
-                            aref_frame.store(0ULL, std::memory_order_relaxed);
-                            frame_pos = 0;
-                            to_fill = std::min(static_cast<sf_count_t>(mus.buffer_size), mus.pcm_total_frames);
-                        } else {
-                            aref_playing.store(false, std::memory_order_release);
-                            break;
-                        }
+                        aref_playing.store(false, std::memory_order_release);
+                        break;
                     }
 
                     unsigned int ch = static_cast<unsigned int>(mus.file_info.channels);
@@ -690,6 +717,7 @@ void AudioEngine::sdl_audio_callback(void* userdata, SDL_AudioStream* stream, in
 int AudioEngine::rt_audio_callback(void* outputBuffer, void* /*inputBuffer*/, unsigned int framesPerBuffer,
                                    double /*streamTime*/, unsigned int /*status*/, void* userData) {
     AudioEngine* engine = static_cast<AudioEngine*>(userData);
+    engine->rt_callbacks.fetch_add(1, std::memory_order_relaxed);
     float* out = static_cast<float*>(outputBuffer);
     const unsigned int total_channels = engine->rt_total_channels;
     std::memset(out, 0, static_cast<size_t>(framesPerBuffer) * total_channels * sizeof(float));
@@ -783,6 +811,7 @@ bool AudioEngine::init_rtaudio_device(RtAudio::Api api, const char* label) {
         return false;
     }
 
+    rt_quiet_ms = 0.0;
     err = rt_audio->startStream();
     if (err != RTAUDIO_NO_ERROR) {
         spdlog::error("Failed to start {} stream: {}", label, rt_audio->getErrorText());
@@ -809,6 +838,37 @@ bool AudioEngine::init_rtaudio_device(RtAudio::Api api, const char* label) {
     return true;
 }
 #endif
+
+void AudioEngine::reopen_lost_output([[maybe_unused]] double current_ms) {
+#if defined(YATAIDON_HAS_RTAUDIO)
+    if (!rt_audio) {
+        return;
+    }
+    // Not every backend reports a lost device, but all of them stop calling back. A slow frame or a computer that
+    // slept counts as 100 ms at most.
+    const unsigned int callbacks = rt_callbacks.load(std::memory_order_relaxed);
+    if (callbacks != rt_callbacks_seen) {
+        rt_quiet_ms = 0.0;
+    } else {
+        rt_quiet_ms += std::clamp(current_ms - rt_checked_ms, 0.0, 100.0);
+    }
+    rt_callbacks_seen = callbacks;
+    rt_checked_ms = current_ms;
+    if (rt_quiet_ms < 2000.0) {
+        return;
+    }
+
+    spdlog::error("The audio device stopped responding; switching to the default output");
+    if (rt_audio->isStreamOpen()) {
+        rt_audio->closeStream();
+    }
+    delete rt_audio;
+    rt_audio = nullptr;
+    if (!init_sdl3_device()) {
+        start_silent_output();
+    }
+#endif
+}
 
 void AudioEngine::set_suspended(bool suspended) {
     silent_output_paused = suspended;
@@ -1111,10 +1171,6 @@ void AudioEngine::store_sound(const std::string& name, const sound& snd) {
         if (!it->second.cached_data) {
             delete[] it->second.data;
         }
-        if (it->second.resampler) {
-            src_delete(it->second.resampler);
-        }
-        delete[] it->second.resample_buffer;
     }
     sounds[name] = snd;
     sounds[name].loop = is_bgm_sound(name);
@@ -1149,9 +1205,17 @@ float AudioEngine::loaded_song_gain(const fs::path& file_path) {
 
 std::string AudioEngine::load_sound_file(const fs::path& file_path, const std::string& name) {
     try {
-        const std::string cache_key = file_path.lexically_normal().string() + ":" + std::to_string(target_sample_rate);
+        std::string cache_key = file_path.lexically_normal().string() + ":" + std::to_string(target_sample_rate);
+        if (is_song_sound(name)) {
+            std::error_code ec;
+            const auto modified = fs::last_write_time(file_path, ec).time_since_epoch().count();
+            cache_key += ":" + std::to_string(fs::file_size(file_path, ec));
+            cache_key += ":" + std::to_string(static_cast<int64_t>(modified));
+        }
         if (auto cached = decoded_sound_cache().get(cache_key)) {
-            store_sound(name, *cached);
+            sound snd = *cached;
+            snd.normalization_gain = loaded_sound_gain(file_path, name);
+            store_sound(name, snd);
             return name;
         }
         auto install_sound = [&](sound snd) {
@@ -1193,29 +1257,13 @@ std::string AudioEngine::load_sound_file(const fs::path& file_path, const std::s
 #endif
 
         SF_INFO file_info;
-        std::memset(&file_info, 0, sizeof(SF_INFO));
-
-        SNDFILE* file = nullptr;
-#ifdef _WIN32
-        file = sf_wchar_open(file_path.wstring().c_str(), SFM_READ, &file_info);
-#endif
-
-        if (!file) {
-            std::string path_str = path_to_string(file_path);
-#ifdef YATAIDON_SNDFILE_PCM_ONLY
-            const auto ext = file_path.extension().string();
-            if (ext == ".wav" || ext == ".aif" || ext == ".aiff")
-#endif
-                file = sf_open(path_str.c_str(), SFM_READ, &file_info);
-        }
-
+        SNDFILE* file = open_with_sndfile(file_path, file_info);
         if (!file) {
 #ifndef __EMSCRIPTEN__ // FFmpeg decodes what libsndfile cannot
             float* ff_data = nullptr;
             sf_count_t ff_frames = 0;
             unsigned int ff_rate = 0, ff_ch = 0;
-            std::string path_str2 = path_to_string(file_path);
-            if (!ffmpeg_decode_float(path_str2.c_str(), &ff_data, &ff_frames, &ff_rate, &ff_ch,
+            if (!ffmpeg_decode_float(file_path, &ff_data, &ff_frames, &ff_rate, &ff_ch,
                                      static_cast<unsigned int>(target_sample_rate))) {
                 spdlog::error("Failed to open sound file: {} - {} (ffmpeg fallback also failed)", file_path.string(),
                               sf_strerror(nullptr));
@@ -1226,28 +1274,6 @@ std::string AudioEngine::load_sound_file(const fs::path& file_path, const std::s
             snd.frame_count = ff_frames;
             snd.sample_rate = ff_rate;
             snd.channels = ff_ch;
-            if (ff_rate != target_sample_rate) {
-                double ratio = target_sample_rate / ff_rate;
-                long out_frames = static_cast<long>(ff_frames * ratio) + 1;
-                float* rs = new float[out_frames * ff_ch];
-                SRC_DATA sd;
-                sd.data_in = ff_data;
-                sd.input_frames = ff_frames;
-                sd.data_out = rs;
-                sd.output_frames = out_frames;
-                sd.src_ratio = ratio;
-                sd.end_of_input = 1;
-                int err = src_simple(&sd, SRC_SINC_FASTEST, static_cast<int>(ff_ch));
-                if (err) {
-                    delete[] ff_data;
-                    delete[] rs;
-                    return "";
-                }
-                delete[] ff_data;
-                snd.data = rs;
-                snd.frame_count = sd.output_frames_gen;
-                snd.sample_rate = static_cast<unsigned int>(target_sample_rate);
-            }
             snd.normalization_gain = loaded_sound_gain(file_path, name);
             install_sound(snd);
             spdlog::debug("Loaded sound (ffmpeg): {} ({} frames, {} Hz, {} ch)", name, snd.frame_count, snd.sample_rate,
@@ -1271,6 +1297,11 @@ std::string AudioEngine::load_sound_file(const fs::path& file_path, const std::s
         sf_count_t frames_read = sf_readf_float(file, data, total_frames);
         sf_close(file);
 
+        if (frames_read <= 0) {
+            spdlog::error("No audio could be read from sound file: {}", file_path.string());
+            delete[] data;
+            return "";
+        }
         if (frames_read != total_frames) {
             spdlog::warn("Read {} frames, expected {} for sound: {}", frames_read, total_frames, file_path.string());
         }
@@ -1337,7 +1368,7 @@ static bool is_loop_intro_file(const fs::path& file) {
 
 std::string AudioEngine::load_sound(const fs::path& file_path, const std::string& name) {
     const std::string loaded = load_sound_file(file_path, name);
-    if (loaded.empty()) {
+    if (loaded.empty() || is_song_sound(name)) {
         return loaded;
     }
     const fs::path intro = loop_intro_path(file_path);
@@ -1504,12 +1535,19 @@ void AudioEngine::load_screen_sounds(const std::string& screen_name, std::span<c
         std::atomic<size_t> next{0};
         std::vector<std::thread> pool;
         pool.reserve(workers);
+        const auto load_queued = [this, &queue, &next] {
+            for (size_t i = next.fetch_add(1); i < queue.size(); i = next.fetch_add(1)) {
+                load_sound(queue[i].first, queue[i].second);
+            }
+        };
         for (size_t w = 0; w < workers; ++w) {
-            pool.emplace_back([this, &queue, &next] {
-                for (size_t i = next.fetch_add(1); i < queue.size(); i = next.fetch_add(1)) {
-                    load_sound(queue[i].first, queue[i].second);
-                }
-            });
+            try {
+                pool.emplace_back(load_queued);
+            } catch (const std::system_error& e) {
+                spdlog::warn("Screen sounds: only {} of {} threads started: {}", w, workers, e.what());
+                load_queued();
+                break;
+            }
         }
         for (auto& t : pool) {
             t.join();
@@ -1530,16 +1568,6 @@ void AudioEngine::unload_sound(const std::string& name) {
                 delete[] snd.data;
             }
             snd.data = nullptr;
-        }
-
-        if (snd.resampler) {
-            src_delete(snd.resampler);
-            snd.resampler = nullptr;
-        }
-
-        if (snd.resample_buffer) {
-            delete[] snd.resample_buffer;
-            snd.resample_buffer = nullptr;
         }
 
         sounds.erase(it);
@@ -1667,7 +1695,8 @@ void AudioEngine::play_sound(const std::string& name, VolumePreset volume_preset
         yd::atomic_ref<float>(snd.playback_gain).store(std::max(gain, 0.0f), std::memory_order_relaxed);
         yd::atomic_ref<unsigned int>(snd.current_frame).store(0, std::memory_order_relaxed);
         yd::atomic_ref<float>(snd.frame_frac).store(0.0f, std::memory_order_relaxed);
-        yd::atomic_ref<bool>(snd.is_playing).store(true, std::memory_order_release);
+        yd::atomic_ref<bool>(snd.restart).store(true);
+        yd::atomic_ref<bool>(snd.is_playing).store(true);
     } else if (first_request) {
         spdlog::warn("Requested sound is not loaded: {}", name);
     }
@@ -1684,7 +1713,8 @@ void AudioEngine::stop_sound(const std::string& name) {
     if (it != sounds.end()) {
         for (auto* voice : sound_playbacks(it->second, name)) {
             if (voice) {
-                yd::atomic_ref<bool>(voice->is_playing).store(false, std::memory_order_relaxed);
+                yd::atomic_ref<bool>(voice->restart).store(false);
+                yd::atomic_ref<bool>(voice->is_playing).store(false);
                 yd::atomic_ref<unsigned int>(voice->current_frame).store(0, std::memory_order_relaxed);
                 yd::atomic_ref<float>(voice->frame_frac).store(0.0f, std::memory_order_relaxed);
             }
@@ -1725,20 +1755,6 @@ void AudioEngine::set_sound_volume(const std::string& name, float volume) {
         for (auto* voice : sound_playbacks(it->second, name)) {
             if (voice) {
                 yd::atomic_ref<float>(voice->volume).store(std::clamp(volume, 0.0f, 1.0f), std::memory_order_relaxed);
-            }
-        }
-    } else {
-        spdlog::warn("Sound {} not found", name);
-    }
-}
-
-void AudioEngine::set_sound_pan(const std::string& name, float pan) {
-    std::shared_lock<std::shared_mutex> guard(rw_lock);
-    auto it = sounds.find(name);
-    if (it != sounds.end()) {
-        for (auto* voice : sound_playbacks(it->second, name)) {
-            if (voice) {
-                yd::atomic_ref<float>(voice->pan).store(std::clamp(pan, 0.0f, 1.0f), std::memory_order_relaxed);
             }
         }
     } else {
@@ -1797,6 +1813,7 @@ void AudioEngine::seek_sound(const std::string& name, float position) {
             static_cast<unsigned int>(std::max(position, 0.0f) * static_cast<float>(target_sample_rate));
         for (auto* voice : sound_playbacks(snd, name)) {
             if (voice) {
+                yd::atomic_ref<bool>(voice->restart).store(false);
                 yd::atomic_ref<unsigned int>(voice->current_frame)
                     .store(std::min(frame, snd.frame_count), std::memory_order_relaxed);
                 yd::atomic_ref<float>(voice->frame_frac).store(0.0f, std::memory_order_relaxed);
@@ -1850,8 +1867,8 @@ bool AudioEngine::prepare_music_pcm(const fs::path& file_path, PreparedPCM& out,
     float* data = nullptr;
     sf_count_t frames = 0;
     unsigned rate = 0, channels = 0;
-    if (!ffmpeg_decode_float(path_to_string(file_path).c_str(), &data, &frames, &rate, &channels,
-                             static_cast<unsigned int>(target_sample_rate), &cancelled)) {
+    if (!ffmpeg_decode_float(file_path, &data, &frames, &rate, &channels, static_cast<unsigned int>(target_sample_rate),
+                             &cancelled)) {
         return false;
     }
     out.data.reset(data);
@@ -1887,6 +1904,39 @@ std::string AudioEngine::load_music_stream_prepared(PreparedPCM&& pcm, const std
     return name;
 }
 
+// A file stream is decoded and resampled inside the audio callback, a buffer at a time: small, so that no single
+// callback takes long.
+static constexpr unsigned int STREAM_BUFFER_FRAMES = 512;
+
+SNDFILE* AudioEngine::open_with_sndfile(const fs::path& file_path, SF_INFO& info) const {
+    info = SF_INFO{};
+    SNDFILE* file = nullptr;
+#ifdef _WIN32
+    file = sf_wchar_open(file_path.wstring().c_str(), SFM_READ, &info);
+#endif
+    if (!file) {
+#ifdef YATAIDON_SNDFILE_PCM_ONLY
+        const auto ext = file_path.extension().string();
+        if (ext == ".wav" || ext == ".aif" || ext == ".aiff")
+#endif
+            file = sf_open(path_to_string(file_path).c_str(), SFM_READ, &info);
+    }
+    if (file && song_loudness::mixed_by_ffmpeg(info.channels, info.format)) {
+        sf_close(file);
+        file = nullptr;
+    }
+    return file;
+}
+
+bool AudioEngine::can_stream(const fs::path& file_path) const {
+    SF_INFO info;
+    SNDFILE* file = open_with_sndfile(file_path, info);
+    if (file) {
+        sf_close(file);
+    }
+    return file != nullptr;
+}
+
 std::string AudioEngine::load_music_stream(const fs::path& file_path, const std::string& name) {
     try {
 #ifdef SUPPORT_FUMEN
@@ -1900,52 +1950,17 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
 #endif
 
         SF_INFO file_info;
-        std::memset(&file_info, 0, sizeof(SF_INFO));
-
-        SNDFILE* file = nullptr;
-#ifdef _WIN32
-        file = sf_wchar_open(file_path.wstring().c_str(), SFM_READ, &file_info);
-#endif
-
-        if (!file) {
-            std::string path_str = path_to_string(file_path);
-            file = sf_open(path_str.c_str(), SFM_READ, &file_info);
-        }
-
+        SNDFILE* file = open_with_sndfile(file_path, file_info);
         if (!file) {
 #ifndef __EMSCRIPTEN__ // FFmpeg decodes what libsndfile cannot
             float* ff_data = nullptr;
             sf_count_t ff_frames = 0;
             unsigned int ff_rate = 0, ff_ch = 0;
-            std::string path_str2 = path_to_string(file_path);
-            if (!ffmpeg_decode_float(path_str2.c_str(), &ff_data, &ff_frames, &ff_rate, &ff_ch,
+            if (!ffmpeg_decode_float(file_path, &ff_data, &ff_frames, &ff_rate, &ff_ch,
                                      static_cast<unsigned int>(target_sample_rate))) {
                 spdlog::error("Failed to open music file: {} - {} (ffmpeg fallback also failed)", file_path.string(),
                               sf_strerror(nullptr));
                 return "";
-            }
-
-            if (ff_rate != target_sample_rate) {
-                double ratio = target_sample_rate / ff_rate;
-                long out_frames = static_cast<long>(ff_frames * ratio) + 1;
-                float* rs = new float[out_frames * ff_ch];
-                SRC_DATA sd{};
-                sd.data_in = ff_data;
-                sd.input_frames = ff_frames;
-                sd.data_out = rs;
-                sd.output_frames = out_frames;
-                sd.src_ratio = ratio;
-                sd.end_of_input = 1;
-                int err = src_simple(&sd, SRC_SINC_FASTEST, static_cast<int>(ff_ch));
-                if (err) {
-                    delete[] ff_data;
-                    delete[] rs;
-                    return "";
-                }
-                delete[] ff_data;
-                ff_data = rs;
-                ff_frames = sd.output_frames_gen;
-                ff_rate = static_cast<unsigned int>(target_sample_rate);
             }
 
             music mus{};
@@ -1977,7 +1992,7 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
         mus.file_path = file_path.string();
         mus.normalization_gain = name == "preview" ? loaded_song_gain(file_path) : 1.0f;
 
-        mus.buffer_size = 4096; // arbitrary buffer size?
+        mus.buffer_size = STREAM_BUFFER_FRAMES;
         mus.stream_buffer = new float[mus.buffer_size * file_info.channels];
 
         if (file_info.samplerate != target_sample_rate) {
@@ -2030,7 +2045,7 @@ std::string AudioEngine::load_music_stream_memory(const av::AVAudioStream& audio
         music mus{};
         mus.memory_buffer = std::make_shared<std::vector<uint8_t>>(std::move(encoded));
         mus.file_path = "<memory:" + name + ">";
-        mus.buffer_size = 4096;
+        mus.buffer_size = STREAM_BUFFER_FRAMES;
 
         std::unique_lock<std::shared_mutex> guard(rw_lock);
         unload_music_stream_from_map(music_streams, name);    // release any previous entry (handle/buffers/resampler)

@@ -8,6 +8,9 @@ AISupportMenu::AISupportMenu() {
 }
 
 void AISupportMenu::set_status(const AIBattleStatus& status) {
+    if (!loaded()) {
+        return;
+    }
     sol::protected_function fn = lua_object["set_status"];
     if (!status.answered || !fn.valid() || !script_manager.lua) {
         return;

@@ -432,20 +432,31 @@ void ScoresManager::export_to_hiroba(const std::string& access_code, const std::
     rapidjson::StringBuffer buffer;
     rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
     doc.Accept(writer);
-    const bool ok = doc.Empty() || network.import_scores(access_code, buffer.GetString());
-    spdlog::info("export_to_hiroba: {} {} scores", ok ? "sent" : "failed to send", doc.Size());
+    if (!doc.Empty()) {
+        network.import_scores(access_code, buffer.GetString());
+    }
+    spdlog::info("export_to_hiroba: sending {} scores", doc.Size());
 }
 
 int ScoresManager::apply_remote_scores(const std::vector<RemoteScore>& scores, const std::string& player_id) {
     int updated = 0;
+    bool in_transaction = false;
     for (const RemoteScore& rs : scores) {
         auto local = get_score(rs.hash, rs.difficulty, player_id);
         bool remote_is_better = !local || rs.score.crown > local->crown ||
                                 (rs.score.crown == local->crown && rs.score.score > local->score);
         if (remote_is_better) {
+            if (updated == 0) {
+                in_transaction = begin_transaction();
+            }
             save_score(rs.hash, rs.difficulty, player_id, rs.score, unix_now(), "{}");
             updated++;
         }
+    }
+    if (in_transaction && !commit()) {
+        rollback();
+        load_score_cache();
+        updated = 0;
     }
     spdlog::info("sync_from_server: updated {} scores from hiroba", updated);
     return updated;
@@ -783,60 +794,6 @@ void ScoresManager::add_song(const std::array<std::string, 5>& hashes, const std
     sqlite3_clear_bindings(stmt);
 }
 
-void ScoresManager::remap_hashes(const std::unordered_map<std::string, std::string>& old_to_new) {
-    if (old_to_new.empty()) {
-        return;
-    }
-
-    sqlite3_exec(db_fsd, "BEGIN TRANSACTION;", nullptr, nullptr, nullptr);
-
-    sqlite3_stmt* scores_stmt;
-    if (sqlite3_prepare_v2(db_fsd, "UPDATE scores SET hash = ? WHERE hash = ?;", -1, &scores_stmt, nullptr) !=
-        SQLITE_OK) {
-        spdlog::error("remap_hashes: failed to prepare scores statement: {}", sqlite3_errmsg(db_fsd));
-        sqlite3_exec(db_fsd, "ROLLBACK;", nullptr, nullptr, nullptr);
-        return;
-    }
-
-    std::array<sqlite3_stmt*, 5> song_stmts;
-    for (int i = 0; i < 5; i++) {
-        std::string q = "UPDATE songs SET hash_" + std::to_string(i) + " = ? WHERE hash_" + std::to_string(i) + " = ?;";
-        if (sqlite3_prepare_v2(db_fsd, q.c_str(), -1, &song_stmts[i], nullptr) != SQLITE_OK) {
-            spdlog::error("remap_hashes: failed to prepare song statement {}: {}", i, sqlite3_errmsg(db_fsd));
-            sqlite3_finalize(scores_stmt);
-            for (int j = 0; j < i; j++) {
-                sqlite3_finalize(song_stmts[j]);
-            }
-            sqlite3_exec(db_fsd, "ROLLBACK;", nullptr, nullptr, nullptr);
-            return;
-        }
-    }
-
-    for (const auto& [old_h, new_h] : old_to_new) {
-        sqlite3_bind_text(scores_stmt, 1, new_h.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(scores_stmt, 2, old_h.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_step(scores_stmt);
-        sqlite3_reset(scores_stmt);
-
-        for (int i = 0; i < 5; i++) {
-            sqlite3_bind_text(song_stmts[i], 1, new_h.c_str(), -1, SQLITE_TRANSIENT);
-            sqlite3_bind_text(song_stmts[i], 2, old_h.c_str(), -1, SQLITE_TRANSIENT);
-            sqlite3_step(song_stmts[i]);
-            sqlite3_reset(song_stmts[i]);
-        }
-    }
-
-    sqlite3_finalize(scores_stmt);
-    for (auto& s : song_stmts) {
-        sqlite3_finalize(s);
-    }
-
-    sqlite3_exec(db_fsd, "COMMIT;", nullptr, nullptr, nullptr);
-    spdlog::info("remap_hashes: remapped {} hash pairs", old_to_new.size());
-
-    load_score_cache();
-}
-
 // Rows that were saved for an account while player_id was an INTEGER column: the code lost its leading zero there, or
 // it became a floating point number such as 3.75918462039572e+19.
 void ScoresManager::recover_access_code(const std::string& access_code) {
@@ -1146,10 +1103,14 @@ void ScoresManager::apply_remote_dans(const std::vector<RemoteDan>& dans, const 
         spdlog::error("apply_remote_dans: failed to prepare: {}", sqlite3_errmsg(db_fsd));
         return;
     }
+    bool in_transaction = false;
     for (const RemoteDan& d : dans) {
         const auto local = get_dan_record(player_id, d.course_id);
         if (local && local->rank > d.odai_result && local->score >= d.score && local->arrival >= d.arrival) {
             continue;
+        }
+        if (!in_transaction) {
+            in_transaction = begin_transaction();
         }
         sqlite3_bind_text(stmt, 1, player_id.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 2, d.course_id.c_str(), -1, SQLITE_TRANSIENT);
@@ -1165,6 +1126,9 @@ void ScoresManager::apply_remote_dans(const std::vector<RemoteDan>& dans, const 
         sqlite3_reset(stmt);
     }
     sqlite3_finalize(stmt);
+    if (in_transaction && !commit()) {
+        rollback();
+    }
 }
 
 void ScoresManager::save_ai_section_wins(const std::string& hash, int difficulty, const std::string& player_id, int won,

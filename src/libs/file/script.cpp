@@ -370,21 +370,21 @@ void ScriptManager::index_scripts(const fs::path& script_path) {
         if (fs::is_directory(p)) {
             fs::path lua_file = p / (p.stem().string() + ".lua");
             if (fs::exists(lua_file) && !scripts.contains(p.stem().string())) {
-                scripts[p.stem().string()] = lua_file.string();
+                scripts[p.stem().string()] = lua_file.generic_string();
             }
             std::error_code sub_ec;
             for (const auto& sub : fs::directory_iterator(p, sub_ec)) {
                 const fs::path& sub_p = sub.path();
                 if (!fs::is_directory(sub_p) && sub_p.extension() == ".lua" && sub_p.stem() != p.stem() &&
                     !scripts.contains(sub_p.stem().string())) {
-                    scripts[sub_p.stem().string()] = sub_p.string();
+                    scripts[sub_p.stem().string()] = sub_p.generic_string();
                 }
             }
             if (sub_ec) {
                 spdlog::warn("Unable to index scripts in {}: {}", p.string(), sub_ec.message());
             }
         } else if (p.extension() == ".lua" && !scripts.contains(p.stem().string())) {
-            scripts[p.stem().string()] = p.string();
+            scripts[p.stem().string()] = p.generic_string();
         }
     }
 }
@@ -405,17 +405,17 @@ void ScriptManager::init(const fs::path& script_path) {
         ancestor_scripts.push_back(root / "Scripts");
     }
 
-    std::string skin_scripts_dir = script_path.string();
+    std::string skin_scripts_dir = script_path.generic_string();
     std::string package_path = skin_scripts_dir + "/?.lua;" + skin_scripts_dir + "/?/init.lua";
     for (const fs::path& dir : ancestor_scripts) {
-        package_path += ";" + dir.string() + "/?.lua;" + dir.string() + "/?/init.lua";
+        package_path += ";" + dir.generic_string() + "/?.lua;" + dir.generic_string() + "/?/init.lua";
     }
     std::string default_path = (*lua)["package"]["path"];
     (*lua)["package"]["path"] = package_path + ";" + default_path;
 
     std::vector<std::string> script_dirs{skin_scripts_dir};
     for (const fs::path& dir : ancestor_scripts) {
-        script_dirs.push_back(dir.string());
+        script_dirs.push_back(dir.generic_string());
     }
     sol::function make_require = lua->load(R"(
         local orig, caller_source, dirs = ...
@@ -469,6 +469,19 @@ void ScriptManager::init(const fs::path& script_path) {
     register_lua_bindings();
     // Draw parameters are short-lived; most skin modules and cached userdata live much longer.
     lua_gc(lua->lua_state(), LUA_GCGEN, 0, 0);
+}
+
+void ScriptManager::preload(const std::string& script_name) {
+    if (!lua || script_executed(script_name) || !has_lua_script(script_name)) {
+        return;
+    }
+    auto result = lua->script_file(get_lua_script_path(script_name), sol::script_pass_on_error);
+    if (!result.valid()) {
+        sol::error err = result;
+        spdlog::error("Error loading {}.lua: {}", script_name, err.what());
+        return;
+    }
+    mark_script_executed(script_name);
 }
 
 bool ScriptManager::has_lua_script(const std::string& script_name) const {
@@ -770,13 +783,17 @@ void ScriptManager::register_lua_bindings() {
 
     sol::table tex = lua.create_table();
 
-    tex.set_function("get_animation", [](double anim_id, const sol::object& second_arg) -> BaseAnimation* {
-        if (second_arg.get_type() == sol::type::string) {
-            return ::tex.get_animation(static_cast<int>(anim_id), second_arg.as<std::string>());
-        }
-        // true: a private copy of the current screen's animation
-        return ::tex.get_animation(static_cast<int>(anim_id), second_arg.is<bool>() && second_arg.as<bool>());
-    });
+    tex.set_function("get_animation",
+                     [](double anim_id, const sol::object& second_arg, sol::this_state state) -> sol::object {
+                         const int id = static_cast<int>(anim_id);
+                         if (second_arg.get_type() == sol::type::string) {
+                             return sol::make_object(state, ::tex.get_animation(id, second_arg.as<std::string>()));
+                         }
+                         if (second_arg.is<bool>() && second_arg.as<bool>()) {
+                             return sol::make_object(state, ::tex.copy_animation(id));
+                         }
+                         return sol::make_object(state, ::tex.get_animation(id));
+                     });
 
     tex.set_function("load_folder", [](const std::string& screen_name, const std::string& subset) {
         script_manager.tex.load_folders(screen_name, {subset});

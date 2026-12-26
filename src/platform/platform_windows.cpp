@@ -1,5 +1,6 @@
 #include "platform_windows.h"
 
+#include <algorithm>
 #include <atomic>
 #include <csignal>
 #include <cstdint>
@@ -175,6 +176,7 @@ std::filesystem::path win32_path_from_encoded(const std::string& path_str, const
     }
     std::wstring wide(wlen, 0);
     MultiByteToWideChar(codepage, 0, path_str.c_str(), -1, wide.data(), wlen);
+    wide.resize(wlen - 1);
     return base_path / wide;
 }
 
@@ -225,13 +227,7 @@ void platform_close_window() {
     close_window();
 }
 
-bool win32_is_key_down_native(int scancode) {
-    DWORD fg_pid = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &fg_pid);
-    if (fg_pid != GetCurrentProcessId()) {
-        return false;
-    }
-
+static int virtual_key(int scancode) {
     int vk_code = 0;
 
     if (scancode >= SDL_SCANCODE_A && scancode <= SDL_SCANCODE_Z) {
@@ -388,11 +384,33 @@ bool win32_is_key_down_native(int scancode) {
             vk_code = VK_RETURN;
             break; // Windows has no separate VK
         default:
-            return false;
+            break;
         }
     }
 
-    return (GetAsyncKeyState(vk_code) & 0x8000) != 0;
+    return vk_code;
+}
+
+void win32_read_keys(std::span<bool> down) {
+    static const auto keys = [] {
+        std::vector<std::pair<int, int>> list;
+        for (int scancode = 0; scancode < SDL_SCANCODE_COUNT; scancode++) {
+            if (const int vk = virtual_key(scancode)) {
+                list.emplace_back(scancode, vk);
+            }
+        }
+        return list;
+    }();
+
+    std::ranges::fill(down, false);
+    DWORD fg_pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &fg_pid);
+    if (fg_pid != GetCurrentProcessId()) {
+        return;
+    }
+    for (const auto& [scancode, vk] : keys) {
+        down[scancode] = (GetAsyncKeyState(vk) & 0x8000) != 0;
+    }
 }
 
 std::string win32_path_to_string(const std::filesystem::path& path) {

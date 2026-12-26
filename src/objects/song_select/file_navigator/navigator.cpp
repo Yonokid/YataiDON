@@ -23,7 +23,6 @@
 #include <chrono>
 #include <cmath>
 #include <ranges>
-#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -64,6 +63,12 @@ static void apply_song_genre(SongBox* song, const BoxDef& box_def) {
     BoxColors colors = resolve_box_colors(box_def.box_color, box_def.back_color, box_def.fore_color);
     song->fore_color = colors.outline;
     song->text_color = colors.text;
+}
+
+static std::array<std::string, 2> song_list_keys(const TJAMetadata& metadata) {
+    const std::string subtitle = "|" + localized_text(metadata.subtitle, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
+    return {song_list_title(metadata) + subtitle,
+            localized_text(metadata.title, "en", LocalizedTextFallback::ENGLISH_OR_FIRST) + subtitle};
 }
 
 namespace ch = std::chrono;
@@ -251,27 +256,24 @@ void Navigator::preload(std::vector<fs::path> songs_paths) {
     is_preloaded = true;
 }
 
-static bool is_entry_of(const SongListEntry& entry, const std::string& hash, const std::string& title,
-                        const std::string& subtitle) {
+static bool is_entry_of(const SongListEntry& entry, const std::string& hash, const std::array<std::string, 2>& keys) {
     if (entry.title.empty() && entry.subtitle.empty()) {
         return entry.hash == hash;
     }
-    return entry.title == title && entry.subtitle == subtitle;
+    return std::ranges::contains(keys, entry.key());
 }
 
 void Navigator::remember_favorite(const SongListEntry& entry) {
     if (entry.title.empty() && entry.subtitle.empty()) {
         favorite_hashes.insert(entry.hash);
     } else {
-        favorite_songs.insert(entry.title + "|" + entry.subtitle);
+        favorite_songs.insert(entry.key());
     }
 }
 
 bool Navigator::is_favorite_song(const SongBox& song) const {
-    const auto& metadata = song.parser.metadata;
-    const std::string key = localized_text(metadata.title, "en", LocalizedTextFallback::ENGLISH_OR_FIRST) + "|" +
-                            localized_text(metadata.subtitle, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
-    return favorite_songs.contains(key) ||
+    const auto keys = song_list_keys(song.parser.metadata);
+    return favorite_songs.contains(keys[0]) || favorite_songs.contains(keys[1]) ||
            (!favorite_hashes.empty() &&
             favorite_hashes.contains(scores_manager.get_single_hash(song.parser.file_path)));
 }
@@ -625,21 +627,22 @@ void sort_items(std::vector<std::unique_ptr<BaseBox>>& items, int first_index, i
     if (first_index >= 0 && last_index > first_index && last_index < static_cast<int>(items.size())) {
 
         std::vector<int> back_box_positions;
-        std::vector<std::unique_ptr<BaseBox>> sortable;
+        std::vector<std::pair<std::string, std::unique_ptr<BaseBox>>> sortable;
 
         for (int i = first_index; i <= last_index; i++) {
             if (items[i]->text_name == "BACK_BOX" || items[i]->preserve_order) {
                 back_box_positions.push_back(i - first_index);
             } else {
-                sortable.push_back(std::move(items[i]));
+                std::string name = strip_text_markup(items[i]->text_name);
+                sortable.emplace_back(std::move(name), std::move(items[i]));
             }
         }
 
-        std::ranges::sort(sortable, [](const std::unique_ptr<BaseBox>& a, const std::unique_ptr<BaseBox>& b) {
-            if (a->sort_rank != b->sort_rank) {
-                return a->sort_rank < b->sort_rank;
+        std::ranges::sort(sortable, [](const auto& a, const auto& b) {
+            if (a.second->sort_rank != b.second->sort_rank) {
+                return a.second->sort_rank < b.second->sort_rank;
             }
-            return alpha_less(strip_text_markup(a->text_name), strip_text_markup(b->text_name));
+            return alpha_less(a.first, b.first);
         });
 
         int sortable_idx = 0;
@@ -648,7 +651,7 @@ void sort_items(std::vector<std::unique_ptr<BaseBox>>& items, int first_index, i
             if (std::ranges::contains(back_box_positions, relative)) {
                 // BACK_BOX slot — item was never moved, nothing to do
             } else {
-                items[i] = std::move(sortable[sortable_idx++]);
+                items[i] = std::move(sortable[sortable_idx++].second);
             }
         }
     }
@@ -699,6 +702,7 @@ void Navigator::request_folder_summaries() {
     auto add = [&](FolderBox* folder) {
         if (folder && !folder->collection.starts_with("WAIWAI_") && folder->collection != AI_ASSIGNED_COLLECTION &&
             folder->collection != ONLINE_PASS_COLLECTION && folder->collection != ONLINE_SHARED_COLLECTION &&
+            folder->collection != "RECOMMENDED" &&
             !folder_summaries.contains(folder->path) && !failed_folder_summaries.contains(folder->path)) {
             request.summary_paths.push_back(folder->path);
         }
@@ -878,9 +882,7 @@ static void push_song_list(const std::vector<SongListEntry>& entries, const char
     for (const auto& entry : entries) {
         hashes.push_back(entry.hash);
     }
-    std::thread([account, kind = std::string(kind), hashes = std::move(hashes)] {
-        network.update_song_list(account, kind, hashes);
-    }).detach();
+    network.update_song_list(account, kind, hashes);
 }
 
 void Navigator::toggle_favorite(SongBox* song) {
@@ -888,20 +890,20 @@ void Navigator::toggle_favorite(SongBox* song) {
         return;
     }
     invalidate_folder_summaries(); // song_list.txt counts change
-    auto& t = song->parser.metadata.title;
     auto& s = song->parser.metadata.subtitle;
-    std::string title = localized_text(t, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
+    std::string title = song_list_title(song->parser.metadata);
     std::string subtitle = localized_text(s, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
-    std::string key = title + "|" + subtitle;
+    const auto keys = song_list_keys(song->parser.metadata);
 
     fs::path song_list_path = song_list_file(*favorite_folder_path);
     auto entries = read_song_list(song_list_path);
 
     std::string hash = scores_manager.get_single_hash(song->parser.file_path);
     if (is_favorite_song(*song)) {
-        favorite_songs.erase(key);
+        favorite_songs.erase(keys[0]);
+        favorite_songs.erase(keys[1]);
         favorite_hashes.erase(hash);
-        std::erase_if(entries, [&](const SongListEntry& e) { return is_entry_of(e, hash, title, subtitle); });
+        std::erase_if(entries, [&](const SongListEntry& e) { return is_entry_of(e, hash, keys); });
         song->is_favorite = false;
         notify("Removed from favorites");
     } else {
@@ -927,9 +929,8 @@ void Navigator::add_to_recent(const SongBox* song) {
     invalidate_folder_summaries(); // song_list.txt counts change
     fs::path song_list_path = song_list_file(*recent_folder_path);
 
-    auto& titles = song->parser.metadata.title;
     auto& subtitles = song->parser.metadata.subtitle;
-    std::string title = localized_text(titles, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
+    std::string title = song_list_title(song->parser.metadata);
     std::string subtitle = localized_text(subtitles, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
     std::string hash = scores_manager.get_single_hash(song->parser.file_path);
 
@@ -939,7 +940,8 @@ void Navigator::add_to_recent(const SongBox* song) {
     }
 
     auto entries = read_song_list(song_list_path);
-    std::erase_if(entries, [&](const SongListEntry& e) { return is_entry_of(e, hash, title, subtitle); });
+    const auto keys = song_list_keys(song->parser.metadata);
+    std::erase_if(entries, [&](const SongListEntry& e) { return is_entry_of(e, hash, keys); });
     entries.insert(entries.begin(), {std::move(hash), title, subtitle});
     if (std::ssize(entries) > 25) {
         entries.resize(25);
@@ -1151,6 +1153,8 @@ void Navigator::refresh() {
     }
     close_open_song();
     collapse_inline_now();
+    forget_scanned_song_files();
+    invalidate_folder_summaries();
     if (const BaseBox* box = get_current_item()) {
         restore_cursor_path = box->path;
     }

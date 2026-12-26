@@ -8,11 +8,6 @@
 #include <set>
 #include <string>
 
-enum class GaugeMode {
-    NORMAL,
-    DAN
-};
-
 enum class DrumType {
     DON = 1,
     KAT = 2
@@ -33,12 +28,6 @@ enum class BranchDifficulty {
     NORMAL = 0,
     EXPERT = 1,
     MASTER = 2
-};
-
-enum ResultState {
-    FAIL = 0,
-    CLEAR = 1,
-    RAINBOW = 2,
 };
 
 enum SongSelectState {

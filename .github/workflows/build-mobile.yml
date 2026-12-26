@@ -17,10 +17,6 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
 
     steps:
-      - name: Configure Git credentials
-        run: |
-          git config --global url."https://${{ secrets.GITEA_USER }}:${{ secrets.GITEA_TOKEN }}@ese.tjadataba.se/".insteadOf "https://ese.tjadataba.se/"
-
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -72,12 +68,6 @@ jobs:
         run: |
           export ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/30.0.16248370
           bash tools/build_openssl_android.sh
-
-      - name: Cache CMake dependencies
-        uses: actions/cache@v4
-        with:
-          path: .cmake-deps
-          key: android-cmake-deps-ndk30-${{ hashFiles('cmake/deps.cmake') }}
 
       - name: Cache CMake configure
         uses: actions/cache@v4
@@ -187,6 +177,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: false
+          fetch-depth: 0 # build_ios.sh takes the commit count as build number
 
       - name: Install dependencies
         run: |

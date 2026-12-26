@@ -248,7 +248,7 @@ void register_song_select_lua_bindings(sol::state& lua) {
         [](DanBox& self, double i) { return self.songs[static_cast<int>(i)].genre_index; }, "song_difficulty",
         [](DanBox& self, double i) { return self.songs[static_cast<int>(i)].difficulty; }, "song_level",
         [](DanBox& self, double i) { return self.songs[static_cast<int>(i)].level; }, "chip_name",
-        [](DanBox& self) { return self.name_text(); }, "hori_name", [](DanBox& self) { return self.hori_name.get(); },
+        [](DanBox& self) { return self.name.get(); }, "hori_name", [](DanBox& self) { return self.hori_name.get(); },
         "song_title_text",
         [](DanBox& self, double i) {
             int idx = static_cast<int>(i);

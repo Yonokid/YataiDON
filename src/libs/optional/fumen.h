@@ -19,11 +19,7 @@ public:
 
     std::tuple<NoteList, std::deque<NoteList>, std::deque<NoteList>, std::deque<NoteList>> notes_to_position(int diff);
 
-    std::string get_song_hash();
     std::string get_diff_hash(int difficulty);
-
-    // True when the path was a song folder that a game's tables know about.
-    bool is_library_song() const { return library != nullptr || gen3_library != nullptr; }
 
 private:
     const gen4::Library* library = nullptr;

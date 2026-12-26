@@ -28,14 +28,7 @@ void SongBox::reset_bgm_slot() {
 }
 
 void SongBox::service_bgm_resume(double current_ms) {
-    if (bgm_resume_at <= 0.0) {
-        return;
-    }
-    if (preview_holders > 0) {
-        bgm_resume_at = 0.0;
-        return;
-    } // a song took it
-    if (current_ms < bgm_resume_at) {
+    if (bgm_resume_at <= 0.0 || preview_holders > 0 || current_ms < bgm_resume_at) {
         return;
     }
     bgm_resume_at = 0.0;
@@ -128,20 +121,9 @@ std::vector<Difficulty> SongBox::get_diffs() {
     return diffs;
 }
 
-void SongBox::preregister_text() {
-    BaseBox::preregister_text();
-    float base_sub_font = tex.get_skin_config(SC::SONG_SELECT_BOX_SUBTITLE)->font_size;
-    float sub_font = utf8_char_count(text_subtitle) >= 30 ? base_sub_font - 10.0f * tex.screen_scale : base_sub_font;
-    font_manager.register_text(text_subtitle, static_cast<int>(sub_font));
-    float base_name_font = tex.get_skin_config(SC::SONG_SELECT_BOX_NAME)->font_size;
-    float name_font = utf8_char_count(text_name) >= 30 ? base_name_font - 10.0f * tex.screen_scale : base_name_font;
-    font_manager.register_text(text_name, static_cast<int>(name_font));
-    font_manager.register_text("BPM\n0123456789", tex.get_skin_config(SC::SONG_SELECT_BOX_BPM)->font_size);
-}
-
 void SongBox::load_text() {
     BaseBox::load_text();
-    bpm_text = make_unique<OutlinedText>("BPM\n" + std::to_string(static_cast<int>(parser.metadata.bpm)),
+    bpm_text = make_unique<OutlinedText>("BPM\n" + std::to_string(int_within(parser.metadata.bpm)),
                                          tex.get_skin_config(SC::SONG_SELECT_BOX_BPM)->font_size, Color::WHITE,
                                          Color::BLACK, false);
     if (exists(parser.metadata.preimage)) {
@@ -202,17 +184,20 @@ void SongBox::update(double current_time) {
     // wait that long rather than polling the animation, which the Lua skin now drives.
     bool box_opened = get_current_ms() - bar_open_started_at > 350;
 
-    // Banks are always decoded ahead; plain audio streams from disk unless the platform preloads.
-    const bool preload = is_bank || (is_stream && platform_preload_song_previews());
-    if (preload && yellow_box_active && !music_playing && !preview_load && !preview_attempted &&
+    if ((is_bank || is_stream) && yellow_box_active && !music_playing && !preview_load && !preview_attempted &&
         get_current_ms() - bar_open_started_at > 250) {
         preview_attempted = true;
         preview_load = std::make_shared<PreviewLoad>();
         preview_worker().submit([state = preview_load, wave = parser.metadata.wave, is_bank] {
             try {
                 if (!state->cancelled.load(std::memory_order_relaxed)) {
-                    state->ok = is_bank ? audio.prepare_nus3bank_pcm(wave, state->pcm, true)
-                                        : audio.prepare_music_pcm(wave, state->pcm, state->cancelled);
+                    state->stream = !is_bank && !platform_preload_song_previews() && audio.can_stream(wave);
+                    state->ok =
+                        state->stream || (is_bank ? audio.prepare_nus3bank_pcm(wave, state->pcm, true)
+                                                  : audio.prepare_music_pcm(wave, state->pcm, state->cancelled));
+                    if (!state->ok && !state->cancelled.load(std::memory_order_relaxed)) {
+                        spdlog::warn("No preview: {} could not be decoded", wave.string());
+                    }
                 }
             } catch (const std::exception& error) {
                 spdlog::warn("Preview decode failed: {}", error.what());
@@ -221,24 +206,19 @@ void SongBox::update(double current_time) {
         });
     }
 
-    if (is_stream && !preload && yellow_box_active && box_opened && !music_playing) {
-        audio.load_music_stream(parser.metadata.wave, "preview");
-        if (audio.is_music_stream_valid("preview")) {
-            music_playing = true;
-            audio.stop_sound("bgm");
-            audio.play_music_stream("preview", VolumePreset::MUSIC);
-            audio.seek_music_stream("preview", parser.metadata.demostart);
-        }
-    }
-
     if (preview_load && preview_load->done.load(std::memory_order_acquire) && yellow_box_active && box_opened &&
         !music_playing) {
         auto state = std::move(preview_load);
         if (state->ok) {
             float demo_start = state->pcm.preview_ms > 0 ? state->pcm.preview_ms / 1000.0f : parser.metadata.demostart;
-            audio.load_music_stream_prepared(std::move(state->pcm), "preview");
+            if (state->stream) {
+                audio.load_music_stream(parser.metadata.wave, "preview");
+            } else {
+                audio.load_music_stream_prepared(std::move(state->pcm), "preview");
+            }
             if (audio.is_music_stream_valid("preview")) {
                 music_playing = true;
+                bgm_resume_at = 0.0;
                 audio.stop_sound("bgm");
                 audio.play_music_stream("preview", VolumePreset::MUSIC);
                 audio.seek_music_stream("preview", demo_start);
@@ -285,15 +265,18 @@ void SongBox::close_box() {
     box_opened_at = 0.0;
     preview_load.reset();
     preview_attempted = false;
+    const bool bgm_waiting = holds_preview_slot && bgm_resume_at > 0.0;
     release_preview_slot();
     if (music_playing) {
         if (audio.is_music_stream_valid("preview")) {
             audio.stop_music_stream("preview");
             audio.unload_music_stream("preview");
         }
-        bgm_resume_at = get_current_ms() + 330.0;
-        music_playing = false;
     }
+    if (music_playing || bgm_waiting) {
+        bgm_resume_at = get_current_ms() + 330.0;
+    }
+    music_playing = false;
 }
 
 void SongBox::draw_score_history() {

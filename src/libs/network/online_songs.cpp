@@ -7,6 +7,7 @@
 #include <rapidjson/document.h>
 #include <spdlog/spdlog.h>
 #include <sstream>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 
@@ -62,7 +63,7 @@ namespace online_songs {
 
         bool safe_relative(const std::string& rel) {
             const fs::path p = utf8_path(rel).lexically_normal();
-            return !rel.empty() && p.is_relative() && *p.begin() != ".." && !p.filename().string().starts_with('.');
+            return !rel.empty() && !p.has_root_path() && *p.begin() != ".." && !p.filename().string().starts_with('.');
         }
 
         bool write_file(const fs::path& target, std::string_view body) {
@@ -73,6 +74,7 @@ namespace online_songs {
             {
                 std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
                 out << body;
+                out.close();
                 if (!out) {
                     fs::remove(tmp, ec);
                     return false;
@@ -117,7 +119,7 @@ namespace online_songs {
         void load_downloaded(Mirror& m) {
             std::ifstream in(m.dir / ".downloaded");
             std::string line;
-            while (std::getline(in, line)) {
+            while (std::getline(in, line) && !in.eof()) {
                 const size_t space = line.find(' ');
                 if (space != std::string::npos) {
                     m.local[line.substr(space + 1)] = line.substr(0, space);
@@ -143,19 +145,23 @@ namespace online_songs {
             return it != m.local.end() && it->second == blob && on_disk(m, rel);
         }
 
-        // false if any file failed
         template<typename OnDone>
         bool fetch_files(Mirror& m, const std::vector<std::pair<std::string, std::string>>& jobs, OnDone on_done,
                          const std::stop_token& stop = {}) {
             std::mutex result_mutex;
             std::atomic<size_t> next{0};
             std::atomic<bool> complete{true};
+            if (!jobs.empty()) {
+                save_downloaded(m);
+            }
+            std::ofstream finished(m.dir / ".downloaded", std::ios::binary | std::ios::app);
             auto worker = [&] {
                 for (size_t i = next++; i < jobs.size() && !stop.stop_requested(); i = next++) {
                     const auto& [rel, blob] = jobs[i];
                     if (download(m.files_url + url_encode(rel), m.dir / utf8_path(rel), stop)) {
                         std::scoped_lock lock(result_mutex);
                         m.local[rel] = blob;
+                        finished << blob << ' ' << rel << std::endl;
                     } else {
                         complete = false;
                     }
@@ -164,10 +170,18 @@ namespace online_songs {
             };
             {
                 std::vector<std::jthread> pool;
-                for (size_t i = 0; i < std::min<size_t>(16, jobs.size()); i++) {
-                    pool.emplace_back(worker);
+                try {
+                    for (size_t i = 0; i < std::min<size_t>(16, jobs.size()); i++) {
+                        pool.emplace_back(worker);
+                    }
+                } catch (const std::system_error& e) {
+                    spdlog::warn("Online songs: only {} threads started: {}", pool.size(), e.what());
+                    if (pool.empty()) {
+                        worker();
+                    }
                 }
             }
+            finished.close();
             save_downloaded(m);
             return complete;
         }
@@ -193,7 +207,8 @@ namespace online_songs {
 
             const std::string since =
                 have_cached && cached["version"].IsString() ? url_encode(cached["version"].GetString()) : "";
-            const http::Response r = http::get(url + (url.contains('?') ? "&" : "?") + "since=" + since, 120000);
+            const http::Response r =
+                http::get(url + (url.contains('?') ? "&" : "?") + "since=" + since, 120000, have_cached ? 15 : 0);
 
             rapidjson::Document fresh;
             if (r.status == 200) {
@@ -387,6 +402,7 @@ namespace online_songs {
             error = "The download is not a zip archive";
         }
         const mz_uint count = error.empty() ? mz_zip_reader_get_num_files(&zip) : 0;
+        size_t extracted = 0;
         for (mz_uint i = 0; i < count && error.empty(); i++) {
             mz_zip_archive_file_stat st;
             if (!mz_zip_reader_file_stat(&zip, i, &st) || st.m_is_directory) {
@@ -404,19 +420,37 @@ namespace online_songs {
                 error = "Could not extract " + rel;
             }
             mz_free(data);
+            extracted++;
         }
         mz_zip_reader_end(&zip); // a no-op when init failed
         fs::remove(archive, ec);
         if (error.empty() && stop.stop_requested()) {
             error = "Download cancelled";
         }
+        if (error.empty() && extracted == 0) {
+            error = "The archive holds no songs";
+        }
         if (!error.empty()) {
             fs::remove_all(staging, ec);
             return error;
         }
-        fs::remove_all(target, ec);
-        fs::rename(staging, target, ec);
-        return ec ? "Could not replace " + target.string() + ": " + ec.message() : std::string();
+        fs::path old = target;
+        old += ".old";
+        fs::remove_all(old, ec);
+        const bool existed = fs::exists(target, ec);
+        if (existed) {
+            fs::rename(target, old, ec);
+        }
+        if (!ec) {
+            fs::rename(staging, target, ec);
+            if (ec && existed) {
+                std::error_code undo;
+                fs::rename(old, target, undo);
+            }
+        }
+        const std::string failure = ec ? "Could not replace " + target.string() + ": " + ec.message() : std::string();
+        fs::remove_all(ec ? staging : old, ec);
+        return failure;
     }
 
 } // namespace online_songs

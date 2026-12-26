@@ -55,10 +55,6 @@ void DanTransition::update(double current_ms) {
     }
 }
 
-bool DanTransition::is_started() const {
-    return started;
-}
-
 bool DanTransition::is_finished() const {
     return started && (flash ? flash->is_finished : slide_in->is_finished);
 }

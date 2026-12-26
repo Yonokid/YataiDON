@@ -120,7 +120,7 @@ Generally, snake case is preferred.
 
 | Kind | Style | Example |
 |------|-------|---------|
-| Classes, structs, enums | `PascalCase` | `ResultScreen`, `GaugeMode` |
+| Classes, structs, enums | `PascalCase` | `ResultScreen`, `DrumType` |
 | Functions and methods | `snake_case` | `on_screen_start()`, `draw_song_info()` |
 | Variables and members | `snake_case`, no prefix | `song_title`, `skip_enabled_ms` |
 | Enumerators | `UPPER_SNAKE_CASE` | `Screens::SONG_SELECT`, `DrumType::DON` |
@@ -265,7 +265,7 @@ The full list of Homebrew packages CI installs is in the `build-macos` job of `.
 The Android project lives in `platform/android/` and builds the game through Gradle and the NDK (CMake is invoked by Gradle). Only `arm64-v8a` is built.
 
 1. Install the Android SDK and the NDK version listed as `ndkVersion` in `platform/android/app/build.gradle`.
-2. Copy `platform/android/local.properties.template` to `platform/android/local.properties` and set `sdk.dir`, `ndk.dir`, and, if your system CMake is 3.30 or newer, `cmake.dir`. Never commit `local.properties`.
+2. Copy `platform/android/local.properties.template` to `platform/android/local.properties` and set `sdk.dir` and, if your system CMake is 3.30 or newer, `cmake.dir`. Never commit `local.properties`.
 3. For release builds, create `platform/android/keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. Never commit it or the keystore.
 4. Build, install, and launch on a USB-connected device:
 

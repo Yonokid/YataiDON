@@ -39,8 +39,6 @@ protected:
     std::stop_source download_stop;
     std::future<bool> song_download;
 
-    Shader shader;
-    Color color;
     std::unique_ptr<SongNum> song_num;
 
     std::unique_ptr<SongSelectPlayer> player;
@@ -72,6 +70,8 @@ protected:
     double timeout_retry_ms = 0.0;
     int timeout_open_frames = 0;
     bool timeout_opened_folder = false;
+    int timeout_failures = 0;
+    static constexpr int TIMEOUT_TRIES = 5;
     static constexpr int SELECT_SECONDS = 100;
     static constexpr int PICK_FLOOR_SECONDS = 30;
     static constexpr int OPTIONS_GRACE_SECONDS = 10;

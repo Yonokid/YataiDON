@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <memory>
 
 #include "../../libs/file/script.h"
 #include "../../libs/gfx/texture.h"
@@ -32,15 +33,12 @@ private:
     std::string script_class = "Gauge";
     std::string script_file = "gauge";
     sol::protected_function fn_draw;
-    int points_per_bar = 200;
 
     std::string string_diff;
     PlayerNum player_num;
     TextureChangeAnimation* tamashii_fire_change;
     FadeAnimation* gauge_update_anim;
-    std::optional<FadeAnimation*> rainbow_fade_in;
+    std::unique_ptr<FadeAnimation> rainbow_fade_in;
     double rainbow_start_ms = -1.0;
     float rainbow_frac = 0.0f;
-    bool anims_loaded = false;
-    static constexpr float max_length = 100.0f;
 };

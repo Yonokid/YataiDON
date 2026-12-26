@@ -299,7 +299,9 @@ double WaiwaiResultScreen::reveal_end_ms() {
 }
 
 std::optional<Screens> WaiwaiResultScreen::update() {
-    Screen::update();
+    if (auto next = Screen::update()) {
+        return next;
+    }
     const double current_ms = get_current_ms();
     allnet_indicator.update(current_ms);
     fade_in->update(current_ms);
@@ -347,7 +349,6 @@ std::optional<Screens> WaiwaiResultScreen::update() {
             if (quitting || credit_next.has_value()) {
                 return on_screen_end(credit_end_screen());
             }
-            global_data.returned_from_result = true;
             return on_screen_end(Screens::WAIWAI_SONG_SELECT);
         }
     }

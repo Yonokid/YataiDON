@@ -1,6 +1,7 @@
 #include "video.h"
 
 #include <climits>
+#include <cmath>
 #include <spdlog/spdlog.h>
 
 #include "../../platform/platform.h"
@@ -91,7 +92,8 @@ void VideoPlayer::audio_manager() {
         audio_started = true;
     }
 
-    is_finished_arr[1] = audio.get_music_time_played(audio_s) >= audio.get_music_time_length(audio_s);
+    is_finished_arr[1] = !audio.is_audio_device_ready() || !audio.is_music_stream_playing(audio_s) ||
+                         audio.get_music_time_played(audio_s) >= audio.get_music_time_length(audio_s);
 }
 
 void VideoPlayer::decode_loop() {
@@ -103,6 +105,23 @@ void VideoPlayer::decode_loop() {
         frame_generator = container->decode_video(0);
 
         int produced = 0;
+
+        std::optional<double> last_ms;
+        double offset_ms = 0.0;
+        auto uneven_time = [&](double stamp_ms) -> std::optional<double> {
+            const double even_ms = produced * frame_duration;
+            double time_ms = stamp_ms + offset_ms;
+            if (!last_ms || time_ms < *last_ms - 1000.0 || time_ms > *last_ms + 10000.0) {
+                time_ms = last_ms ? *last_ms + frame_duration : even_ms;
+                offset_ms = time_ms - stamp_ms;
+            }
+            last_ms = time_ms;
+            if (std::abs(time_ms - even_ms) < frame_duration / 2.0) {
+                return std::nullopt;
+            }
+            return time_ms;
+        };
+
         auto hardware = platform_open_video_decoder(source_path, decode_stop);
         while (!decode_stop.load(std::memory_order_relaxed)) {
             DecodedFrame frame;
@@ -139,6 +158,9 @@ void VideoPlayer::decode_loop() {
                 current_decoded_frame->to_rgba(sws, frame.bytes);
                 frame.width = current_decoded_frame->width();
                 frame.height = current_decoded_frame->height();
+                if (const auto stamp_ms = video_stream->timestamp_ms(*current_decoded_frame)) {
+                    frame.time_ms = uneven_time(*stamp_ms);
+                }
                 current_decoded_frame.reset();
             }
             frame.index = produced++;
@@ -264,6 +286,9 @@ void VideoPlayer::update(double current_ms) {
     // Unknown fps/duration: drain whatever the decoder has produced and rely
     // on decode_eof (below) to signal completion instead of a frame estimate.
     int target_frame = (frame_duration > 0.0) ? static_cast<int>(elapsed_ms / frame_duration) : INT_MAX;
+    auto is_due = [&](const DecodedFrame& frame) {
+        return frame.time_ms ? *frame.time_ms <= elapsed_ms : frame.index <= target_frame;
+    };
 
     // Drain all due frames from the decode queue but upload only the newest;
     // intermediate catch-up frames skip the GPU entirely
@@ -272,7 +297,7 @@ void VideoPlayer::update(double current_ms) {
     bool queue_empty;
     {
         std::scoped_lock lock(queue_mutex);
-        while (!frame_queue.empty() && frame_queue.front().index <= target_frame) {
+        while (!frame_queue.empty() && is_due(frame_queue.front())) {
             if (latest.has_value()) {
                 spare_buffers.push_back(std::move(latest->bytes));
             }

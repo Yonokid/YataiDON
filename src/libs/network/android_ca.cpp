@@ -2,7 +2,9 @@
 
 #if defined(__ANDROID__)
 
+#include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <spdlog/spdlog.h>
 #include <string>
 
@@ -10,7 +12,7 @@
 
 namespace {
 
-    std::string extract_bundled_cacert(const std::string& out_path) {
+    std::string read_bundled_cacert() {
         SDL_IOStream* io = SDL_IOFromFile("cacert.pem", "r");
         if (!io) {
             spdlog::error("Failed to open bundled cacert.pem asset");
@@ -28,18 +30,10 @@ namespace {
             spdlog::error("Truncated read of bundled cacert.pem ({} of {} bytes)", read, size);
             return std::string{};
         }
-
-        std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            spdlog::error("Failed to write cacert.pem to {}", out_path);
-            return std::string{};
-        }
-        out << buf;
-        return out_path;
+        return buf;
     }
 
     // libcurl on Android has no system CA store to fall back on; extract the
-    // bundled Mozilla cacert.pem to a real path once and point every request's
     // CURLOPT_CAINFO at it.
     std::string ca_bundle_path() {
         static const std::string path = [] {
@@ -47,14 +41,21 @@ namespace {
             // writable by other apps, which would let them substitute a rogue
             // trust anchor for every HTTPS request.
             const std::string out_path = std::string(SDL_GetPrefPath("YataiDON", "certs")) + "cacert.pem";
-            std::ifstream existing(out_path, std::ios::binary | std::ios::ate);
-            // A truncated/empty file left over from an interrupted previous
-            // extraction must not be trusted as-is -- re-extract instead.
-            if (existing.good() && existing.tellg() > 0) {
-                return out_path;
+            std::ifstream existing(out_path, std::ios::binary);
+            const std::string current{std::istreambuf_iterator<char>(existing), {}};
+            existing.close();
+            const std::string bundled = read_bundled_cacert();
+            if (!bundled.empty() && current != bundled) {
+                const std::string part = out_path + ".part";
+                std::ofstream out(part, std::ios::binary | std::ios::trunc);
+                out << bundled;
+                out.close();
+                if (out && std::rename(part.c_str(), out_path.c_str()) == 0) {
+                    return out_path;
+                }
+                spdlog::error("Failed to write cacert.pem to {}", out_path);
             }
-
-            return extract_bundled_cacert(out_path);
+            return current.empty() ? std::string{} : out_path;
         }();
         return path;
     }

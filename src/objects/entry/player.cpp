@@ -22,7 +22,7 @@ static void apply_pd_look(Chara3D& chara, PlayerData* pd, PlayerNum player_num) 
 }
 
 EntryPlayer::EntryPlayer(PlayerNum player_num, int side, BoxManager* box_manager)
-    : player_num(player_num), side(side), box_manager(box_manager) {
+    : player_num(player_num), box_manager(box_manager) {
     PlayerSoundScope audio_owner(player_num);
     indicator = std::make_unique<Indicator>(Indicator::State::SELECT);
 
@@ -157,7 +157,7 @@ void EntryPlayer::draw_nameplate_and_indicator(float fade) {
 }
 
 bool EntryPlayer::is_cloud_animation_finished() {
-    return call_r<bool>(fn_is_cloud_finished, "EntryPlayer:is_cloud_finished").value_or(false);
+    return call_r<bool>(fn_is_cloud_finished, "EntryPlayer:is_cloud_finished").value_or(!loading);
 }
 
 float EntryPlayer::get_nameplate_fadein() {
@@ -208,18 +208,18 @@ void EntryPlayer::handle_input() {
                 bool mirror = player_num == PlayerNum::P2;
                 std::string player_id = get_player_id(player_num);
                 auto pd = scores_manager.get_player_data(player_id);
+                std::string worn_body = pd ? std::to_string(pd->chara_body_index) : "0";
 
                 if (stage == CostumePickStage::NONE) {
                     std::string model_name = costume_menu->get_costume_name();
                     chara = std::make_unique<Chara3D>(model_name, mirror);
                 } else if (stage == CostumePickStage::HEAD) {
                     std::string head_name = costume_menu->get_costume_name();
-                    std::string body_name = pd ? std::to_string(pd->chara_body_index) : "0";
-                    chara = std::make_unique<Chara3D>(head_name, body_name, mirror);
+                    chara = std::make_unique<Chara3D>(head_name, worn_body, mirror);
                 } else {
                     std::string head_name = std::to_string(costume_menu->get_picked_head_id());
                     std::string body_name = costume_menu->get_costume_name();
-                    chara = std::make_unique<Chara3D>(head_name, body_name, mirror);
+                    chara = std::make_unique<Chara3D>(head_name, body_name.empty() ? worn_body : body_name, mirror);
                 }
                 apply_pd_look(*chara, pd ? &*pd : nullptr, player_num);
             }
@@ -238,7 +238,9 @@ void EntryPlayer::handle_input() {
                 try {
                     if (costume_menu->get_pick_stage() == CostumePickStage::BODY) {
                         pd->chara_head_index = costume_menu->get_picked_head_id();
-                        pd->chara_body_index = std::stoi(costume_menu->get_costume_name());
+                        if (const std::string body_name = costume_menu->get_costume_name(); !body_name.empty()) {
+                            pd->chara_body_index = std::stoi(body_name);
+                        }
                         pd->chara_is_costume = false;
                     } else {
                         pd->chara_cos_index = std::stoi(costume_menu->get_costume_name());
@@ -264,18 +266,21 @@ void EntryPlayer::handle_input() {
         }
         return;
     }
-    if (box_manager->is_box_selected()) {
+    if (box_manager->is_box_selected() || box_manager->request_pending()) {
         return;
     }
 
+    const bool left = menu_left_pressed(player_num);
+    const bool right = menu_right_pressed(player_num);
     if (menu_confirm_pressed(player_num)) {
         confirm();
+        return;
     }
-    if (menu_left_pressed(player_num)) {
+    if (left) {
         audio.play_player_sound("kat", player_num, VolumePreset::HITSOUND);
         box_manager->move_left();
     }
-    if (menu_right_pressed(player_num)) {
+    if (right) {
         audio.play_player_sound("kat", player_num, VolumePreset::HITSOUND);
         box_manager->move_right();
     }

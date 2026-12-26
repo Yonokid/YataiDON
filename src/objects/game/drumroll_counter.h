@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "../../libs/file/script.h"
 #include "../../libs/gfx/texture.h"
 #include "../../libs/global_data.h"
@@ -8,8 +10,8 @@
 class DrumrollCounter : public LuaScript {
 private:
     int drumroll_count;
-    FadeAnimation* fade = nullptr;
-    TextStretchAnimation* stretch = nullptr;
+    std::unique_ptr<FadeAnimation> fade;
+    std::unique_ptr<TextStretchAnimation> stretch;
     TextureObject* t_bubble = nullptr;
     TextureObject* t_counter = nullptr;
 

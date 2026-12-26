@@ -7,6 +7,7 @@
 // Link with: -lavformat -lavcodec -lavutil -lswscale
 // ---------------------------------------------------------------------------
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -14,6 +15,7 @@
 #include <spdlog/spdlog.h>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef __EMSCRIPTEN__
@@ -74,6 +76,7 @@ namespace av {
 
         int width() const { return frame_->width; }
         int height() const { return frame_->height; }
+        int64_t timestamp() const { return frame_->best_effort_timestamp; }
 
     private:
         ::AVFrame* frame_;
@@ -96,6 +99,7 @@ namespace av {
                 check(avcodec_parameters_to_context(codec_ctx_, fmt_ctx_->streams[stream_index_]->codecpar),
                       "avcodec_parameters_to_context");
 
+                codec_ctx_->thread_count = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1u, 4u));
                 check(avcodec_open2(codec_ctx_, codec, nullptr), "avcodec_open2");
 
                 packet_ = av_packet_alloc();
@@ -141,7 +145,8 @@ namespace av {
                     return false;
                 }
                 if (ret != AVERROR(EAGAIN)) {
-                    check(ret, "avcodec_receive_frame");
+                    check_decoded(ret, "avcodec_receive_frame");
+                    continue;
                 }
 
                 // Need more packets – read from the container.
@@ -149,8 +154,9 @@ namespace av {
                 int read_ret = 0;
                 while ((read_ret = av_read_frame(fmt_ctx_, packet_)) >= 0) {
                     if (packet_->stream_index == stream_index_) {
-                        check(avcodec_send_packet(codec_ctx_, packet_), "avcodec_send_packet");
+                        const int sent = avcodec_send_packet(codec_ctx_, packet_);
                         av_packet_unref(packet_);
+                        check_decoded(sent, "avcodec_send_packet");
                         got_packet = true;
                         break;
                     }
@@ -165,16 +171,26 @@ namespace av {
 
                 if (!got_packet) {
                     // Flush the decoder.
-                    check(avcodec_send_packet(codec_ctx_, nullptr), "avcodec_send_packet (flush)");
+                    check_decoded(avcodec_send_packet(codec_ctx_, nullptr), "avcodec_send_packet (flush)");
                 }
             }
         }
 
     private:
+        void check_decoded(int ret, const char* context) {
+            if (ret != AVERROR_INVALIDDATA) {
+                check(ret, context);
+            } else if (!damaged_) {
+                spdlog::warn("Video is damaged, skipping the frames that cannot be decoded");
+                damaged_ = true;
+            }
+        }
+
         ::AVFormatContext* fmt_ctx_; // non-owning – owned by AVContainer
         int stream_index_;
         ::AVCodecContext* codec_ctx_ = nullptr;
         ::AVPacket* packet_ = nullptr;
+        bool damaged_ = false;
     };
 
     // ---------------------------------------------------------------------------
@@ -189,6 +205,13 @@ namespace av {
                 return std::nullopt;
             }
             return static_cast<float>(stream_->avg_frame_rate.num) / static_cast<float>(stream_->avg_frame_rate.den);
+        }
+
+        std::optional<double> timestamp_ms(const AVDecodedFrame& frame) const {
+            if (frame.timestamp() == AV_NOPTS_VALUE) {
+                return std::nullopt;
+            }
+            return static_cast<double>(frame.timestamp()) * av_q2d(stream_->time_base) * 1000.0;
         }
 
         int width() const { return stream_->codecpar->width; }
@@ -228,9 +251,8 @@ namespace av {
         // Normal constructor – wraps a real stream from the container.
         // Stores the URL independently so encoded_bytes() can open its own
         // AVFormatContext and never disturb the shared video context.
-        explicit AVAudioStream(::AVStream* stream, ::AVFormatContext* fmt_ctx)
-            : stream_(stream), url_(fmt_ctx && fmt_ctx->url ? fmt_ctx->url : ""), silent_(false),
-              silent_duration_(0.0) {}
+        explicit AVAudioStream(::AVFormatContext* fmt_ctx)
+            : url_(fmt_ctx && fmt_ctx->url ? fmt_ctx->url : ""), silent_(false), silent_duration_(0.0) {}
 
         // Silent constructor – no real stream, generates silence on demand.
         static std::unique_ptr<AVAudioStream> make_silent(double duration_seconds) {
@@ -239,9 +261,6 @@ namespace av {
             s->silent_duration_ = duration_seconds > 0.0 ? duration_seconds : 1.0;
             return s;
         }
-
-        int index() const { return stream_ ? stream_->index : -1; }
-        bool is_silent() const { return silent_; }
 
         // For real streams:   returns raw encoded packets (fed to sf_open_virtual).
         // For silent streams: returns a minimal 44100 Hz stereo 16-bit PCM WAV of silence.
@@ -252,16 +271,27 @@ namespace av {
             return remux_to_wav();
         }
 
-        const ::AVStream* raw() const { return stream_; }
-
     private:
         // Private default constructor used only by make_silent().
-        AVAudioStream() : stream_(nullptr), silent_(false), silent_duration_(0.0) {}
+        AVAudioStream() : silent_(false), silent_duration_(0.0) {}
 
         std::vector<uint8_t> remux_to_wav() const {
             // Open a private AVFormatContext so we never advance or corrupt the
             // shared context that AVFrameDecoder uses for video decoding.
             ::AVFormatContext* fmt_ctx = nullptr;
+            ::AVCodecContext* dec_ctx = nullptr;
+            SwrContext* swr = nullptr;
+            ::AVPacket* pkt = nullptr;
+            ::AVFrame* frame = nullptr;
+            auto free_all = [&](void*) {
+                av_packet_free(&pkt);
+                av_frame_free(&frame);
+                swr_free(&swr);
+                avcodec_free_context(&dec_ctx);
+                avformat_close_input(&fmt_ctx);
+            };
+            std::unique_ptr<void, decltype(free_all)> guard(&fmt_ctx, free_all);
+
             check(avformat_open_input(&fmt_ctx, url_.c_str(), nullptr, nullptr), "remux_to_wav: avformat_open_input");
             check(avformat_find_stream_info(fmt_ctx, nullptr), "remux_to_wav: avformat_find_stream_info");
 
@@ -274,7 +304,6 @@ namespace av {
                 }
             }
             if (audio_idx < 0) {
-                avformat_close_input(&fmt_ctx);
                 return make_silence_wav(1.0);
             }
             ::AVStream* astream = fmt_ctx->streams[audio_idx];
@@ -282,13 +311,11 @@ namespace av {
             // --- Find decoder ---
             const ::AVCodec* codec = avcodec_find_decoder(astream->codecpar->codec_id);
             if (!codec) {
-                avformat_close_input(&fmt_ctx);
                 throw std::runtime_error("remux_to_wav: no decoder found");
             }
 
-            ::AVCodecContext* dec_ctx = avcodec_alloc_context3(codec);
+            dec_ctx = avcodec_alloc_context3(codec);
             if (!dec_ctx) {
-                avformat_close_input(&fmt_ctx);
                 throw std::runtime_error("remux_to_wav: avcodec_alloc_context3");
             }
 
@@ -297,7 +324,6 @@ namespace av {
             check(avcodec_open2(dec_ctx, codec, nullptr), "remux_to_wav: avcodec_open2");
 
             // --- Set up SwrContext for conversion to S16 interleaved ---
-            SwrContext* swr = nullptr;
             AVChannelLayout out_layout = AV_CHANNEL_LAYOUT_STEREO;
             check(swr_alloc_set_opts2(&swr, &out_layout, AV_SAMPLE_FMT_S16, 44100, &dec_ctx->ch_layout,
                                       dec_ctx->sample_fmt, dec_ctx->sample_rate, 0, nullptr),
@@ -307,12 +333,9 @@ namespace av {
             // --- Decode all packets ---
             std::vector<int16_t> pcm;
 
-            ::AVPacket* pkt = av_packet_alloc();
-            ::AVFrame* frame = av_frame_alloc();
+            pkt = av_packet_alloc();
+            frame = av_frame_alloc();
             if (!pkt || !frame) {
-                swr_free(&swr);
-                avcodec_free_context(&dec_ctx);
-                avformat_close_input(&fmt_ctx);
                 throw std::runtime_error("remux_to_wav: alloc failed");
             }
 
@@ -357,12 +380,6 @@ namespace av {
                 }
                 pcm.insert(pcm.end(), tmp.begin(), tmp.begin() + converted * 2);
             }
-
-            av_packet_free(&pkt);
-            av_frame_free(&frame);
-            swr_free(&swr);
-            avcodec_free_context(&dec_ctx);
-            avformat_close_input(&fmt_ctx);
 
             return make_pcm_wav(pcm, 44100, 2);
         }
@@ -471,8 +488,7 @@ namespace av {
             return wav;
         }
 
-        ::AVStream* stream_; // non-owning; nullptr for silent streams
-        std::string url_;    // file path for silent streams is ""
+        std::string url_; // file path for silent streams is ""
         bool silent_;
         double silent_duration_;
     };
@@ -502,7 +518,7 @@ namespace av {
             int found = 0;
             for (unsigned i = 0; i < fmt_ctx_->nb_streams; ++i) {
                 if (fmt_ctx_->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && found++ == n) {
-                    return std::make_unique<AVAudioStream>(fmt_ctx_->streams[i], fmt_ctx_);
+                    return std::make_unique<AVAudioStream>(fmt_ctx_);
                 }
             }
             // No audio stream found – synthesise silence for the video duration.
@@ -597,8 +613,6 @@ namespace av {
             return std::unique_ptr<AVAudioStream>(new AVAudioStream());
         }
         std::vector<uint8_t> encoded_bytes() const { return {}; }
-        bool is_silent() const { return true; }
-        int index() const { return -1; }
     };
 } // namespace av
 

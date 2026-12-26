@@ -1,6 +1,7 @@
 #include "texture.h"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <condition_variable>
@@ -54,6 +55,18 @@ namespace {
 
     inline double json_member(const Value& o, const char* key, double fallback) {
         return o.HasMember(key) ? json_number(o[key], fallback) : fallback;
+    }
+
+    inline bool is_crop(const Value& v) {
+        return v.IsArray() && v.Size() >= 4 && v[0].IsNumber() && v[1].IsNumber() && v[2].IsNumber() && v[3].IsNumber();
+    }
+
+    Document read_texture_json(const fs::path& folder) {
+        Document doc = read_json_file(folder / "texture.json");
+        if (!doc.IsObject()) {
+            throw std::runtime_error("texture.json is not an object");
+        }
+        return doc;
     }
 
 } // namespace
@@ -258,17 +271,21 @@ BaseAnimation* TextureWrapper::get_animation(const int id, bool is_copy) {
         throw std::runtime_error("Unable to find animation: " + std::to_string(id));
     }
 
-    auto& anim = screen_it->second[id];
     if (!is_copy) {
-        return anim.get();
+        return screen_it->second[id].get();
     }
+    // Note: Returning raw pointer from unique_ptr requires careful management
+    copied_animations.push_back(copy_animation(id));
+    return copied_animations.back().get();
+}
+
+std::unique_ptr<BaseAnimation> TextureWrapper::copy_animation(const int id) {
+    const BaseAnimation* anim = get_animation(id);
     auto new_anim = anim->copy();
     if (anim->isStarted()) {
         new_anim->start();
     }
-    // Note: Returning raw pointer from unique_ptr requires careful management
-    copied_animations.push_back(std::move(new_anim));
-    return copied_animations.back().get();
+    return new_anim;
 }
 
 BaseAnimation* TextureWrapper::get_animation(const int id, const std::string& screen_name) {
@@ -331,7 +348,7 @@ void TextureWrapper::read_tex_obj_data(const Value& tex_mapping, TextureObject* 
             const Value& first_mapping = tex_mapping[0];
             for (SizeType j = 0; j < first_mapping["crop"].Size(); j++) {
                 const Value& crop = first_mapping["crop"][j];
-                if (!crop.IsArray() || crop.Size() < 4) {
+                if (!is_crop(crop)) {
                     spdlog::error("Invalid crop entry {} for texture {}", j, tex_obj->name);
                     continue;
                 }
@@ -353,6 +370,10 @@ void TextureWrapper::read_tex_obj_data(const Value& tex_mapping, TextureObject* 
 
         for (SizeType i = 0; i < tex_mapping.Size(); i++) {
             const Value& mapping = tex_mapping[i];
+            if (!mapping.IsObject()) {
+                spdlog::error("Invalid entry {} for texture {}", i, tex_obj->name);
+                continue;
+            }
 
             int x = static_cast<int>(json_member(mapping, "x", 0) * scale);
             int y = static_cast<int>(json_member(mapping, "y", 0) * scale);
@@ -380,7 +401,7 @@ void TextureWrapper::read_tex_obj_data(const Value& tex_mapping, TextureObject* 
             std::vector<Rect> crops;
             for (SizeType j = 0; j < tex_mapping["crop"].Size(); j++) {
                 const Value& crop = tex_mapping["crop"][j];
-                if (!crop.IsArray() || crop.Size() < 4) {
+                if (!is_crop(crop)) {
                     spdlog::error("Invalid crop entry {} for texture {}", j, tex_obj->name);
                     continue;
                 }
@@ -432,14 +453,24 @@ bool TextureWrapper::read_screen_animations(const std::string& screen_name, Docu
                 v.SetDouble(v.GetDouble() * scale);
             }
         };
+        auto scale_distance = [&scale_number](Value& v) {
+            Value* number = &v;
+            while (number->IsObject() && number->HasMember("init_val")) {
+                number = &(*number)["init_val"];
+            }
+            scale_number(*number);
+        };
         if (out.IsArray()) {
             for (SizeType k = 0; k < out.Size(); k++) {
-                Value& anim = out[k];
-                if (anim.HasMember("total_distance") && !anim["total_distance"].IsObject()) {
-                    scale_number(anim["total_distance"]);
+                if (!out[k].IsObject()) {
+                    continue;
                 }
-                if (anim.HasMember("start_position") && !anim["start_position"].IsObject()) {
-                    scale_number(anim["start_position"]);
+                Value& anim = out[k];
+                if (anim.HasMember("total_distance")) {
+                    scale_distance(anim["total_distance"]);
+                }
+                if (anim.HasMember("start_position")) {
+                    scale_distance(anim["start_position"]);
                 }
                 if (anim.HasMember("waypoints") && anim["waypoints"].IsArray()) {
                     for (auto& wp : anim["waypoints"].GetArray()) {
@@ -571,11 +602,20 @@ private:
     }
 };
 
+bool is_picture_name(const fs::path& file) {
+    if (file.filename().string().starts_with('.')) {
+        return false;
+    }
+    std::string ext = file.extension().string();
+    std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp";
+}
+
 std::vector<fs::path> sorted_frames(DirIndex& dirs, const fs::path& dir) {
     std::vector<fs::path> frames;
     if (const auto* entries = dirs.list(dir)) {
         for (const DirIndex::Entry& entry : *entries) {
-            if (!entry.is_dir) {
+            if (!entry.is_dir && is_picture_name(entry.path)) {
                 frames.push_back(entry.path);
             }
         }
@@ -601,7 +641,7 @@ std::vector<fs::path> sorted_frames(DirIndex& dirs, const fs::path& dir) {
 std::unordered_set<std::string> overridden_names(DirIndex& dirs, const fs::path& child_folder) {
     std::unordered_set<std::string> names;
     try {
-        auto cfg = read_json_file(child_folder / "texture.json");
+        auto cfg = read_texture_json(child_folder);
         for (auto& m : cfg.GetObject()) {
             std::string n = m.name.GetString();
             if (dirs.is_dir(child_folder, n) || dirs.exists(child_folder, n + ".png")) {
@@ -634,7 +674,12 @@ public:
         unsigned hw = std::thread::hardware_concurrency();
         size_t workers = std::min<size_t>(items.size(), std::clamp<unsigned>(hw ? hw - 1 : 3, 1, 16));
         for (size_t w = 0; w < workers; ++w) {
-            pool.emplace_back([this] { work(); });
+            try {
+                pool.emplace_back([this] { work(); });
+            } catch (const std::system_error& e) {
+                spdlog::warn("Texture prefetch: only {} of {} threads started: {}", w, workers, e.what());
+                break;
+            }
         }
     }
 
@@ -822,7 +867,7 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
         }
 
         try {
-            auto tex_config = read_json_file(tex_json);
+            auto tex_config = read_texture_json(folder);
             auto& cache = tex_object_cache();
 
             std::vector<PendingTex> pending;
@@ -871,6 +916,9 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
 
                 if (!file_override && dirs.is_dir(folder, tex_name)) {
                     auto frames = sorted_frames(dirs, tex_dir);
+                    if (frames.empty()) {
+                        spdlog::error("No pictures for texture {} in {}", tex_name, tex_dir.string());
+                    }
                     size_t first = files.size();
                     for (const auto& frame : frames) {
                         push_file(frame);
@@ -1158,8 +1206,6 @@ void TextureWrapper::load_screen_textures(const std::string& screen_name, std::s
     spdlog::info("Screen textures loaded for: {}", screen_name);
 }
 
-// One group per subset: the PNGs load_folder will need (frame folders included). A file shared by
-// several keys through "file" is decoded once.
 void TextureWrapper::prefetch_groups(const std::string& screen_name, const std::vector<std::string>& subsets,
                                      std::vector<std::vector<fs::path>>& groups,
                                      std::unordered_set<std::string>& border_keys) {
@@ -1170,6 +1216,12 @@ void TextureWrapper::prefetch_groups(const std::string& screen_name, const std::
 
     groups.assign(subsets.size(), {});
     for (size_t g = 0; g < subsets.size(); ++g) {
+        auto add = [&group = groups[g]](const fs::path& file) {
+            if (!gpu_asset_cache().get(file.string())) {
+                group.push_back(file);
+            }
+        };
+        std::unordered_set<std::string> claimed;
         for (const fs::path& root : roots) {
             const fs::path dir = root / screen_name / subsets[g];
             if (!dirs.is_file(dir, "texture.json")) {
@@ -1177,44 +1229,34 @@ void TextureWrapper::prefetch_groups(const std::string& screen_name, const std::
             }
 
             try {
-                auto cfg = read_json_file(dir / "texture.json");
+                auto cfg = read_texture_json(dir);
                 for (auto& m : cfg.GetObject()) {
-                    if (!m.value.IsObject() || m.value.HasMember("x2") || m.value.HasMember("crop")) {
-                        continue;
-                    }
-                    const bool file_override = m.value.HasMember("file") && m.value["file"].IsString();
                     const std::string name = m.name.GetString();
-                    if (!file_override && dirs.is_dir(dir, name)) {
+                    if (claimed.contains(name)) {
                         continue;
                     }
-                    border_keys.insert(ImagePrefetch::image_key(
-                        dir / (file_override ? std::string(m.value["file"].GetString()) : name + ".png")));
+                    const bool file_override =
+                        m.value.IsObject() && m.value.HasMember("file") && m.value["file"].IsString();
+                    if (!file_override && dirs.is_dir(dir, name)) {
+                        for (const fs::path& frame : sorted_frames(dirs, dir / name)) {
+                            add(frame);
+                        }
+                        continue;
+                    }
+                    const fs::path file =
+                        dir / (file_override ? std::string(m.value["file"].GetString()) : name + ".png");
+                    if (!dirs.exists(file.parent_path(), file.filename())) {
+                        continue;
+                    }
+                    add(file);
+                    if (m.value.IsObject() && !m.value.HasMember("x2") && !m.value.HasMember("crop")) {
+                        border_keys.insert(ImagePrefetch::image_key(file));
+                    }
                 }
             } catch (const std::exception&) {
             }
-            const auto* entries = dirs.list(dir);
-            if (!entries) {
-                continue;
-            }
-            for (const DirIndex::Entry& entry : *entries) {
-                const fs::path& p = entry.path;
-                if (entry.is_dir) {
-                    if (const auto* frames = dirs.list(p)) {
-                        for (const DirIndex::Entry& frame : *frames) {
-                            if (!frame.is_dir && frame.path.extension() == ".png") {
-                                if (gpu_asset_cache().get(frame.path.string())) {
-                                    continue;
-                                }
-                                groups[g].push_back(frame.path);
-                            }
-                        }
-                    }
-                } else if (p.extension() == ".png") {
-                    if (gpu_asset_cache().get(p.string())) {
-                        continue;
-                    }
-                    groups[g].push_back(p);
-                }
+            if (roots.size() > 1) {
+                claimed.merge(overridden_names(dirs, dir));
             }
         }
     }
@@ -1258,10 +1300,6 @@ void TextureWrapper::load_folders(const std::string& screen_name, const std::vec
         load_folder(screen_name, pending[g]);
         prefetch.finish_group(g);
     }
-}
-
-void TextureWrapper::clear_screen(const Color& color) {
-    clear_background(color);
 }
 
 std::vector<std::string> TextureWrapper::language_variants(const std::string& name) const {
@@ -1339,7 +1377,7 @@ void TextureWrapper::draw_texture(TextureObject* tex_obj, const DrawTextureParam
         } catch (const std::out_of_range& e) {
             spdlog::error("Frame index out of range for texture {}", tex_obj->name);
             spdlog::error("Frame index: {}, Number of frames: {}", params.frame, tex_obj->crop_data->size());
-            throw;
+            return;
         }
     } else {
         const float width = static_cast<float>(tex_obj->width);
@@ -1377,7 +1415,7 @@ void TextureWrapper::draw_texture(TextureObject* tex_obj, const DrawTextureParam
     if (debug_log_draws) {
         debug_draw_log.push_back({.name = tex_obj->name,
                                   .rect = dest_rect,
-                                  .tex_obj = tex_obj,
+                                  .tex_obj = tex_obj->weak_from_this(),
                                   .index = params.index,
                                   .offset_x = params.x,
                                   .offset_y = params.y,
@@ -1397,6 +1435,8 @@ void TextureWrapper::draw_texture(TextureObject* tex_obj, const DrawTextureParam
             return;
         }
         draw_texture_pro(*frame_tex, source_rect, dest_rect, params.origin, params.rotation, final_color);
+    } else {
+        spdlog::error("Frame {} out of range for texture {}", params.frame, tex_obj->name);
     }
 }
 

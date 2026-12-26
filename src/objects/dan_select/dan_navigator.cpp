@@ -9,7 +9,6 @@
 #include "../../libs/optional/gen3.h"
 #include "../../libs/optional/gen4.h"
 #endif
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -378,14 +377,6 @@ std::unique_ptr<DanBox> DanNavigator::make_box(const DanBoxData& d) {
     return box;
 }
 
-std::unique_ptr<DanBox> DanNavigator::load_dan_box(const fs::path& json_path) {
-    auto d = load_dan_box_data(json_path);
-    if (!d) {
-        return nullptr;
-    }
-    return make_box(*d);
-}
-
 void DanNavigator::collect_dan_jsons(const fs::path& root_path, std::vector<fs::path>& out) {
     if (root_path.empty()) {
         spdlog::warn("DanNavigator: skipping an empty dan root path");
@@ -438,20 +429,27 @@ std::vector<DanBoxData> DanNavigator::load_dan_jsons(const std::vector<fs::path>
     unsigned pool_size = std::max(2u, std::thread::hardware_concurrency() / 2);
     std::vector<std::thread> pool;
     pool.reserve(pool_size);
-    for (unsigned t = 0; t < pool_size; t++) {
-        pool.emplace_back([&] {
-            for (;;) {
-                size_t i = cursor.fetch_add(1);
-                if (i >= jsons.size() || scan_abort.load()) {
-                    break;
-                }
-                try {
-                    loaded[i] = load_dan_box_data(jsons[i]);
-                } catch (const std::exception& ex) {
-                    spdlog::warn("DanNavigator: failed to load {}: {}", jsons[i].string(), ex.what());
-                }
+    const auto load_courses = [&] {
+        for (;;) {
+            size_t i = cursor.fetch_add(1);
+            if (i >= jsons.size() || scan_abort.load()) {
+                break;
             }
-        });
+            try {
+                loaded[i] = load_dan_box_data(jsons[i]);
+            } catch (const std::exception& ex) {
+                spdlog::warn("DanNavigator: failed to load {}: {}", jsons[i].string(), ex.what());
+            }
+        }
+    };
+    for (unsigned t = 0; t < pool_size; t++) {
+        try {
+            pool.emplace_back(load_courses);
+        } catch (const std::system_error& e) {
+            spdlog::warn("DanNavigator: only {} of {} threads started: {}", t, pool_size, e.what());
+            load_courses();
+            break;
+        }
     }
     for (std::thread& worker : pool) {
         worker.join();
@@ -514,24 +512,6 @@ std::vector<DanBoxData> DanNavigator::scan_roots(const std::vector<fs::path>& ro
     std::scoped_lock lock(cache_mutex);
     cache[roots] = Cached{std::move(signature), library, language, data};
     return data;
-}
-
-int DanNavigator::scan_root_data(const fs::path& root_path, std::vector<DanBoxData>& out) {
-    std::vector<DanBoxData> data = scan_roots({root_path});
-    int added = static_cast<int>(data.size());
-    for (DanBoxData& d : data) {
-        out.push_back(std::move(d));
-    }
-    return added;
-}
-
-int DanNavigator::scan_root(const fs::path& root_path) {
-    std::vector<DanBoxData> data;
-    int added = scan_root_data(root_path, data);
-    for (const DanBoxData& d : data) {
-        boxes.push_back(make_box(d));
-    }
-    return added;
 }
 
 std::vector<DanBoxData> DanNavigator::scan_all_data(const std::vector<fs::path>& song_paths) {
@@ -691,14 +671,6 @@ DanNavigator::~DanNavigator() {
     abort_init();
 }
 
-void DanNavigator::init(const std::vector<fs::path>& song_paths) {
-    begin_init(song_paths);
-    while (scan_thread.joinable() && !scan_done.load()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    poll_init();
-}
-
 void DanNavigator::set_positions(bool init, float duration) {
     int n = static_cast<int>(boxes.size());
     if (n == 0) {
@@ -830,7 +802,7 @@ void DanNavigator::load_paint_surface() {
     }
     sol::state& lua = *script_manager.lua;
     if (!lua["DanSelect"].valid()) {
-        auto r = lua.script_file(script_manager.get_lua_script_path("dan_select"));
+        auto r = lua.script_file(script_manager.get_lua_script_path("dan_select"), sol::script_pass_on_error);
         if (!r.valid()) {
             sol::error err = r;
             spdlog::error("dan_select.lua load error: {}", err.what());
@@ -849,6 +821,10 @@ void DanNavigator::load_paint_surface() {
     if (!res.valid()) {
         sol::error err = res;
         spdlog::error("DanSelect.new error: {}", err.what());
+        return;
+    }
+    if (res.get_type() != sol::type::table) {
+        spdlog::error("DanSelect.new did not return a table");
         return;
     }
     lua_paint = res;

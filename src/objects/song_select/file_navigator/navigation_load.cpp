@@ -315,6 +315,12 @@ fs::path resolve_song_entry(const SongIndex& index, const SongListEntry& entry) 
     return final_path;
 }
 
+std::string song_list_title(const TJAMetadata& metadata) {
+    return !metadata.audio_tagged_title.empty()
+               ? metadata.audio_tagged_title
+               : localized_text(metadata.title, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
+}
+
 void NavigationLoad::parse_song_list(const fs::path& path, const BoxDef& box_def, bool inline_mode) {
     auto snapshot = read_song_list_snapshot(path);
     const auto& entries = snapshot.entries;
@@ -345,15 +351,12 @@ void NavigationLoad::parse_song_list(const fs::path& path, const BoxDef& box_def
         }
 
         SongParser parser = take_parser(preparsed, final_path);
-        const auto& titles = parser.metadata.title;
         const auto& subtitles = parser.metadata.subtitle;
-        const std::string title = !parser.metadata.audio_tagged_title.empty()
-                                      ? parser.metadata.audio_tagged_title
-                                      : localized_text(titles, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
+        const std::string title = song_list_title(parser.metadata);
         const std::string subtitle = localized_text(subtitles, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
         const std::string correct_hash = scores_manager.get_single_hash(final_path);
         out_entries.push_back({correct_hash, title, subtitle});
-        needs_rewrite |= entry.hash != correct_hash || entry.title != title || entry.subtitle != subtitle;
+        needs_rewrite |= entry.hash != correct_hash || entry.key() != out_entries.back().key();
 
         auto box = make_song_box(final_path, box_def, std::move(parser));
         box->preserve_order = true;
@@ -540,7 +543,14 @@ void NavigationLoad::load_current_directory_async(const fs::path& path) {
                     }
                     OsuParser title_parser = OsuParser(it->path());
                     title_parser.get_metadata();
-                    osu_box_def.name = title_parser.metadata.title[language];
+                    const auto& titles = title_parser.metadata.title;
+                    osu_box_def.name = localized_text(titles, language, LocalizedTextFallback::ENGLISH_OR_FIRST);
+                    if (osu_box_def.name.empty()) {
+                        osu_box_def.name = localized_text(titles, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
+                    }
+                    if (osu_box_def.name.empty()) {
+                        osu_box_def.name = curr_path.filename().string();
+                    }
                     std::unique_ptr<PreparedFolder> osu_folder =
                         std::make_unique<PreparedFolder>(curr_path, osu_box_def);
                     osu_folder->is_osu_folder = true;
@@ -1590,6 +1600,10 @@ PreparedSong::PreparedSong(const fs::path& path, BoxDef def, SongParser parser)
 
     if (generated_hashes) {
         scores_manager.add_path_binding(path, hashes);
+    }
+
+    if (std::holds_alternative<TJAParser>(this->parser.impl)) {
+        this->parser.impl = TJAParser{};
     }
 }
 

@@ -34,6 +34,7 @@ struct SongListEntry {
     std::string title;
     std::string subtitle;
     bool operator==(const SongListEntry&) const = default;
+    std::string key() const { return title + "|" + subtitle; }
 };
 
 struct SongListSnapshot {
@@ -71,10 +72,6 @@ void set_skin_graphics_path(const fs::path& graphics_path);
 // skin roots of every ancestor of the current skin, nearest first (empty without a parent)
 std::vector<fs::path> skin_ancestor_roots();
 
-bool skin_has_parent();
-
-fs::path parent_skin_root();
-
 fs::path resolve_skin_path(const fs::path& relative_path);
 
 struct ScannedFolderState {
@@ -85,3 +82,4 @@ struct ScannedFolderState {
 // Chart and navigation metadata paths from the completed scan; nullopt outside its roots.
 std::optional<std::vector<std::filesystem::path>> get_scanned_song_entries(const std::filesystem::path& directory);
 std::optional<ScannedFolderState> get_scanned_folder_state(const std::filesystem::path& directory);
+void forget_scanned_song_files();

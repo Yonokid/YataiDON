@@ -2,7 +2,7 @@
 
 namespace http {
 
-    Response get(const std::string&, int) {
+    Response get(const std::string&, int, int) {
         return {};
     }
 

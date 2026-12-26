@@ -51,7 +51,9 @@ private:
     float pos_y = 0.0f;
     sol::protected_function fn_is_ready;
 
+    static constexpr int VISIBLE_ICONS = 5;
     std::vector<Texture> costume_icons;
+    std::vector<fs::path> costume_icon_paths;
     std::vector<int> costume_ids;
     std::unordered_map<int, std::string> costume_names;
 
@@ -72,6 +74,7 @@ private:
     double icon_scroll_start = 0.0;
 
     void load_costume_icons(const std::string& subdir, const std::string& json_key);
+    void load_visible_icons();
 
     std::optional<int> preset_cos_id;
     int preset_seq = 0;

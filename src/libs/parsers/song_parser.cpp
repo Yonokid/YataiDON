@@ -74,10 +74,6 @@ SongParser::notes_to_position(int diff) {
     return std::visit([diff](auto& p) { return p.notes_to_position(diff); }, impl);
 }
 
-std::string SongParser::get_song_hash() {
-    return std::visit([](auto& p) { return p.get_song_hash(); }, impl);
-}
-
 std::string SongParser::get_diff_hash(int difficulty) {
     return std::visit([difficulty](auto& p) { return p.get_diff_hash(difficulty); }, impl);
 }

@@ -33,7 +33,7 @@ if(EMSCRIPTEN)
 endif()
 
 include(FetchContent)
-if(IOS OR ANDROID)
+if(IOS OR ANDROID OR EMSCRIPTEN)
   # Cross builds cannot share dependency binaries with the host trees in .cmake-deps.
   set(FETCHCONTENT_BASE_DIR "${CMAKE_BINARY_DIR}/_deps" CACHE PATH "Dependency build directory")
 else()

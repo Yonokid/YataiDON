@@ -142,6 +142,7 @@ BoxDef cached_navigation_box_def(std::unordered_map<std::string, BoxDef>& cache,
                                  const std::string& language);
 
 fs::path resolve_song_entry(const SongIndex& index, const SongListEntry& entry);
+std::string song_list_title(const TJAMetadata& metadata);
 // Songs in the folders around a collection box: their charts and song_list.txt entries, at any
 // depth. nullopt when the box sits at a root, where that is the whole library.
 std::optional<std::set<fs::path>> surrounding_songs(const fs::path& path, const std::vector<fs::path>& roots,

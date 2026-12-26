@@ -139,8 +139,11 @@ void OnboardingScreen::cycle_language() {
 void OnboardingScreen::begin_download() {
     error.clear();
     if (std::ranges::none_of(selected, [](bool b) { return b; })) {
-        error = "Select at least one skin";
-        return;
+        const fs::path& current = global_data.config->paths.skin;
+        if (index_of(current.string()) >= 0 || !fs::exists(fs::path("Skins") / current / "Graphics")) {
+            error = "Select at least one skin";
+            return;
+        }
     }
     if (!Updater::available()) {
         for (int i = 0; i < kSkinCount; ++i) {

@@ -55,7 +55,6 @@ void PracticeGameScreen::init_practice_textures() {
     t_tempo_rate = tex.get_texture("practice/tempo_rate");
     t_tempo_dot = tex.get_texture("practice/tempo_dot");
     t_tempo_dot_on = tex.get_texture("practice/tempo_dot_on");
-    t_skip_l_kat_off = tex.get_texture("practice/skip_l_kat_off");
     t_skip_r_kat_off = tex.get_texture("practice/skip_r_kat_off");
     t_menu_arrow = tex.get_texture("practice/menu_arrow");
     t_menu_decide = tex.get_texture("practice/menu_decide");
@@ -267,14 +266,12 @@ void PracticeGameScreen::pause_practice() {
         return;
     }
 
-    double first_bar_time = bars[0].hit_ms;
     int nearest_bar_index = 0;
     double min_distance = std::numeric_limits<double>::infinity();
 
     for (std::size_t i = 0; i < bars.size(); ++i) {
         const auto& bar = bars[i];
-        const double bar_relative_time = bar.hit_ms - first_bar_time;
-        const double distance = std::abs(bar_relative_time - clock.position());
+        const double distance = std::abs(bar.hit_ms - clock.position());
 
         if (distance < min_distance) {
             min_distance = distance;
@@ -298,9 +295,8 @@ void PracticeGameScreen::resume_practice() {
         int previous_bar_index =
             std::clamp(resume_bar_index - global_data.config->general.practice_mode_bar_delay, 0, resume_bar_index);
 
-        double first_bar_time = bars[0].hit_ms;
-        double resume_time = bars[resume_bar_index].hit_ms - first_bar_time + start_delay;
-        double start_time = bars[previous_bar_index].hit_ms - first_bar_time + start_delay;
+        double resume_time = bars[resume_bar_index].hit_ms;
+        double start_time = bars[previous_bar_index].hit_ms;
 
         if (practice_player) {
             practice_player->seek_to(resume_time);
@@ -933,11 +929,19 @@ Color PracticeGameScreen::moji_judgment_color(int note_index) const {
     return Color::WHITE;
 }
 
+bool PracticeGameScreen::scrobble_in_view(float from, float to) const {
+    const float margin = 4.0f * t_notes_9->width;
+    return !(std::max(from, to) < -margin || std::min(from, to) > tex.screen_width + margin);
+}
+
 void PracticeGameScreen::draw_bar_scrobble(const Note& bar, double current_ms) const {
     if (!bar.display) {
         return;
     }
     float x = get_scrobble_position_x(bar, current_ms);
+    if (!scrobble_in_view(x, x)) {
+        return;
+    }
     float y_off =
         static_cast<float>((bar.hit_ms - current_ms) * (bar.bpm / 240000.0f * bar.scroll_y * scroll_distance()));
     float angle = (y_off != 0) ? std::atan2(bar.scroll_y, bar.scroll_x) * 180.0f / std::numbers::pi_v<float> : 0.0f;
@@ -958,6 +962,9 @@ void PracticeGameScreen::draw_drumroll_scrobble(const Note& head, double current
         return;
     }
     float end_pos = get_scrobble_position_x(*tail, current_ms);
+    if (!scrobble_in_view(start_pos, end_pos)) {
+        return;
+    }
     float length = end_pos - start_pos;
     bool is_big = (head.type == NoteType::ROLL_HEAD_L);
     int color_val = head.color.value_or(255);
@@ -1002,6 +1009,9 @@ void PracticeGameScreen::draw_balloon_scrobble(const Note& head, double current_
     } else {
         position = start_pos;
     }
+    if (!scrobble_in_view(position, position)) {
+        return;
+    }
     if (head.display) {
         TextureObject* head_tex = t_notes[static_cast<int>(head.type)];
         tex.draw_texture(head_tex, {.x = position - offset - t_notes_9->width / 2.0f, .y = y_pos});
@@ -1033,14 +1043,17 @@ void PracticeGameScreen::draw_notes_scrobble(double current_ms) const {
         } else if (note.type == NoteType::BALLOON_HEAD || note.type == NoteType::KUSUDAMA) {
             draw_balloon_scrobble(note, current_ms);
         } else {
+            const float x = get_scrobble_position_x(note, current_ms);
+            if (!scrobble_in_view(x, x)) {
+                continue;
+            }
             if (note.display) {
-                float x = get_scrobble_position_x(note, current_ms);
                 TextureObject* note_tex = t_notes[static_cast<int>(note.type)];
                 tex.draw_texture(note_tex, {.center = true,
                                             .x = x - t_notes_9->width / 2.0f,
                                             .y = tex.get_skin_config(SC::GAME_NOTES)->y + y});
             }
-            float moji_x = get_scrobble_position_x(note, current_ms) - t_moji->width / 2.0f;
+            float moji_x = x - t_moji->width / 2.0f;
             tex.draw_texture(t_moji, {.color = moji_judgment_color(note.index),
                                       .frame = note.moji,
                                       .x = moji_x,
@@ -1069,6 +1082,9 @@ void PracticeGameScreen::draw_notes_scrobble(double current_ms) const {
                     x = JudgePos::X;
                 }
                 x -= tex.get_skin_config(SC::GAME_BALLOON_OFFSET)->x;
+            }
+            if (!scrobble_in_view(x, x)) {
+                continue;
             }
             draw_renda_marker(x, note_cy, *hits, balloon ? note.count.value_or(0) : 0);
         }
@@ -1185,7 +1201,7 @@ void PracticeGameScreen::draw() {
     }
     float progress;
     if (clock.is_paused() && !bars.empty()) {
-        double raw = scrobble_time + scrobble_move->attribute - bars[0].hit_ms;
+        double raw = std::max(0.0, scrobble_time + scrobble_move->attribute);
         progress = (players.empty() || players[0]->end_time <= 0) ? 0.0f : std::min(raw / players[0]->end_time, 1.0);
     } else {
         progress = players.empty() ? 0.0f : std::min(clock.position() / players[0]->end_time, 1.0);
@@ -1198,17 +1214,16 @@ void PracticeGameScreen::draw() {
     }
 
     if (!bars.empty()) {
-        double first_bar_time = bars[0].hit_ms;
         double total_time = players.empty() ? 1.0 : players[0]->end_time;
         for (double marker : markers) {
-            float mx = static_cast<float>((marker - first_bar_time) / total_time) * bar_width;
+            float mx = static_cast<float>(marker / total_time) * bar_width;
             tex.draw_texture(t_gogo_marker, {.x = mx});
         }
         for (int b : jump_bars) {
             if (b < 0 || b >= std::ssize(bars)) {
                 continue;
             }
-            float jx = static_cast<float>((bars[b].hit_ms - first_bar_time) / total_time) * bar_width;
+            float jx = static_cast<float>(bars[b].hit_ms / total_time) * bar_width;
             tex.draw_texture(t_jump_point_progress, {.x = jx});
         }
     }
@@ -1219,9 +1234,8 @@ void PracticeGameScreen::draw() {
             current_bar = scrobble_index + 1;
         } else {
             current_bar = 0;
-            double first_bar_time = bars[0].hit_ms;
             for (int i = 0; i < std::ssize(bars); i++) {
-                if (bars[i].hit_ms - first_bar_time <= clock.position()) {
+                if (bars[i].hit_ms <= clock.position()) {
                     current_bar = i + 1;
                 } else {
                     break;
@@ -1295,12 +1309,10 @@ static float ease_out(double p) {
 }
 
 void PracticeGameScreen::draw_skip_buttons(int player_idx, bool clamp) const {
-    bool l_off = false;
     bool r_off = clamp && at_last_bar();
-    tex.draw_texture(l_off ? t_skip_l_kat_off : t_skip_l_kat,
-                     {.scale = skip_l_kat_anim ? static_cast<float>(skip_l_kat_anim->attribute) : 1.0f,
-                      .center = true,
-                      .index = player_idx * 2});
+    tex.draw_texture(t_skip_l_kat, {.scale = skip_l_kat_anim ? static_cast<float>(skip_l_kat_anim->attribute) : 1.0f,
+                                    .center = true,
+                                    .index = player_idx * 2});
     tex.draw_texture(r_off ? t_skip_r_kat_off : t_skip_r_kat,
                      {.scale = skip_r_kat_anim ? static_cast<float>(skip_r_kat_anim->attribute) : 1.0f,
                       .center = true,

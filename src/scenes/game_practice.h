@@ -86,9 +86,6 @@ public:
     std::optional<Screens> update() override;
     void draw() override;
 
-    // Check if practice mode is currently paused
-    bool is_paused() const { return clock.is_paused(); }
-
     // Pointer input for the pause menu; the on-screen buttons go through take_click()
     std::optional<Screens> handle_mouse_input();
 
@@ -195,7 +192,6 @@ private:
     TextureObject* t_tempo_rate = nullptr;
     TextureObject* t_tempo_dot = nullptr;
     TextureObject* t_tempo_dot_on = nullptr;
-    TextureObject* t_skip_l_kat_off = nullptr;
     TextureObject* t_skip_r_kat_off = nullptr;
     TextureObject* t_menu_arrow = nullptr;
     TextureObject* t_menu_decide = nullptr;
@@ -233,6 +229,7 @@ private:
     bool at_last_bar() const { return scrobble_index >= std::ssize(bars) - 1; }
 
     float get_scrobble_position_x(const Note& note, double current_ms) const;
+    bool scrobble_in_view(float from, float to) const;
     Color moji_judgment_color(int note_index) const;
     void draw_bar_scrobble(const Note& bar, double current_ms) const;
     void draw_drumroll_scrobble(const Note& head, double current_ms) const;

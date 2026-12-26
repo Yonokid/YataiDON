@@ -1,0 +1,68 @@
+diff --git a/src/rmodels.c b/src/rmodels.c
+index 9f35b59..107ffc6 100644
+--- a/src/rmodels.c
++++ b/src/rmodels.c
+@@ -6437,7 +6437,8 @@ static Model LoadGLTF(const char *fileName)
+ }
+
+ // Get interpolated pose for bone sampler at a specific time. Returns true on success
+-static bool GetPoseAtTimeGLTF(cgltf_interpolation_type interpolationType, cgltf_accessor *input, cgltf_accessor *output, float time, void *data)
++// cursor: interval found by the previous call for this channel; callers ask for rising times, so the search goes on from there
++static bool GetPoseAtTimeGLTF(cgltf_interpolation_type interpolationType, cgltf_accessor *input, cgltf_accessor *output, float time, int *cursor, void *data)
+ {
+     if (interpolationType >= cgltf_interpolation_type_max_enum) return false;
+
+@@ -6447,7 +6448,7 @@ static bool GetPoseAtTimeGLTF(cgltf_interpolation_type interpolationType, cgltf_
+     int keyframe = 0;       // Defaults to first pose
+     bool found = false;
+
+-    for (int i = 0; i < (int)input->count - 1; i++)
++    for (int i = *cursor; i < (int)input->count - 1; i++)
+     {
+         cgltf_bool r1 = cgltf_accessor_read_float(input, i, &tstart, 1);
+         if (!r1) return false;
+@@ -6458,6 +6459,7 @@ static bool GetPoseAtTimeGLTF(cgltf_interpolation_type interpolationType, cgltf_
+         if ((tstart <= time) && (time < tend))
+         {
+             keyframe = i;
++            *cursor = i;
+             found = true;
+             break;
+         }
+@@ -6686,6 +6688,9 @@ static ModelAnimation *LoadModelAnimationsGLTF(const char *fileName, int *animCo
+                     cgltf_animation_channel *translate;
+                     cgltf_animation_channel *rotate;
+                     cgltf_animation_channel *scale;
++                    int translateCursor;
++                    int rotateCursor;
++                    int scaleCursor;
+                 };
+
+                 struct Channels *boneChannels = (struct Channels *)RL_CALLOC(animations[a].boneCount, sizeof(struct Channels));
+@@ -6758,7 +6763,7 @@ static ModelAnimation *LoadModelAnimationsGLTF(const char *fileName, int *animCo
+
+                         if (boneChannels[k].translate)
+                         {
+-                            if (!GetPoseAtTimeGLTF(boneChannels[k].translate->sampler->interpolation, boneChannels[k].translate->sampler->input, boneChannels[k].translate->sampler->output, time, &translation))
++                            if (!GetPoseAtTimeGLTF(boneChannels[k].translate->sampler->interpolation, boneChannels[k].translate->sampler->input, boneChannels[k].translate->sampler->output, time, &boneChannels[k].translateCursor, &translation))
+                             {
+                                 TRACELOG(LOG_INFO, "MODEL: [%s] Failed to load translate pose data for bone %s", fileName, bones[k].name);
+                             }
+@@ -6766,7 +6771,7 @@ static ModelAnimation *LoadModelAnimationsGLTF(const char *fileName, int *animCo
+
+                         if (boneChannels[k].rotate)
+                         {
+-                            if (!GetPoseAtTimeGLTF(boneChannels[k].rotate->sampler->interpolation, boneChannels[k].rotate->sampler->input, boneChannels[k].rotate->sampler->output, time, &rotation))
++                            if (!GetPoseAtTimeGLTF(boneChannels[k].rotate->sampler->interpolation, boneChannels[k].rotate->sampler->input, boneChannels[k].rotate->sampler->output, time, &boneChannels[k].rotateCursor, &rotation))
+                             {
+                                 TRACELOG(LOG_INFO, "MODEL: [%s] Failed to load rotate pose data for bone %s", fileName, bones[k].name);
+                             }
+@@ -6774,7 +6779,7 @@ static ModelAnimation *LoadModelAnimationsGLTF(const char *fileName, int *animCo
+
+                         if (boneChannels[k].scale)
+                         {
+-                            if (!GetPoseAtTimeGLTF(boneChannels[k].scale->sampler->interpolation, boneChannels[k].scale->sampler->input, boneChannels[k].scale->sampler->output, time, &scale))
++                            if (!GetPoseAtTimeGLTF(boneChannels[k].scale->sampler->interpolation, boneChannels[k].scale->sampler->input, boneChannels[k].scale->sampler->output, time, &boneChannels[k].scaleCursor, &scale))
+                             {
+                                 TRACELOG(LOG_INFO, "MODEL: [%s] Failed to load scale pose data for bone %s", fileName, bones[k].name);
+                             }

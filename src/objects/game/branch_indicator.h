@@ -16,11 +16,11 @@ public:
 
 private:
     BranchDifficulty diff_2{BranchDifficulty::NORMAL};
-    MoveAnimation* diff_down;
-    MoveAnimation* diff_up;
-    FadeAnimation* diff_fade;
-    FadeAnimation* level_fade;
-    TextureResizeAnimation* level_scale;
+    std::unique_ptr<MoveAnimation> diff_down;
+    std::unique_ptr<MoveAnimation> diff_up;
+    std::unique_ptr<FadeAnimation> diff_fade;
+    std::unique_ptr<FadeAnimation> level_fade;
+    std::unique_ptr<TextureResizeAnimation> level_scale;
     Direction direction{Direction::UP};
     TextureObject* t_expert_bg = nullptr;
     TextureObject* t_master_bg = nullptr;

@@ -60,10 +60,23 @@ namespace {
     constexpr int SEND_STALL_LIMIT = 2000;
     constexpr auto KEEPALIVE = std::chrono::seconds(5);
 
-    bool send_all(CURL* curl, const std::string& data, unsigned flags) {
+    struct ConnectLimit {
+        std::stop_token stop;
+        std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    };
+
+    int connect_progress(void* data, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+        const auto* limit = static_cast<const ConnectLimit*>(data);
+        return limit->stop.stop_requested() || std::chrono::steady_clock::now() > limit->deadline;
+    }
+
+    bool send_all(CURL* curl, const std::string& data, unsigned flags, const std::stop_token& cancel = {}) {
         size_t offset = 0;
         int stalls = 0;
         do {
+            if (cancel.stop_requested()) {
+                return false;
+            }
             size_t sent = 0;
             CURLcode rc = curl_ws_send(curl, data.data() + offset, data.size() - offset, &sent, 0, flags);
             if (rc == CURLE_AGAIN) {
@@ -78,6 +91,7 @@ namespace {
                 return false;
             }
             offset += sent;
+            stalls = 0;
         } while (offset < data.size());
         return true;
     }
@@ -111,7 +125,12 @@ void OnlineSocket::run(const std::stop_token& stop, const std::string& access_co
     curl_easy_setopt(curl, CURLOPT_CAINFO, ca.c_str());
 #endif
 
+    ConnectLimit limit{stop};
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, connect_progress);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &limit);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
     CURLcode rc = curl_easy_perform(curl);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 1L);
     if (rc != CURLE_OK) {
         spdlog::warn("Online: connect failed ({})", curl_easy_strerror(rc));
     } else {
@@ -119,17 +138,21 @@ void OnlineSocket::run(const std::stop_token& stop, const std::string& access_co
         std::string frame;
         std::vector<char> buffer(64 * 1024);
         bool open = true;
+        std::stop_token cancel = stop;
         auto last_send = std::chrono::steady_clock::now();
         while (open) {
+            // read before the queue is taken, so that nothing sent before close() is left in it
+            const bool closing = stop.stop_requested();
             std::vector<std::string> pending;
             {
                 std::scoped_lock lock(mutex);
                 pending.swap(outbox);
             }
             for (const auto& msg : pending) {
-                if (!(open = send_all(curl, msg, CURLWS_TEXT))) {
+                if (!(open = send_all(curl, msg, CURLWS_TEXT, cancel))) {
                     break;
                 }
+                cancel = {};
             }
             const auto now = std::chrono::steady_clock::now();
             if (!pending.empty()) {
@@ -138,7 +161,7 @@ void OnlineSocket::run(const std::stop_token& stop, const std::string& access_co
                 open = send_all(curl, "", CURLWS_PONG);
                 last_send = now;
             }
-            if (stop.stop_requested()) {
+            if (closing) {
                 break; // queued messages are out first, so a closing finish still lands
             }
 

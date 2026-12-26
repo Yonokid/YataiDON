@@ -95,13 +95,17 @@ public class SplashActivity extends Activity {
     }
 
     private void extractAssetFile(AssetManager assets, String assetPath, File dest) {
+        File part = new File(dest.getPath() + ".part");
         try (InputStream in = assets.open(assetPath);
-             OutputStream out = new FileOutputStream(dest)) {
+             OutputStream out = new FileOutputStream(part)) {
             byte[] buf = new byte[64 * 1024];
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
         } catch (IOException e) {
             Log.e("YataiDON", "Failed to extract asset " + assetPath, e);
+            part.delete();
+            return;
         }
+        if (!part.renameTo(dest)) Log.e("YataiDON", "Failed to rename " + part);
     }
 }

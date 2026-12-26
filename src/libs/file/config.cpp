@@ -439,11 +439,16 @@ void save_config(const Config& config) {
 
     // Paths
     toml::array tja_path_array;
+    online_songs::Manifests manifests = config.paths.song_manifests;
     for (const auto& path : config.paths.tja_path) {
-        auto manifest =
-            std::ranges::find(config.paths.song_manifests, path, &online_songs::Manifests::value_type::second);
+        auto manifest = std::ranges::find(manifests, path, &online_songs::Manifests::value_type::second);
 
-        tja_path_array.push_back(manifest != config.paths.song_manifests.end() ? manifest->first : path.string());
+        if (manifest != manifests.end()) {
+            tja_path_array.push_back(manifest->first);
+            manifests.erase(manifest);
+        } else {
+            tja_path_array.push_back(path.string());
+        }
     }
 
     config_table.insert("paths", toml::table{{"tja_path", tja_path_array},
@@ -532,13 +537,4 @@ void save_config(const Config& config) {
         std::error_code rm_ec;
         fs::remove(tmp_path, rm_ec);
     }
-}
-
-void ensure_config_file(const Config& config) {
-    std::error_code ec;
-    if (fs::exists("config.toml", ec)) {
-        return;
-    }
-    spdlog::info("No config file found -- writing defaults to {}", config_file_path().string());
-    save_config(config);
 }

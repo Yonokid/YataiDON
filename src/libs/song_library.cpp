@@ -174,7 +174,10 @@ void SongLibrary::add(const fs::path& path, const SongMetadata& metadata) {
         return;
     }
 
-    building->song_files[{metadata.title, metadata.subtitle}] = path;
+    auto [it, added] = building->song_files.try_emplace({metadata.title, metadata.subtitle}, path);
+    if (!added && path < it->second) {
+        it->second = path;
+    }
     building->song_search_text[path.string()] = search_fold(text);
     building->song_levels[path.string()] = metadata.levels;
 }
@@ -184,8 +187,13 @@ size_t SongIndex::song_file_count() const {
 }
 
 std::optional<fs::path> SongIndex::find_exact_title(const std::string& title, const std::string& subtitle) const {
-    auto it = song_files.find({title, subtitle});
-    return it == song_files.end() ? std::nullopt : std::optional<fs::path>(it->second);
+    const std::string text = title + '|' + subtitle;
+    for (size_t bar = text.find('|'); bar != std::string::npos; bar = text.find('|', bar + 1)) {
+        if (auto it = song_files.find({text.substr(0, bar), text.substr(bar + 1)}); it != song_files.end()) {
+            return it->second;
+        }
+    }
+    return std::nullopt;
 }
 
 std::vector<fs::path> SongIndex::search(const std::string& query, const std::atomic<bool>* cancel) const {
@@ -350,71 +358,6 @@ size_t SongLibrary::song_file_count() const {
     }
 
     return index->song_file_count();
-}
-
-std::optional<std::filesystem::path> SongLibrary::find_exact_title(const std::string& title,
-                                                                   const std::string& subtitle) const {
-    auto index = snapshot();
-
-    if (!index) {
-        return {};
-    }
-
-    return index->find_exact_title(title, subtitle);
-}
-
-std::optional<std::filesystem::path> SongLibrary::find_song_by_title(const std::string& title,
-                                                                     const std::string& subtitle) const {
-    auto index = snapshot();
-
-    if (!index) {
-        return {};
-    }
-
-    return index->find_song_by_title(title, subtitle);
-}
-
-std::vector<std::filesystem::path> SongLibrary::search(const std::string& query,
-                                                       const std::atomic<bool>* cancel) const {
-    auto index = snapshot();
-
-    if (!index) {
-        return {};
-    }
-
-    return index->search(query, cancel);
-}
-
-std::vector<std::filesystem::path> SongLibrary::filter_difficulty(int course, int level,
-                                                                  const std::atomic<bool>* cancel) const {
-    auto index = snapshot();
-
-    if (!index) {
-        return {};
-    }
-
-    return index->filter_difficulty(course, level, cancel);
-}
-
-std::vector<std::filesystem::path> SongLibrary::songs_by_title(const std::atomic<bool>* cancel) const {
-    auto index = snapshot();
-
-    if (!index) {
-        return {};
-    }
-
-    return index->songs_by_title(cancel);
-}
-
-std::vector<std::filesystem::path> SongLibrary::song_paths_under(const std::filesystem::path& root,
-                                                                 const std::atomic<bool>* cancel) const {
-    auto index = snapshot();
-
-    if (!index) {
-        return {};
-    }
-
-    return index->song_paths_under(root, cancel);
 }
 
 std::vector<std::pair<std::filesystem::path, std::array<int, 5>>>

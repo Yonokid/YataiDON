@@ -37,7 +37,7 @@ void FolderBox::load_text() {
     if (!is_osu_folder && fs::exists(path / "box_icon.png") && !box_icon.has_value()) {
         box_icon = load_texture_mipmapped((path / "box_icon.png").string().c_str());
     }
-    if (!is_osu_folder && custom_voice.empty() && fs::exists(path / "box.ogg")) {
+    if (!is_osu_folder && !audio.has_sound(custom_voice) && fs::exists(path / "box.ogg")) {
         custom_voice = audio.load_sound(path / "box.ogg", "box_voice_" + path.string());
     }
     text_loaded = true;

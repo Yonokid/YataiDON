@@ -4,6 +4,7 @@
 #include <array>
 #include <bit>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -93,32 +94,7 @@ int calculate_base_score(const NoteList& notes) {
     double calculation =
         (1000000.0f - (balloon_count * 100.0f) - (16.920079999994086f * drumroll_msec / 1000.0f * 100.0f)) /
         total_notes / 10.0f;
-    return static_cast<int>(std::ceil(calculation)) * 10;
-}
-
-std::string_view test_encodings(const std::filesystem::path& file_path) {
-    std::ifstream file(file_path, std::ios::binary);
-    if (!file.is_open()) {
-        return "";
-    }
-
-    unsigned char bom[4] = {0};
-    file.read(reinterpret_cast<char*>(bom), 4);
-    file.seekg(0);
-
-    if (bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF) {
-        return "utf-8-sig";
-    }
-
-    if (bom[0] == 0xFF && bom[1] == 0xFE) {
-        return "utf-16-le";
-    }
-
-    if (bom[0] == 0xFE && bom[1] == 0xFF) {
-        return "utf-16-be";
-    }
-
-    return "shift-jis";
+    return int_within(std::ceil(calculation) * 10.0);
 }
 
 inline std::filesystem::path get_proper_path(const std::string& path, const std::string& encoding,
@@ -141,9 +117,6 @@ static std::vector<std::string> split_lines(std::string_view raw, size_t start) 
     return lines;
 }
 
-// One open per chart. test_encodings + read_file_lines opened the file twice, and on Windows the
-// open is most of the cost of reading a chart's metadata. Same result as those two: the encoding
-// from the BOM, lines split like std::getline on '\n' (a UTF-8 BOM is skipped).
 static std::vector<std::string> read_lines_once(const std::filesystem::path& path, std::string& encoding) {
     std::string raw;
     std::vector<unsigned char> bytes;
@@ -169,10 +142,9 @@ static std::vector<std::string> read_lines_once(const std::filesystem::path& pat
     const auto byte = [&](size_t i) { return i < raw.size() ? static_cast<unsigned char>(raw[i]) : 0u; };
     if (byte(0) == 0xEF && byte(1) == 0xBB && byte(2) == 0xBF) {
         encoding = "utf-8-sig";
-    } else if (byte(0) == 0xFF && byte(1) == 0xFE) {
-        encoding = "utf-16-le";
-    } else if (byte(0) == 0xFE && byte(1) == 0xFF) {
-        encoding = "utf-16-be";
+    } else if ((byte(0) == 0xFF && byte(1) == 0xFE) || (byte(0) == 0xFE && byte(1) == 0xFF)) {
+        encoding = "utf-8";
+        raw = utf8_from_utf16(std::string_view(raw).substr(2), byte(0) == 0xFE);
     } else {
         // No BOM: UTF-8 or Shift-JIS. Shift-JIS is converted here, so titles and file names are
         // UTF-8 from here on either way (it used to stay Shift-JIS and showed as '?')
@@ -355,7 +327,7 @@ void TJAParser::get_metadata() {
                     metadata.course_data[current_diff].level = 0;
                 } else {
                     try {
-                        metadata.course_data[current_diff].level = static_cast<int>(std::stof(data_str));
+                        metadata.course_data[current_diff].level = int_within(std::stof(data_str), 1000);
                     } catch (const std::exception&) {
                         spdlog::warn("Invalid LEVEL value '{}' in {}", data_str, file_path.string());
                         metadata.course_data[current_diff].level = 0;
@@ -415,7 +387,7 @@ void TJAParser::get_metadata() {
                 std::string score_diff = split_after_colon(item);
                 if (!score_diff.empty()) {
                     try {
-                        metadata.course_data[current_diff].scorediff = static_cast<int>(std::stof(score_diff));
+                        metadata.course_data[current_diff].scorediff = int_within(std::stof(score_diff));
                     } catch (const std::exception&) {
                         spdlog::warn("Invalid SCOREDIFF value '{}' in {}", score_diff, file_path.string());
                     }
@@ -461,12 +433,9 @@ void TJAParser::get_metadata() {
         }
     }
 
-    // A custom chart may leave TITLE or SUBTITLE out; every reader indexes these maps.
-    if (metadata.title.empty()) {
-        metadata.title["en"] = file_path.stem().string();
-    }
-    if (metadata.subtitle.empty()) {
-        metadata.subtitle["en"] = "";
+    if (metadata.title.size() == 1 && metadata.title["en"].empty()) {
+        const auto name = file_path.stem().u8string();
+        metadata.title["en"] = std::string(name.begin(), name.end());
     }
 }
 
@@ -576,27 +545,7 @@ TJAParser::notes_to_position(int diff) {
         }
     }
     master_notes.scroll_type = state.scroll_type;
-    return {master_notes, branch_m, branch_e, branch_n};
-}
-
-std::vector<std::string> TJAParser::read_file_lines(const std::filesystem::path& path, const std::string& encoding) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file.is_open()) {
-        throw std::runtime_error("Could not open file: " + path.string());
-    }
-
-    if (encoding == "utf-8-sig") {
-        file.seekg(3); // skip 3-byte UTF-8 BOM
-    }
-
-    std::vector<std::string> lines;
-    std::string line;
-
-    while (std::getline(file, line)) {
-        lines.push_back(line);
-    }
-
-    return lines;
+    return {std::move(master_notes), std::move(branch_m), std::move(branch_e), std::move(branch_n)};
 }
 
 std::string TJAParser::to_lower(const std::string& str) {
@@ -688,9 +637,11 @@ TJAParser::ChartRange TJAParser::find_chart(int diff) const {
 
             bool is_digit = !course_value.empty() &&
                             std::ranges::all_of(course_value, [](unsigned char c) { return std::isdigit(c) != 0; });
+            int number = -1;
+            std::from_chars(course_value.data(), course_value.data() + course_value.size(), number);
 
             // get_metadata also accepts COURSE:Ura for the Edit course
-            target_found = (is_digit && std::stoi(course_value) == diff) || course_value == diff_name ||
+            target_found = (is_digit && number == diff) || course_value == diff_name ||
                            (course_value == "ura" && diff_name == "edit");
         } else if (target_found) {
             if (line == "#START" && note_start == -1) {
@@ -981,16 +932,6 @@ void TJAParser::handle_MEASURE(const std::string& value, ParserState& state) {
     }
 }
 
-double safe_stof(const std::string& str) {
-    try {
-        return std::stof(str);
-    } catch (const std::invalid_argument&) {
-        return std::numeric_limits<double>::max();
-    } catch (const std::out_of_range&) {
-        return std::numeric_limits<double>::max();
-    }
-}
-
 void TJAParser::handle_SCROLL(const std::string& value, ParserState& state) {
     if (state.scroll_type == ScrollType::BMSCROLL) {
         return;
@@ -1154,7 +1095,8 @@ void TJAParser::handle_BRANCHSTART(const std::string& value, ParserState& state)
     state.start_branch_x_scroll = state.scroll_x_modifier;
     state.start_branch_y_scroll = state.scroll_y_modifier;
     state.start_branch_barline = state.barline_display;
-    state.branch_balloon_index = state.balloon_index;
+    state.start_branch_judge_pos_x = state.judge_pos_x;
+    state.start_branch_judge_pos_y = state.judge_pos_y;
     state.branch_balloon_cursor = state.balloon_cursor;
 
     std::string branch_params = value;
@@ -1320,7 +1262,8 @@ void TJAParser::handle_N(const std::string& value, ParserState& state) {
     state.scroll_x_modifier = state.start_branch_x_scroll;
     state.scroll_y_modifier = state.start_branch_y_scroll;
     state.barline_display = state.start_branch_barline;
-    state.balloon_index = state.branch_balloon_index;
+    state.judge_pos_x = state.start_branch_judge_pos_x;
+    state.judge_pos_y = state.start_branch_judge_pos_y;
     state.balloon_cursor = state.branch_balloon_cursor;
     state.is_branching = true;
     state.branch = 0;
@@ -1336,7 +1279,8 @@ void TJAParser::handle_E(const std::string& value, ParserState& state) {
     state.scroll_x_modifier = state.start_branch_x_scroll;
     state.scroll_y_modifier = state.start_branch_y_scroll;
     state.barline_display = state.start_branch_barline;
-    state.balloon_index = state.branch_balloon_index;
+    state.judge_pos_x = state.start_branch_judge_pos_x;
+    state.judge_pos_y = state.start_branch_judge_pos_y;
     state.balloon_cursor = state.branch_balloon_cursor;
     state.is_branching = true;
     state.branch = 1;
@@ -1352,7 +1296,8 @@ void TJAParser::handle_M(const std::string& value, ParserState& state) {
     state.scroll_x_modifier = state.start_branch_x_scroll;
     state.scroll_y_modifier = state.start_branch_y_scroll;
     state.barline_display = state.start_branch_barline;
-    state.balloon_index = state.branch_balloon_index;
+    state.judge_pos_x = state.start_branch_judge_pos_x;
+    state.judge_pos_y = state.start_branch_judge_pos_y;
     state.balloon_cursor = state.branch_balloon_cursor;
     state.is_branching = true;
     state.branch = 2;
@@ -1459,7 +1404,6 @@ Note TJAParser::add_note(char item, ParserState& state) {
     }
 
     if (note.type == NoteType::BALLOON_HEAD || note.type == NoteType::KUSUDAMA) {
-        state.balloon_index++;
         // own route list if set, else BALLOON; a balloon outside the branches advances every route
         const size_t route = std::max(state.branch, 0);
         const auto& own = state.route_balloons[route];
@@ -1908,86 +1852,28 @@ void modifier_difficulty(NoteList& notes, int level) {
     chart = std::move(kept);
 }
 
-std::string TJAParser::get_song_hash() {
-    std::vector<unsigned char> buffer;
-    auto absorb = [&](const void* data, size_t size) {
-        const unsigned char* bytes = static_cast<const unsigned char*>(data);
-        buffer.insert(buffer.end(), bytes, bytes + size);
-    };
-
-    for (const auto& [course, course_data] : metadata.course_data) {
-        {
-            auto [notes, branch_m, branch_e, branch_n] = notes_to_position(course);
-
-            auto absorb_notes = [&](const NoteList& note_list) {
-                for (const Note& note : note_list.notes) {
-                    absorb(&note.bpm, sizeof(note.bpm));
-                    absorb(&note.hit_ms, sizeof(note.hit_ms));
-                    absorb(&note.scroll_x, sizeof(note.scroll_x));
-                    absorb(&note.scroll_y, sizeof(note.scroll_y));
-                    int t = static_cast<int>(note.type);
-                    absorb(&t, sizeof(t));
-                }
-            };
-
-            absorb_notes(notes);
-            for (const NoteList& nl : branch_m) {
-                absorb_notes(nl);
-            }
-            for (const NoteList& nl : branch_e) {
-                absorb_notes(nl);
-            }
-            for (const NoteList& nl : branch_n) {
-                absorb_notes(nl);
-            }
-        }
-    }
-    return md5_hexdigest(buffer);
-}
-
 std::string TJAParser::get_diff_hash(int difficulty) {
     auto [notes, branch_m, branch_e, branch_n] = notes_to_position(difficulty);
-    auto total_notes = notes.notes.size();
-    for (const NoteList& nl : branch_m) {
-        total_notes += nl.notes.size();
-    }
-    for (const NoteList& nl : branch_e) {
-        total_notes += nl.notes.size();
-    }
-    for (const NoteList& nl : branch_n) {
-        total_notes += nl.notes.size();
-    }
-
-    if (total_notes == 0) {
-        return "";
-    }
 
     std::vector<unsigned char> buffer;
-    auto absorb = [&](const void* data, size_t size) {
-        const unsigned char* bytes = static_cast<const unsigned char*>(data);
-        buffer.insert(buffer.end(), bytes, bytes + size);
-    };
-
     auto absorb_notes = [&](const NoteList& note_list) {
+        constexpr size_t note_size = (4 * sizeof(double)) + sizeof(int);
+        size_t pos = buffer.size();
+        buffer.resize(pos + (note_list.notes.size() * note_size));
         for (const Note& note : note_list.notes) {
-            absorb(&note.bpm, sizeof(note.bpm));
-            absorb(&note.hit_ms, sizeof(note.hit_ms));
-            absorb(&note.scroll_x, sizeof(note.scroll_x));
-            absorb(&note.scroll_y, sizeof(note.scroll_y));
-            int t = static_cast<int>(note.type);
-            absorb(&t, sizeof(t));
+            const std::array values = {note.bpm, note.hit_ms, note.scroll_x, note.scroll_y};
+            const int type = static_cast<int>(note.type);
+            memcpy(&buffer[pos], values.data(), sizeof(values));
+            memcpy(&buffer[pos + sizeof(values)], &type, sizeof(type));
+            pos += note_size;
         }
     };
 
     absorb_notes(notes);
-    for (const NoteList& nl : branch_m) {
-        absorb_notes(nl);
+    for (const auto* branch : {&branch_m, &branch_e, &branch_n}) {
+        for (const NoteList& nl : *branch) {
+            absorb_notes(nl);
+        }
     }
-    for (const NoteList& nl : branch_e) {
-        absorb_notes(nl);
-    }
-    for (const NoteList& nl : branch_n) {
-        absorb_notes(nl);
-    }
-    return md5_hexdigest(buffer);
+    return buffer.empty() ? "" : md5_hexdigest(buffer);
 }

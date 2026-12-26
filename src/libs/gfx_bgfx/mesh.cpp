@@ -300,7 +300,7 @@ namespace {
         return (cull_front != pass.flip) ? BGFX_STATE_CULL_CCW : BGFX_STATE_CULL_CW;
     }
 
-    void submit_mesh(const Mesh& mesh, const Material& material, const Mat4& transform, Color tint) {
+    void submit_mesh(const Mesh& mesh, const Material& material, const Mat4& transform) {
         const MeshSlot* slot = mesh_slot(mesh.vaoId);
         if (!slot) {
             return;
@@ -313,9 +313,8 @@ namespace {
             tex = texture_slot(white_texture);
         }
         const Color c = diffuse.color;
-        const float col[4] = {
-            static_cast<float>(c.r * tint.r / 255) / 255.0f, static_cast<float>(c.g * tint.g / 255) / 255.0f,
-            static_cast<float>(c.b * tint.b / 255) / 255.0f, static_cast<float>(c.a * tint.a / 255) / 255.0f};
+        const float col[4] = {static_cast<float>(c.r) / 255.0f, static_cast<float>(c.g) / 255.0f,
+                              static_cast<float>(c.b) / 255.0f, static_cast<float>(c.a) / 255.0f};
         const auto model = to_bgfx(transform);
         bgfx::setTransform(model.data());
         bgfx::setVertexBuffer(0, slot->vb);
@@ -736,16 +735,7 @@ void set_material_texture(Material* material, int map_type, Texture texture) {
 }
 
 void draw_mesh(Mesh mesh, Material material, Mat4 transform) {
-    submit_mesh(mesh, material, transform, Color::WHITE);
-}
-
-void draw_model(Model model, Vec3 pos, float scale, Color tint) {
-    // raylib DrawModelEx without rotation: model.transform, then scale, then translation
-    const Mat4 transform = matrix_multiply(
-        model.transform, matrix_multiply(matrix_scale(scale, scale, scale), matrix_translate(pos.x, pos.y, pos.z)));
-    for (int i = 0; i < model.meshCount; i++) {
-        submit_mesh(model.meshes[i], model.materials[model.meshMaterial[i]], transform, tint);
-    }
+    submit_mesh(mesh, material, transform);
 }
 
 void begin_mode_3d(Camera3D camera) {

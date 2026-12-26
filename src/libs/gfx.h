@@ -75,7 +75,6 @@ void draw_rectangle_rounded_lines_ex(Rect rec, float roundness, int segments, fl
 void draw_rectangle_lines(int x, int y, int w, int h, Color color);
 void draw_rectangle_lines_ex(Rect rec, float thickness, Color color);
 void draw_line(int x0, int y0, int x1, int y1, Color color);
-void draw_model(Model model, Vec3 pos, float scale, Color tint);
 void draw_text_ex(Font font, const char* text, Vec2 pos, float font_size, float spacing, Color tint);
 void draw_texture_pro(Texture tex, Rect src, Rect dst, Vec2 origin, float rotation, Color tint);
 void draw_text(const char* text, int x, int y, int font_size, Color color);

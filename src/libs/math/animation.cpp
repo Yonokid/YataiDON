@@ -5,8 +5,6 @@
 #include <cmath>
 #include <spdlog/spdlog.h>
 
-#include "rapidjson/error/en.h"
-
 using std::runtime_error;
 
 namespace {
@@ -125,22 +123,9 @@ void BaseAnimation::pause() {
         return;
     }
     is_started = false;
-    paused_at_ms = get_current_ms();
     if (lock_input && !unlocked) {
         unlocked = true;
         release_input_lock();
-    }
-}
-
-void BaseAnimation::unpause() {
-    if (is_started) {
-        return;
-    }
-    is_started = true;
-    start_ms += get_current_ms() - paused_at_ms;
-    if (lock_input && unlocked) {
-        unlocked = false;
-        input_lock_count++;
     }
 }
 
@@ -561,7 +546,7 @@ std::unique_ptr<BaseAnimation> AnimationParser::createAnimation(const Value& ani
     };
 
     auto get_int = [&](const char* key, int def) {
-        return anim_obj.HasMember(key) && anim_obj[key].IsInt() ? anim_obj[key].GetInt() : def;
+        return anim_obj.HasMember(key) && anim_obj[key].IsNumber() ? static_cast<int>(anim_obj[key].GetDouble()) : def;
     };
 
     auto get_bool = [&](const char* key, bool def) {
@@ -679,6 +664,9 @@ std::unordered_map<int, std::unique_ptr<BaseAnimation>> AnimationParser::parse_a
         for (SizeType i = 0; i < animation_json.Size(); i++) {
             const Value& item = animation_json[i];
 
+            if (!item.IsObject()) {
+                throw std::runtime_error("Animation entry must be an object");
+            }
             if (!item.HasMember("id")) {
                 throw std::runtime_error("Animation requires id");
             }
@@ -714,17 +702,4 @@ std::unordered_map<int, std::unique_ptr<BaseAnimation>> AnimationParser::parse_a
     allocator = nullptr;
 
     return anim_dict;
-}
-
-std::unordered_map<int, std::unique_ptr<BaseAnimation>>
-AnimationParser::parseAnimationsFromString(const std::string& json_str) {
-    Document doc;
-    doc.Parse(json_str.c_str());
-
-    if (doc.HasParseError()) {
-        throw std::runtime_error(std::string("JSON parse error: ") + GetParseError_En(doc.GetParseError()) +
-                                 " at offset " + std::to_string(doc.GetErrorOffset()));
-    }
-
-    return parse_animations(doc);
 }

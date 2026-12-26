@@ -36,7 +36,6 @@ public:
 
     Phase phase() const { return phase_; }
     bool popped_in() const { return phase_ != Phase::POP_IN; }
-    bool sides_moving() const { return phase_ == Phase::OPENING || phase_ == Phase::CLOSING; }
     bool shut() const { return phase_ == Phase::SHUT; }
     bool is_done() const { return phase_ == Phase::DONE; }
 

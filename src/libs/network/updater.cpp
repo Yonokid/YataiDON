@@ -8,6 +8,7 @@
 #include <memory>
 #include <spdlog/spdlog.h>
 #include <sstream>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -58,11 +59,20 @@ namespace {
 #endif
     }
 
-    cpr::Response get_url(cpr::Session& session, const std::string& url, int32_t timeout_ms,
-                          int32_t connect_timeout_ms) {
+    const cpr::LowSpeed kStalled{100, 30};
+
+    cpr::ProgressCallback stop_when(const std::atomic<bool>& stop) {
+        return cpr::ProgressCallback{[&stop](auto, auto, auto, auto, intptr_t) { return !stop.load(); }};
+    }
+
+    cpr::Response get_url(cpr::Session& session, const std::string& url, int32_t timeout_ms, int32_t connect_timeout_ms,
+                          const std::atomic<bool>& stop, const std::string& etag = {}) {
         session.SetUrl(cpr::Url{url});
         session.SetTimeout(cpr::Timeout{timeout_ms});
         session.SetConnectTimeout(cpr::ConnectTimeout{connect_timeout_ms});
+        session.SetLowSpeed(kStalled);
+        session.SetProgressCallback(stop_when(stop));
+        session.SetHeader(etag.empty() ? cpr::Header{} : cpr::Header{{"If-None-Match", etag}});
         return session.Get();
     }
 
@@ -234,10 +244,10 @@ namespace {
         cpr::Session session;
         init_session(session);
         session.SetUrl(cpr::Url{url});
-        session.SetTimeout(cpr::Timeout{600000});
+        session.SetTimeout(cpr::Timeout{0});
         session.SetConnectTimeout(cpr::ConnectTimeout{5000});
-        session.SetProgressCallback(
-            cpr::ProgressCallback{[&stop](auto, auto, auto, auto, intptr_t) { return !stop.load(); }});
+        session.SetLowSpeed(kStalled);
+        session.SetProgressCallback(stop_when(stop));
         const cpr::Response r = session.Download(out);
         out.close();
         return fetched(r) && static_cast<bool>(out);
@@ -332,6 +342,24 @@ namespace {
         return true;
     }
 
+    struct KeptManifest {
+        std::string etag, text;
+    };
+
+    KeptManifest load_manifest(const fs::path& file, const std::string& url) {
+        std::ifstream in(file, std::ios::binary);
+        std::string check;
+        KeptManifest kept;
+        in >> check >> std::ws;
+        std::getline(in, kept.etag);
+        kept.text.assign(std::istreambuf_iterator<char>(in), {});
+        return crypto::to_hex(crypto::sha256(url + kept.text)) == check ? kept : KeptManifest{};
+    }
+
+    void save_manifest(const fs::path& file, const std::string& url, const KeptManifest& kept) {
+        write_file(file, crypto::to_hex(crypto::sha256(url + kept.text)) + " " + kept.etag + "\n" + kept.text);
+    }
+
 } // namespace
 
 void Updater::set_current_skin(const std::string& name) {
@@ -365,10 +393,17 @@ bool Updater::update(const Target& target) {
 
     PooledSession session;
 
+    const fs::path kept_file = fs::path(target.cache).replace_extension(".manifest");
+    KeptManifest kept = load_manifest(kept_file, target.manifest_url);
+
     // a whole manifest or nothing: files it doesn't list get removed below, so a truncated
     // one would delete everything past the cut (and the last line must be complete)
-    cpr::Response checksums = get_url(*session, target.manifest_url, 60000, 5000);
-    if (!fetched(checksums) || checksums.text.empty() || checksums.text.back() != '\n') {
+    cpr::Response checksums = get_url(*session, target.manifest_url, 60000, 5000, stop_, kept.etag);
+    const bool unchanged =
+        !kept.etag.empty() && checksums.status_code == 304 && checksums.error.code == cpr::ErrorCode::OK;
+    if (unchanged) {
+        checksums.text = std::move(kept.text);
+    } else if (!fetched(checksums) || checksums.text.empty() || checksums.text.back() != '\n') {
         spdlog::warn("Update ({}): could not fetch a complete manifest (HTTP {}, curl error {}: {})", target.name,
                      checksums.status_code, static_cast<int>(checksums.error.code), checksums.error.message);
         return false;
@@ -377,6 +412,9 @@ bool Updater::update(const Target& target) {
     if (manifest.empty()) {
         spdlog::warn("Update ({}): {} is not a list of checksums", target.name, target.manifest_url);
         return false;
+    }
+    if (!unchanged && !checksums.header["ETag"].empty()) {
+        save_manifest(kept_file, target.manifest_url, {checksums.header["ETag"], checksums.text});
     }
     bool complete = true; // false once any listed file could not be fetched or written
 
@@ -391,13 +429,17 @@ bool Updater::update(const Target& target) {
     };
     std::vector<Job> jobs;
     for (const auto& [hash, rel_path] : manifest) {
+        if (stop_) {
+            break;
+        }
         if (fs::path(rel_path).filename() == "checksums.sha256") {
             continue;
         }
 
         fs::path local_file = (target.root / rel_path).lexically_normal();
         const fs::path local_rel = local_file.lexically_relative(target.root);
-        if (local_rel.empty() || *local_rel.begin() == ".." || *local_rel.begin() == target.tmp.filename()) {
+        if (fs::path(rel_path).has_root_path() || local_rel.empty() || *local_rel.begin() == ".." ||
+            *local_rel.begin() == target.tmp.filename()) {
             spdlog::warn("Update ({}): skipping unsafe manifest path {}", target.name, rel_path);
             continue;
         }
@@ -503,7 +545,10 @@ bool Updater::update(const Target& target) {
                 std::string body;
                 bool got = false;
                 for (const std::string& base : target.file_urls) {
-                    cpr::Response resp = get_url(*job_session, base + http::url_encode(job.rel_path), 60000, 5000);
+                    if (stop_) {
+                        break;
+                    }
+                    cpr::Response resp = get_url(*job_session, base + http::url_encode(job.rel_path), 0, 5000, stop_);
 
                     if (fetched(resp) && crypto::to_hex(crypto::sha256(resp.text)) == job.hash) {
                         body = std::move(resp.text);
@@ -528,8 +573,15 @@ bool Updater::update(const Target& target) {
         std::vector<std::thread> pool;
         const size_t n = std::min(kConnections, jobs.size());
         pool.reserve(n);
-        for (size_t i = 0; i < n; i++) {
-            pool.emplace_back(worker);
+        try {
+            for (size_t i = 0; i < n; i++) {
+                pool.emplace_back(worker);
+            }
+        } catch (const std::system_error& e) {
+            spdlog::warn("Update ({}): only {} of {} threads started: {}", target.name, pool.size(), n, e.what());
+            if (pool.empty()) {
+                worker();
+            }
         }
         for (std::thread& t : pool) {
             t.join();
@@ -597,6 +649,9 @@ bool Updater::update(const Target& target) {
     if (removed > 0) {
         any_updated_.store(true);
     }
+    if (updated > 0 || removed > 0) {
+        files_changed_.store(true);
+    }
 
     save_hash_cache(target.cache, seen);
     // fails for a running exe moved aside; the next pass removes it
@@ -626,7 +681,7 @@ void Updater::update_game() {
     const fs::path part = "/sdcard/YataiDON/update.apk.part";
 
     PooledSession session;
-    const cpr::Response response = get_url(*session, UPDATE_CHANNEL "checksums-android.sha256", 5000, 5000);
+    const cpr::Response response = get_url(*session, UPDATE_CHANNEL "checksums-android.sha256", 5000, 5000, stop_);
     std::string expected;
     std::istringstream(response.text) >> expected;
     if (!fetched(response) || expected.empty()) {
@@ -721,14 +776,24 @@ bool Updater::available() {
     return true;
 }
 
-void Updater::run(std::function<void()> pass) {
+void Updater::begin_pass() {
     if (thread_.joinable()) {
         thread_.join();
+    }
+    {
+        std::scoped_lock lock(status_mutex_);
+        failed_.clear();
+        files_updated_ = 0;
     }
     started_ = true;
     running_ = true;
     any_updated_ = false;
+    files_changed_ = false;
     stop_ = false;
+}
+
+void Updater::run(std::function<void()> pass) {
+    begin_pass();
     thread_ = std::thread([this, pass = std::move(pass)] {
 #ifdef _WIN32
         // below the game for CPU time: a pass without a hash cache reads every file
@@ -758,18 +823,12 @@ void Updater::start_game() {
 }
 
 void Updater::download(std::vector<Request> requests) {
-    if (thread_.joinable()) {
-        thread_.join();
-    }
-    {
-        std::scoped_lock lock(status_mutex_);
-        failed_.clear();
-    }
-    started_ = true;
-    running_ = true;
-    stop_ = false;
+    begin_pass();
     thread_ = std::thread([this, requests = std::move(requests)] {
         for (const Request& r : requests) {
+            if (stop_) {
+                break;
+            }
             const fs::path dir = fs::path("Skins") / r.name;
             std::error_code ec;
             fs::create_directories(dir, ec);
@@ -806,14 +865,14 @@ bool Updater::applying_updates() {
 }
 
 bool Updater::updated_this_pass() {
-    return any_updated_.load();
+    return files_changed_.load();
 }
 
 Updater::Status Updater::snapshot() {
     Status s;
     s.running = running_.load();
     s.finished = finished();
-    s.any_updated = any_updated_.load();
+    s.any_updated = files_changed_.load();
     std::scoped_lock lock(status_mutex_);
     s.current_skin = current_skin_;
     s.current_file = current_file_;

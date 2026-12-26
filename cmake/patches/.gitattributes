@@ -1,0 +1,2 @@
+# git apply refuses a patch that a Windows checkout gave CRLF line ends
+*.patch -text

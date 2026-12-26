@@ -1,7 +1,7 @@
 #include "drum_hit_effect.h"
 
 DrumHitEffect::DrumHitEffect(DrumType type, Side side) : type(type), side(side) {
-    fade = tex.require_animation<FadeAnimation>(1, true);
+    fade = tex.require_animation_copy<FadeAnimation>(1);
     fade->start();
 
     if (type == DrumType::DON) {

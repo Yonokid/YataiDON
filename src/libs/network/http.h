@@ -12,7 +12,7 @@ namespace http {
         std::string body;
     };
 
-    Response get(const std::string& url, int timeout_ms);
+    Response get(const std::string& url, int timeout_ms, int stall_s = 0);
 
     // Writes the body to out; true only for a complete 200
     bool download(const std::string& url, std::ofstream& out, const std::stop_token& stop = {});

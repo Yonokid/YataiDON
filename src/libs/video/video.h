@@ -21,6 +21,7 @@ private:
         int width = 0;
         int height = 0;
         int index = 0;
+        std::optional<double> time_ms;
     };
 
     std::optional<Texture> texture;

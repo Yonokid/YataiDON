@@ -118,7 +118,10 @@ public:
     Font code_font{};
     bool fonts_loaded = false;
 
-    void load_fonts() {
+    void ensure_fonts() {
+        if (fonts_loaded) {
+            return;
+        }
         ui_font = load_font(resolve_skin_path("Fonts/debug_ui.ttf").string().c_str(), 32);
         code_font = load_font(resolve_skin_path("Fonts/debug_code.ttf").string().c_str(), 32);
         set_texture_filter(ui_font.texture, texture_filter::BILINEAR);
@@ -270,17 +273,17 @@ public:
             slide_anim->update(get_frame_ms());
         }
 
-        debug_draw_log_prev.swap(debug_draw_log);
-        debug_draw_log.clear();
-
-        const bool textures_tab_active = open && active_tab == 0;
         debug_log_draws = open; // click-to-select needs a log on every tab
         if (!open) {
+            debug_draw_log.clear();
             commit_edit();
             commit_data_edit();
             scroll_drag = ScrollDrag::None;
             return;
         }
+        debug_draw_log_prev.swap(debug_draw_log);
+        debug_draw_log.clear();
+        ensure_fonts();
 
         const float panel_x = tex.screen_width - PANEL_WIDTH + slide_offset();
         const float tab_width = PANEL_WIDTH / TAB_COUNT;
@@ -458,7 +461,7 @@ public:
             return;
         }
 
-        if (!textures_tab_active) {
+        if (active_tab != 0) {
             return;
         }
 
@@ -596,6 +599,7 @@ public:
         if (!is_visible()) {
             return;
         }
+        ensure_fonts();
 
         const float screen_w = tex.screen_width;
         const float screen_h = tex.screen_height;
@@ -783,7 +787,7 @@ private:
 
         y = draw_lua_rows(text_format("%d draw(s) with this name this frame", selected_draw_count()), x, y, 1,
                           Color::GRAY);
-        if (entry->tex_obj) {
+        if (!entry->tex_obj.expired()) {
             y = draw_lua_rows(text_format("texture loaded by %s", loaded_by(entry->name)), x, y, 2, Color::GRAY);
         }
         y += 6.0f;
@@ -918,7 +922,6 @@ private:
             {"entry_joined_seat", DataField::Kind::PLAYER_NUM, nullptr, nullptr, nullptr, &g.entry.joined_seat});
         f.push_back({"songs_played", DataField::Kind::INT, &g.credit.songs_played});
         f.push_back({"force_auto_play", DataField::Kind::BOOL, nullptr, &g.force_auto_play});
-        f.push_back({"returned_from_result", DataField::Kind::BOOL, nullptr, &g.returned_from_result});
         f.push_back({"entry_join_pending", DataField::Kind::BOOL, nullptr, &g.entry.join_pending});
         f.push_back({"live_skip_count", DataField::Kind::INT, &g.live_skip_count});
 
@@ -1141,7 +1144,7 @@ private:
 
     TextureObject* selected_obj() const {
         const DrawLogEntry* entry = find_selected_entry();
-        return entry ? entry->tex_obj : nullptr;
+        return entry ? entry->tex_obj.lock().get() : nullptr;
     }
 
     enum class Position {
@@ -1153,8 +1156,8 @@ private:
     };
 
     static Position position_of(const DrawLogEntry& entry) {
-        if (!entry.tex_obj) {
-            if (entry.text_obj && font_manager.get_text_info(entry.text_obj->position_key)) {
+        if (entry.tex_obj.expired()) {
+            if (font_manager.get_text_info(entry.position_key)) {
                 return Position::Text;
             }
             return Position::NoJson;
@@ -1220,7 +1223,7 @@ private:
     std::unordered_set<std::string> expanded_subsets;
 
     static std::pair<std::string, std::string> split_subset(const DrawLogEntry& e) {
-        if (e.tex_obj) {
+        if (!e.tex_obj.expired()) {
             size_t slash = e.name.find('/');
             if (slash != std::string::npos) {
                 return {e.name.substr(0, slash), e.name.substr(slash + 1)};
@@ -1313,10 +1316,10 @@ private:
 
     SkinInfo* selected_text_config() const {
         const DrawLogEntry* entry = find_selected_entry();
-        if (!entry || !entry->text_obj || entry->text_obj->position_key.empty()) {
+        if (!entry || entry->position_key.empty()) {
             return nullptr;
         }
-        return font_manager.get_text_info_mut(entry->text_obj->position_key);
+        return font_manager.get_text_info_mut(entry->position_key);
     }
 
     bool can_save() const {
@@ -1343,7 +1346,7 @@ private:
 
     std::string selected_text_key() const {
         const DrawLogEntry* entry = find_selected_entry();
-        return entry && entry->text_obj ? entry->text_obj->position_key : "";
+        return entry ? entry->position_key : "";
     }
 
     static const char* field_label(int field_idx) {
@@ -1410,6 +1413,9 @@ private:
         const int rows_shown = std::max(0, static_cast<int>((list_bottom - list_top) / ROW_HEIGHT));
 
         const DrawLogEntry* selected = find_selected_entry();
+        const auto log_size = std::ssize(debug_draw_log_prev);
+        const DrawLogEntry* hovered =
+            hovered_log_index >= 0 && hovered_log_index < log_size ? &debug_draw_log_prev[hovered_log_index] : nullptr;
 
         int scissor_x0 = virtual_to_screen_x(panel_x);
         int scissor_x1 = virtual_to_screen_x(panel_x + PANEL_WIDTH);
@@ -1435,8 +1441,10 @@ private:
                 continue;
             }
 
+            if (vr.log_index >= log_size) {
+                continue;
+            }
             const DrawLogEntry& e = debug_draw_log_prev[vr.log_index];
-            const DrawLogEntry* hovered = hovered_log_index >= 0 ? &debug_draw_log_prev[hovered_log_index] : nullptr;
             bool is_hovered = hovered && hovered->name == e.name && hovered->index == e.index;
             bool is_selected = selected && selected->name == e.name && selected->index == e.index;
             if (is_selected) {
@@ -1467,9 +1475,9 @@ private:
 
         const Rect* box_rect = nullptr;
         std::string box_name;
-        if (hovered_log_index >= 0) {
-            box_rect = &debug_draw_log_prev[hovered_log_index].rect;
-            box_name = debug_draw_log_prev[hovered_log_index].name;
+        if (hovered) {
+            box_rect = &hovered->rect;
+            box_name = hovered->name;
         } else if (const Rect* r = find_selected_rect()) {
             box_rect = r;
             box_name = selected_name;
@@ -1512,9 +1520,8 @@ private:
         }
         draw_verdict(*entry, panel_x, edit_top + VERDICT_TOP);
 
-        TextureObject* obj = entry->tex_obj;
-        const SkinInfo* text_cfg =
-            entry->text_obj ? font_manager.get_text_info(entry->text_obj->position_key) : nullptr;
+        TextureObject* obj = selected_obj();
+        const SkinInfo* text_cfg = font_manager.get_text_info(entry->position_key);
         if (!obj && !text_cfg) {
             return;
         }
@@ -1523,8 +1530,8 @@ private:
             const char* info = text_format("%dx%d px, %d frame(s)", obj->width, obj->height, obj->frame_count());
             draw_text(info, static_cast<int>(panel_x) + 8, static_cast<int>(edit_top) + 26, 14, Color::GRAY);
         } else {
-            draw_text(text_format("text offset: %s", entry->text_obj->position_key.c_str()),
-                      static_cast<int>(panel_x) + 8, static_cast<int>(edit_top) + 26, 14, Color::GRAY);
+            draw_text(text_format("text offset: %s", entry->position_key.c_str()), static_cast<int>(panel_x) + 8,
+                      static_cast<int>(edit_top) + 26, 14, Color::GRAY);
         }
 
         for (int i = 0; i < 4; i++) {

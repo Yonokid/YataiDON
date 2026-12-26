@@ -101,7 +101,7 @@ struct SongCacheEntry {
 
 // Bump when get_diff_hash / the parsers produce different hashes or metadata for the same file,
 // so every chart is parsed again.
-constexpr int SONG_CACHE_VERSION = 4; // 4: title keeps -Old/New Audio-
+constexpr int SONG_CACHE_VERSION = 5;
 
 struct RecordCounts {
     std::array<int, 7> ranks{};  // Rank::_WHITE.._RAINBOW
@@ -157,7 +157,6 @@ public:
     std::optional<fs::path> get_path_by_diff_hash(const std::string& diff_hash);
     std::vector<std::string> diff_hashes();
     void add_song(const std::array<std::string, 5>& hash, const std::string& title, const std::string& subtitle);
-    void remap_hashes(const std::unordered_map<std::string, std::string>& old_to_new);
     // song_cache: path -> entry, current SONG_CACHE_VERSION only
     std::unordered_map<std::string, SongCacheEntry> load_song_cache();
     void store_song_cache(const std::string& path, const SongCacheEntry& entry);

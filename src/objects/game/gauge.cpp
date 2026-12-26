@@ -53,9 +53,6 @@ void Gauge::add_bad() {
     // this comparison is safe because apply_points_clamped snaps points onto max_points when within POINTS_EPS
     const bool was_full = previous_points >= max_points;
     if (was_full && points < max_points) {
-        if (rainbow_fade_in.has_value() && rainbow_fade_in.value()) {
-            rainbow_fade_in.value()->pause();
-        }
         rainbow_fade_in.reset();
         rainbow_start_ms = -1.0;
         rainbow_frac = 0.0f;
@@ -63,9 +60,9 @@ void Gauge::add_bad() {
 }
 
 void Gauge::update(double current_ms) {
-    if (get_is_rainbow() && !rainbow_fade_in.has_value()) {
-        rainbow_fade_in = tex.require_animation<FadeAnimation>(63);
-        rainbow_fade_in.value()->start();
+    if (get_is_rainbow() && !rainbow_fade_in) {
+        rainbow_fade_in = tex.require_animation_copy<FadeAnimation>(63);
+        rainbow_fade_in->start();
         rainbow_start_ms = current_ms;
     }
 
@@ -76,8 +73,8 @@ void Gauge::update(double current_ms) {
         tamashii_fire_change->update(current_ms);
     }
 
-    if (rainbow_fade_in.has_value()) {
-        rainbow_fade_in.value()->update(current_ms);
+    if (rainbow_fade_in) {
+        rainbow_fade_in->update(current_ms);
         rainbow_frac = fmod((current_ms - rainbow_start_ms) / 75.0, 8.0);
     }
 }
@@ -93,7 +90,7 @@ void Gauge::draw(float y) {
     }
     const bool anim_active = gauge_update_anim && gauge_update_anim->is_started && !gauge_update_anim->is_finished;
     const float anim_alpha = gauge_update_anim ? gauge_update_anim->attribute : 0.0f;
-    const float rainbow_fade = rainbow_fade_in.has_value() ? rainbow_fade_in.value()->attribute : -1.0f;
+    const float rainbow_fade = rainbow_fade_in ? rainbow_fade_in->attribute : -1.0f;
     const int fire_frame = tamashii_fire_change ? static_cast<int>(tamashii_fire_change->attribute) : 0;
     call(fn_draw, "Gauge:draw", y, points, previous_points, max_points, clear_points, get_is_clear(), get_is_rainbow(),
          anim_active, anim_alpha, rainbow_fade, rainbow_frac, fire_frame);

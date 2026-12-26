@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "../../libs/gfx/texture.h"
 #include "../../libs/math/animation.h"
 #include "../enums.h"
@@ -8,7 +10,7 @@ class DrumHitEffect {
 protected:
     DrumType type;
     Side side;
-    FadeAnimation* fade = nullptr;
+    std::unique_ptr<FadeAnimation> fade;
     TextureObject* t_effect = nullptr;
 
 public:

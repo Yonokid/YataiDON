@@ -37,7 +37,6 @@ inline constexpr double BATTLE_CHEST_CHANCE = 0.25;
 inline constexpr double BATTLE_ORB_CHEST_CHANCE = 0.1;
 inline constexpr int BATTLE_MAX_CHESTS = 3;
 
-inline constexpr int BATTLE_MOVE_COUNT = 10;
 inline constexpr int BATTLE_MOVE_RANDOM = 10;
 inline constexpr int BATTLE_MOVE_NONE = 11;
 inline constexpr std::array<int, 9> BATTLE_MOVE_UNLOCKS = {0, 1, 2, 3, 5, 6, 7, 8, 9};

@@ -131,6 +131,11 @@ namespace gen4 {
                 spdlog::warn("gen4 audio: unsupported stream shape ({} ch, block {})", out.channels, out.block_size);
                 return false;
             }
+            const int frame_bytes = out.block_size / out.channels;
+            if ((out.block_samples != 0 && out.block_samples != 960) || frame_bytes < 80 || frame_bytes > 320) {
+                spdlog::warn("gen4 audio: not a G.719 frame ({} samples, block {})", out.block_samples, out.block_size);
+                return false;
+            }
 
             // sdat follows sfmt and holds the codec payload.
             size_t sfmt_size = read_be32(p + 0x10);
@@ -202,11 +207,11 @@ namespace gen4 {
             if (interleave == 0) {
                 interleave = data_size; // planar: one block each
             }
+            interleave = std::min(interleave, data_size);
             if (interleave < 8) {
                 spdlog::warn("gen4 audio: IDSP interleave {} not usable", interleave);
                 return false;
             }
-            interleave = std::min(interleave, data_size);
 
             std::vector<IdspChannel> chans(channels);
             for (int c = 0; c < channels; c++) {
@@ -316,9 +321,9 @@ namespace gen4 {
         out.channels = info.channels;
         out.sample_rate = info.sample_rate;
         out.samples.clear();
-        out.samples.reserve(static_cast<size_t>(info.num_samples) * info.channels);
 
         const int samples_per_frame = info.block_samples > 0 ? info.block_samples : 960;
+        out.samples.reserve(info.data_size / info.block_size * samples_per_frame * info.channels);
         const uint8_t* data = file.data() + info.data_offset;
         size_t pos = 0;
         std::vector<std::vector<int16_t>> pcm(info.channels, std::vector<int16_t>(samples_per_frame));

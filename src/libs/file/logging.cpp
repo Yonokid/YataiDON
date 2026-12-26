@@ -5,6 +5,7 @@
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/sinks/dup_filter_sink.h>
 #include <spdlog/sinks/null_sink.h>
+#include <spdlog/sinks/ringbuffer_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 #include <sstream>
@@ -102,6 +103,12 @@ static void setup_fallback_logging(const std::string& log_level_str) {
     install_crash_handlers();
 }
 
+static const auto early_log = std::make_shared<spdlog::sinks::ringbuffer_sink_mt>(100);
+
+void keep_early_log() {
+    spdlog::default_logger()->sinks().push_back(early_log);
+}
+
 void setup_logging(const std::string& log_level_str) {
     if (log_level_str == "off") {
         auto logger = std::make_shared<spdlog::logger>("", std::make_shared<spdlog::sinks::null_sink_mt>());
@@ -132,6 +139,11 @@ void setup_logging(const std::string& log_level_str) {
         auto logger = std::make_shared<spdlog::logger>("", sinks.begin(), sinks.end());
 
         logger->set_level(parse_log_level(log_level_str));
+        for (const auto& message : early_log->last_raw()) {
+            if (logger->should_log(message.level)) {
+                file_sink->log(message);
+            }
+        }
         spdlog::set_default_logger(logger);
         apply_flush_policy();
 

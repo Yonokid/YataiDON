@@ -19,6 +19,8 @@ namespace song_loudness {
     float fallback_gain();
     float skin_gain();
 
+    bool mixed_by_ffmpeg(int channels, int format);
+
     class Scanner {
     public:
         explicit Scanner(const std::filesystem::path& cache_directory);

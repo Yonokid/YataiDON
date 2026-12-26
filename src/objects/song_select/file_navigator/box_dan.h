@@ -19,6 +19,7 @@ public:
     int total_notes = 0;
     std::vector<std::pair<std::string, std::string>> song_titles;
 
+    std::unique_ptr<OutlinedText> name;
     std::unique_ptr<OutlinedText> hori_name;
     std::vector<std::pair<std::unique_ptr<OutlinedText>, std::unique_ptr<OutlinedText>>> song_texts;
 

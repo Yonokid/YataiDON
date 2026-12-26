@@ -50,7 +50,7 @@ void DanBox::load_text() {
         text_loaded = true;
         return;
     }
-    BaseBox::load_text(); // populates name (vertical) for closed state
+    BaseBox::load_text();
     const SkinInfo* chip_slot = tex.get_skin_config(SC::DAN_SELECT_CHIP_NAME);
     float base_font;
     if (chip_slot && chip_slot->font_size > 0) {
@@ -129,6 +129,7 @@ void DanBox::load_text() {
 
 void DanBox::unload_text() {
     BaseBox::unload_text();
+    name.reset();
     hori_name.reset();
     song_texts.clear();
 }

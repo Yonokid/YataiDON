@@ -77,7 +77,7 @@ struct Chara3DConfig {
     float game_puchi_scale = 1.0f; // puchi size and offset in the game lanes
 };
 
-struct TextureObject {
+struct TextureObject : std::enable_shared_from_this<TextureObject> {
     std::string name;
     int width;
     int height;
@@ -136,7 +136,7 @@ struct FramedTexture : public TextureObject {
 
     const Texture* frame_texture(int frame) const override {
         if (frame < 0 || frame >= static_cast<int>(textures.size())) {
-            throw std::runtime_error("Frame " + std::to_string(frame) + " not available in framed texture " + name);
+            return nullptr;
         }
         return textures[frame].get();
     }
@@ -145,13 +145,11 @@ struct FramedTexture : public TextureObject {
 // Writes obj's x/y/x2/y2 at index back into the texture.json it was loaded from.
 bool save_texture_position(const TextureObject& obj, int index);
 
-class OutlinedText;
-
 struct DrawLogEntry {
     std::string name;
     Rect rect;
-    TextureObject* tex_obj = nullptr;
-    OutlinedText* text_obj = nullptr;
+    std::weak_ptr<TextureObject> tex_obj;
+    std::string position_key;
     int index = 0;
     float offset_x = 0.0f;
     float offset_y = 0.0f;
@@ -260,6 +258,28 @@ public:
         return animation;
     }
 
+    std::unique_ptr<BaseAnimation> copy_animation(int id);
+
+    template<class T>
+    std::unique_ptr<T> copy_animation_as(int id) {
+        auto copy = copy_animation(id);
+        auto* typed = dynamic_cast<T*>(copy.get());
+        if (typed) {
+            copy.release();
+        }
+        return std::unique_ptr<T>(typed);
+    }
+
+    template<class T>
+    std::unique_ptr<T> require_animation_copy(int id) {
+        auto copy = copy_animation_as<T>(id);
+        if (!copy) {
+            throw std::runtime_error(
+                std::format("Animation {} in screen {} has an unexpected type", id, animations_screen));
+        }
+        return copy;
+    }
+
     void read_tex_obj_data(const Value& tex_mapping, TextureObject* tex_obj, float scale = 1.0f);
 
     void load_animations(const std::string& screen_name);
@@ -271,10 +291,6 @@ public:
     void unload_folder(const std::string& screen_name, const std::string& subset);
 
     void load_screen_textures(const std::string& screen_name, std::span<const std::string> skip_subsets = {});
-
-    void control(TextureObject* tex_obj, int index = 0);
-
-    void clear_screen(const Color& color);
 
     TextureObject* get_texture(const std::string& name);
 

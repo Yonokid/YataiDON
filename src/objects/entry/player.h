@@ -15,13 +15,12 @@ void save_player_costume(const PlayerData& pd);
 
 class EntryPlayer : public LuaScript {
 private:
-    int side;
     BoxManager* box_manager;
 
     std::unique_ptr<Nameplate> nameplate;
     std::unique_ptr<Indicator> indicator;
     std::unique_ptr<Chara3D> chara;
-    int chara_index = 0;
+    int chara_index = -1;
     CostumePickStage chara_pick_stage = CostumePickStage::NONE;
     int preset_seq_applied = 0;
     bool collabo_bonus_seen = false;

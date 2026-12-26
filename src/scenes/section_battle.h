@@ -49,7 +49,14 @@ protected:
     bool loading_card_up() const;
 
 private:
+    struct SectionJudgments {
+        std::vector<int> notes;
+        std::vector<Judgments> judgments;
+    };
+    std::array<std::vector<SectionJudgments>, 2> judged;
     bool card_hold = false;
+
+    void on_note(int side, int note, Judgments judgment);
 
     void start_sections();
     void apply_overlay_layout();

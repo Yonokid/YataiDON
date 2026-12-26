@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -14,6 +13,7 @@
 #include <optional>
 #include <rapidjson/document.h>
 
+#include "../../libs/asset_cache.h"
 #include "../../libs/file/filesystem.h"
 #include "../../libs/file/scores.h"
 #include "../../libs/gfx.h"
@@ -86,19 +86,18 @@ struct AnimSource {
     fs::file_time_type mtime;
     std::uintmax_t size = 0;
     std::vector<std::string> bone_names; // the glb's skeleton; empty if it has none
-    ModelAnimation* anims = nullptr;
+    std::shared_ptr<ModelAnimation[]> anims;
     int count = 0;
     std::vector<std::vector<int>> faces; // [animation][60 fps frame] expression index
 };
 
 // Fills src.bone_names (skin 0's joints, named as the model loader names them) and src.faces.
 static void read_glb_metadata(const fs::path& path, AnimSource& src) {
-    const ModelAnimation* anims = src.anims;
+    const ModelAnimation* anims = src.anims.get();
     const int count = src.count;
     auto& faces = src.faces;
     faces.assign(count, {});
-    std::ifstream f(path, std::ios::binary);
-    std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    const std::vector<unsigned char> data = load_file_bytes(path.string().c_str());
     auto u32 = [&](size_t at) {
         uint32_t v = 0;
         std::memcpy(&v, data.data() + at, 4);
@@ -113,7 +112,7 @@ static void read_glb_metadata(const fs::path& path, AnimSource& src) {
         return;
     }
     rapidjson::Document doc;
-    doc.Parse(data.data() + 20, json_len);
+    doc.Parse(reinterpret_cast<const char*>(data.data()) + 20, json_len);
     if (doc.HasParseError() || !doc.HasMember("nodes")) {
         return;
     }
@@ -187,6 +186,10 @@ static void read_glb_metadata(const fs::path& path, AnimSource& src) {
     }
 }
 
+static std::shared_ptr<ModelAnimation[]> own_animations(ModelAnimation* anims, int count) {
+    return {anims, [count](ModelAnimation* p) { unload_model_animations(p, count); }};
+}
+
 static const AnimSource& anim_source(const fs::path& path) {
     static std::mutex mutex;
     static std::map<fs::path, AnimSource> cache;
@@ -200,19 +203,16 @@ static const AnimSource& anim_source(const fs::path& path) {
         return src;
     }
 
-    if (src.anims) {
-        unload_model_animations(src.anims, src.count);
-    }
     src = AnimSource{};
     src.mtime = mtime;
     src.size = size;
-    src.anims = load_model_animations(path.string().c_str(), &src.count);
+    ModelAnimation* anims = load_model_animations(path.string().c_str(), &src.count);
+    src.anims = own_animations(anims, src.count);
     read_glb_metadata(path, src);
     return src;
 }
 
 // The file's animations with poses in the model's bone order. `glb_bones` maps each model bone to its
-// index in the file, or -1 (bind pose); empty keeps the file's own order.
 static ModelAnimation* reindexed_animations(const Model& model, const AnimSource& src,
                                             const std::vector<int>& glb_bones) {
     auto* out = static_cast<ModelAnimation*>(std::calloc(src.count, sizeof(ModelAnimation)));
@@ -229,7 +229,7 @@ static ModelAnimation* reindexed_animations(const Model& model, const AnimSource
         }
 
         const int file_bones = static_cast<int>(in.boneCount);
-        const int n = glb_bones.empty() ? file_bones : static_cast<int>(glb_bones.size());
+        const int n = static_cast<int>(glb_bones.size());
         anim.keyframePoses = static_cast<Transform**>(std::calloc(in.keyframeCount, sizeof(Transform*)));
         if (!anim.keyframePoses) {
             continue;
@@ -241,10 +241,6 @@ static ModelAnimation* reindexed_animations(const Model& model, const AnimSource
             anim.keyframePoses[f] = static_cast<Transform*>(std::malloc(n * sizeof(Transform)));
             if (!anim.keyframePoses[f]) {
                 break;
-            }
-            if (glb_bones.empty()) {
-                std::memcpy(anim.keyframePoses[f], in.keyframePoses[f], n * sizeof(Transform));
-                continue;
             }
             for (int b = 0; b < n; b++) {
                 const int bone = glb_bones[b];
@@ -267,16 +263,21 @@ static std::shared_ptr<ModelAnimation[]> model_animations(const Model& model, co
                       std::to_string(static_cast<long long>(src.mtime.time_since_epoch().count())) + '\n' +
                       std::to_string(src.size);
     bool shareable = true;
+    bool file_order = true;
     if (model.skeleton.bones && !src.bone_names.empty()) {
         for (unsigned b = 0; b < model.skeleton.boneCount; b++) {
             const std::string name = model.skeleton.bones[b].name;
             // the last match, as when several joints share a name
             const auto it = std::ranges::find(src.bone_names.rbegin(), src.bone_names.rend(), name);
             glb_bones.push_back(static_cast<int>(src.bone_names.rend() - it) - 1);
+            file_order = file_order && glb_bones.back() == static_cast<int>(b);
             shareable = shareable && it != src.bone_names.rend(); // others hold this model's own bind pose
             key += '\n';
             key += name;
         }
+    }
+    if (glb_bones.empty() || (file_order && glb_bones.size() == src.anims[0].boneCount)) {
+        return src.anims;
     }
 
     static std::mutex mutex;
@@ -289,9 +290,7 @@ static std::shared_ptr<ModelAnimation[]> model_animations(const Model& model, co
             }
         }
     }
-    std::shared_ptr<ModelAnimation[]> anims(
-        reindexed_animations(model, src, glb_bones),
-        [count = src.count](ModelAnimation* p) { unload_model_animations(p, count); });
+    auto anims = own_animations(reindexed_animations(model, src, glb_bones), src.count);
     if (shareable && anims) {
         std::erase_if(shared, [](const auto& entry) { return entry.second.expired(); });
         shared[key] = anims;
@@ -307,10 +306,11 @@ static std::string name_lower(const char* s) {
     return r;
 }
 
-static std::unordered_map<std::string, int>
-parse_glb_material_indices(const std::string& path, std::vector<int>& recolor_out, int& face_out,
-                           std::vector<int>& additive_out, std::vector<int>& cutout_out, std::vector<int>& blend_out,
-                           std::vector<int>& twosided_out) {
+static std::unordered_map<std::string, int> parse_glb_material_indices(const std::string& path,
+                                                                       std::vector<int>& recolor_out, int& face_out,
+                                                                       std::vector<int>& additive_out,
+                                                                       std::vector<int>& blend_out,
+                                                                       std::vector<int>& twosided_out) {
     std::unordered_map<std::string, int> result;
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) {
@@ -384,9 +384,8 @@ parse_glb_material_indices(const std::string& path, std::vector<int>& recolor_ou
             }
             if (nl.contains("_aa_add")) {
                 additive_out.push_back(raylib_idx);
-            } else if (nl.contains("_color_s_cus_") && !nl.contains("_a_ab")) {
-                cutout_out.push_back(raylib_idx); // _AT_ZERO_ / _AT_ONE_: alpha-tested, never blended
             }
+            // _AT_ZERO_ / _AT_ONE_: alpha-tested, never blended
             const bool cutout = nl.contains("_color_s_cus_") && !nl.contains("_a_ab");
             const bool gltf_blend = materials[i].HasMember("alphaMode") && materials[i]["alphaMode"].IsString() &&
                                     std::string(materials[i]["alphaMode"].GetString()) == "BLEND";
@@ -435,11 +434,10 @@ void Chara3D::load_part(const fs::path& model_path, const fs::path& anim_path, b
     // The vertex colours stay as shipped: the main shader does not tint by them, and the black
     // line pass reads its per-vertex thickness from the green channel.
 
-    std::vector<int> recolor_indices, additive_indices, cutout_indices, blend_indices, twosided_indices;
+    std::vector<int> recolor_indices, additive_indices, blend_indices, twosided_indices;
     int face_material_index = -1;
-    auto material_indices =
-        parse_glb_material_indices(model_path.string(), recolor_indices, face_material_index, additive_indices,
-                                   cutout_indices, blend_indices, twosided_indices);
+    auto material_indices = parse_glb_material_indices(model_path.string(), recolor_indices, face_material_index,
+                                                       additive_indices, blend_indices, twosided_indices);
 
     // Material indices come from the GLB's own JSON and are not guaranteed to line up
     // with what raylib actually imported (e.g. LoadModel failure, fewer materials).
@@ -452,7 +450,6 @@ void Chara3D::load_part(const fs::path& model_path, const fs::path& anim_path, b
     };
     filter_materials(recolor_indices);
     filter_materials(additive_indices);
-    filter_materials(cutout_indices);
     filter_materials(blend_indices);
     filter_materials(twosided_indices);
     for (auto it = material_indices.begin(); it != material_indices.end();) {
@@ -491,14 +488,19 @@ void Chara3D::load_part(const fs::path& model_path, const fs::path& anim_path, b
         }
     }
     // The face too: its transparent corners must not write depth, or they hide the outline behind them.
-    if (cutout_shader.id != 0) {
+    if (cutout_shader->id != 0) {
         for (int i = 0; i < model.materialCount; i++) {
-            model.materials[i].shader = cutout_shader;
+            model.materials[i].shader = *cutout_shader;
         }
     }
 #ifdef PLATFORM_ANDROID
-    if (face_material_index != -1 && face_shader.id != 0) {
-        model.materials[face_material_index].shader = face_shader;
+    if (face_material_index != -1) {
+        if (face_shader.id == 0) {
+            face_shader = load_shader(nullptr, "shader/face.fs");
+        }
+        if (face_shader.id != 0) {
+            model.materials[face_material_index].shader = face_shader;
+        }
     }
 #endif
     std::erase(additive_indices, face_material_index);
@@ -515,10 +517,7 @@ void Chara3D::load_part(const fs::path& model_path, const fs::path& anim_path, b
     }
 
     parts.push_back(model);
-    part_material_indices.push_back(std::move(material_indices));
     part_recolor_indices.push_back(std::move(recolor_indices));
-    part_additive_indices.push_back(std::move(additive_indices));
-    part_cutout_indices.push_back(std::move(cutout_indices));
     part_blend_indices.push_back(std::move(blend_indices));
     part_twosided_indices.push_back(std::move(twosided_indices));
     part_face_material_index.push_back(face_material_index);
@@ -632,8 +631,21 @@ void Chara3D::spin_rotors(double current_ms) {
     apply_pose();
 }
 
+static std::shared_ptr<Shader> shared_shader(const char* vs_path, const char* fs_path) {
+    static AssetCache<Shader> cache(2);
+    if (auto shader = cache.get(fs_path)) {
+        return shader;
+    }
+    auto shader = std::shared_ptr<Shader>(new Shader(load_shader(vs_path, fs_path)), [](Shader* s) {
+        unload_shader(*s);
+        delete s;
+    });
+    cache.put(fs_path, shader, 1);
+    return shader;
+}
+
 static void init_shaders(Shader& outline_fxaa_shader, int& outline_fxaa_size_loc, int& outline_fxaa_thickness_loc,
-                         Shader& face_shader, Shader& cutout_shader, Shader& outline_shader,
+                         std::shared_ptr<Shader>& cutout_shader, std::shared_ptr<Shader>& outline_shader,
                          bool& use_render_textures) {
     outline_fxaa_shader = load_shader("shader/pass.vs", "shader/outline_fxaa.fs");
     outline_fxaa_size_loc = get_shader_location(outline_fxaa_shader, "texSize");
@@ -648,9 +660,8 @@ static void init_shaders(Shader& outline_fxaa_shader, int& outline_fxaa_size_loc
     set_shader_value(outline_fxaa_shader, get_shader_location(outline_fxaa_shader, "tintAmount"), &tint_amount,
                      shader_uniform::FLOAT);
 
-    face_shader = load_shader(nullptr, "shader/face.fs");
-    cutout_shader = load_shader(nullptr, "shader/cutout.fs");
-    outline_shader = load_shader("shader/outline.vs", "shader/outline.fs");
+    cutout_shader = shared_shader(nullptr, "shader/cutout.fs");
+    outline_shader = shared_shader("shader/outline.vs", "shader/outline.fs");
 
     if (outline_fxaa_shader.id == 0) {
         use_render_textures = false;
@@ -658,8 +669,8 @@ static void init_shaders(Shader& outline_fxaa_shader, int& outline_fxaa_size_loc
 }
 
 Chara3D::Chara3D(std::string& model_name, bool mirror, bool use_skin_config) {
-    init_shaders(outline_fxaa_shader, outline_fxaa_size_loc, outline_fxaa_thickness_loc, face_shader, cutout_shader,
-                 outline_shader, use_render_textures);
+    init_shaders(outline_fxaa_shader, outline_fxaa_size_loc, outline_fxaa_thickness_loc, cutout_shader, outline_shader,
+                 use_render_textures);
     this->mirror = mirror;
     Chara3DConfig cfg = use_skin_config ? tex.chara_3d_config : Chara3DConfig{};
     scale = cfg.scale;
@@ -679,8 +690,8 @@ Chara3D::Chara3D(std::string& model_name, bool mirror, bool use_skin_config) {
 }
 
 Chara3D::Chara3D(std::string& head_name, std::string& body_name, bool mirror, bool use_skin_config) {
-    init_shaders(outline_fxaa_shader, outline_fxaa_size_loc, outline_fxaa_thickness_loc, face_shader, cutout_shader,
-                 outline_shader, use_render_textures);
+    init_shaders(outline_fxaa_shader, outline_fxaa_size_loc, outline_fxaa_thickness_loc, cutout_shader, outline_shader,
+                 use_render_textures);
     this->mirror = mirror;
     Chara3DConfig cfg = use_skin_config ? tex.chara_3d_config : Chara3DConfig{};
     scale = cfg.scale;
@@ -708,12 +719,10 @@ Chara3D::~Chara3D() {
         unload_model(parts[p]);
     }
     unload_shader(face_shader);
-    unload_shader(cutout_shader);
     unload_shader(outline_fxaa_shader);
     if (scene_target.id != 0) {
         unload_render_texture(scene_target);
     }
-    unload_shader(outline_shader);
     for (auto& tex : face_textures) {
         unload_texture(tex);
     }
@@ -755,47 +764,6 @@ void Chara3D::set_puchi(int index) {
         unload_image(img);
         set_texture_filter(puchi_tex, texture_filter::BILINEAR);
         set_texture_filter(puchi_silhouette, texture_filter::BILINEAR);
-    }
-}
-
-void Chara3D::set_texture(fs::path& texture_path, int part_index, int material_index) {
-    Texture old = parts[part_index].materials[material_index].maps[material_map::DIFFUSE].texture;
-    // Face material textures are owned by face_textures (shared across parts and unloaded
-    // in the destructor); unloading here would double-free / use-after-free.
-    bool is_face_material =
-        part_face_material_index[part_index] != -1 && material_index == part_face_material_index[part_index];
-    if (old.id != 0 && !is_face_material) {
-        unload_texture(old);
-    }
-    Texture tex = load_texture_mipmapped(texture_path.string().c_str(), texture_filter::BILINEAR);
-    if (is_face_material) {
-        if (part_face_texture[part_index].width > 1) {
-            unload_texture(part_face_texture[part_index]);
-        }
-        part_face_texture[part_index] = tex;
-    }
-    int map_type = material_map::DIFFUSE;
-    set_material_texture(&parts[part_index].materials[material_index], map_type, tex);
-    render_dirty = true;
-}
-
-void Chara3D::set_body_texture(fs::path& texture_path) {
-    for (size_t p = 0; p < parts.size(); p++) {
-        auto it = part_material_indices[p].find("RGB_don_color_S_CUS_0x10000001_");
-        if (it != part_material_indices[p].end()) {
-            set_texture(texture_path, static_cast<int>(p), it->second);
-            return;
-        }
-    }
-}
-
-void Chara3D::set_face_rim_texture(fs::path& texture_path) {
-    for (size_t p = 0; p < parts.size(); p++) {
-        auto it = part_material_indices[p].find("don_FACEHIP_color_S_CUS_0x10000001_");
-        if (it != part_material_indices[p].end()) {
-            set_texture(texture_path, static_cast<int>(p), it->second);
-            return;
-        }
     }
 }
 
@@ -1123,16 +1091,12 @@ void Chara3D::set_beat(double chart_beat) {
     beat = chart_beat;
 }
 
-int Chara3D::get_anim_count() const {
-    return part_anim_count.empty() ? 0 : part_anim_count[0];
-}
-
 void Chara3D::update(double current_ms) {
     puchi_ms = current_ms;
     spin_rotors(current_ms);
-    int anim_count = part_anim_count.empty() ? 0 : part_anim_count[0];
-    if (anim_count > 0) {
-        int ai = static_cast<int>(anim_index);
+    const int anim_count = part_anim_count.empty() ? 0 : part_anim_count[0];
+    const int ai = static_cast<int>(anim_index);
+    if (ai >= 0 && ai < anim_count) {
         const int kf = part_anims[0][ai].keyframeCount;
         if (bpm > 0.0f && kf > 0 && !holding) {
             double ms_per_beat = 60000.0 / bpm;
@@ -1216,13 +1180,13 @@ void Chara3D::draw_outline(float x, float y, int rt_w, int rt_h, float full_h) {
         float param[2] = {thickness_px, 0.3f};
         float size[2] = {static_cast<float>(rt_w), static_cast<float>(rt_h)};
         if (outline_param_loc < 0) {
-            outline_param_loc = get_shader_location(outline_shader, "outlineParam");
+            outline_param_loc = get_shader_location(*outline_shader, "outlineParam");
         }
         if (outline_size_loc < 0) {
-            outline_size_loc = get_shader_location(outline_shader, "screenSize");
+            outline_size_loc = get_shader_location(*outline_shader, "screenSize");
         }
-        set_shader_value(outline_shader, outline_param_loc, param, shader_uniform::VEC2);
-        set_shader_value(outline_shader, outline_size_loc, size, shader_uniform::VEC2);
+        set_shader_value(*outline_shader, outline_param_loc, param, shader_uniform::VEC2);
+        set_shader_value(*outline_shader, outline_size_loc, size, shader_uniform::VEC2);
         set_cull_face(cull_face::FRONT);
         for (size_t p = 0; p < parts.size(); ++p) {
             const auto& part = parts[p];
@@ -1232,7 +1196,7 @@ void Chara3D::draw_outline(float x, float y, int rt_w, int rt_h, float full_h) {
                     continue;
                 }
                 Material material = part.materials[material_index];
-                material.shader = outline_shader;
+                material.shader = *outline_shader;
                 draw_mesh(part.meshes[mesh], material, transform);
             }
         }
@@ -1355,7 +1319,7 @@ void Chara3D::draw_body(float x, float y) {
 
     Camera3D cam3d = camera2d_to_3d(cam2d);
     const float zoom = std::max(cam2d.zoom, 0.0001f);
-    if (full_target || x != last_draw_x || y != last_draw_y || zoom != last_zoom || cam3d.position.x != last_cam_x ||
+    if (x != last_draw_x || y != last_draw_y || zoom != last_zoom || cam3d.position.x != last_cam_x ||
         cam3d.position.y != last_cam_y || rw != last_rw || rh != last_rh) {
         last_draw_x = x;
         last_draw_y = y;
@@ -1367,7 +1331,7 @@ void Chara3D::draw_body(float x, float y) {
         render_dirty = true;
     }
 
-    if (render_dirty) {
+    if (render_dirty || full_target) {
         float bx0, by0, bx1, by1;
         if (!screen_bounds(x, y, cam3d, zoom, rw, rh, bx0, by0, bx1, by1)) {
             draw_full_target(x, y, rw, rh, cam2d);
@@ -1378,6 +1342,13 @@ void Chara3D::draw_body(float x, float y) {
         const float margin = 2.0f * (2.5f * rh / 720.0f) + 4.0f;
         const int need_w = static_cast<int>(std::ceil((bx1 - bx0) + 2.0f * margin));
         const int need_h = static_cast<int>(std::ceil((by1 - by0) + 2.0f * margin));
+        // A chart may zoom in without limit: past the size of the screen, use the screen-sized target. Leave it
+        // only for a clearly smaller character, so that a moving pose does not switch back and forth.
+        const float limit = full_target ? 0.5f : 1.0f;
+        if (need_w > rw * limit || need_h > rh * limit) {
+            draw_full_target(x, y, rw, rh, cam2d);
+            return;
+        }
         // grow-only target, in 128-texel steps, so a changing pose rarely reallocates it
         auto round_up = [](int v) { return std::max(128, (v + 127) / 128 * 128); };
         const int aw = round_up(static_cast<int>(need_w * SUPERSAMPLE));
@@ -1455,7 +1426,8 @@ void Chara3D::draw_full_target(float x, float y, int rw, int rh, const Camera2D&
     int ssw = static_cast<int>(rw * SUPERSAMPLE);
     int ssh = static_cast<int>(rh * SUPERSAMPLE);
 
-    if (scene_target.id == 0 || !full_target || scene_target_w != ssw || scene_target_h != ssh) {
+    if (use_render_textures &&
+        (scene_target.id == 0 || !full_target || scene_target_w != ssw || scene_target_h != ssh)) {
         if (scene_target.id != 0) {
             unload_render_texture(scene_target);
         }
@@ -1486,9 +1458,11 @@ void Chara3D::draw_full_target(float x, float y, int rw, int rh, const Camera2D&
         return;
     }
 
-    if (x != last_draw_x || y != last_draw_y) {
+    if (x != last_draw_x || y != last_draw_y || cam2d.zoom != full_cam.zoom || cam2d.rotation != full_cam.rotation ||
+        cam2d.offset.x != full_cam.offset.x || cam2d.offset.y != full_cam.offset.y) {
         last_draw_x = x;
         last_draw_y = y;
+        full_cam = cam2d;
         render_dirty = true;
     }
 

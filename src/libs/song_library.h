@@ -67,16 +67,6 @@ public:
     std::shared_ptr<const SongIndex> snapshot() const;
     void add(const std::filesystem::path& path, const SongMetadata& metadata);
     size_t song_file_count() const;
-    std::optional<std::filesystem::path> find_exact_title(const std::string& title, const std::string& subtitle) const;
-    std::optional<std::filesystem::path> find_song_by_title(const std::string& title,
-                                                            const std::string& subtitle) const;
-    std::vector<std::filesystem::path> search(const std::string& query,
-                                              const std::atomic<bool>* cancel = nullptr) const;
-    std::vector<std::filesystem::path> filter_difficulty(int course, int level,
-                                                         const std::atomic<bool>* cancel = nullptr) const;
-    std::vector<std::filesystem::path> songs_by_title(const std::atomic<bool>* cancel = nullptr) const;
-    std::vector<std::filesystem::path> song_paths_under(const std::filesystem::path& root,
-                                                        const std::atomic<bool>* cancel = nullptr) const;
     std::vector<std::pair<std::filesystem::path, std::array<int, 5>>>
     course_levels_in_subfolders(const std::filesystem::path& root, const std::atomic<bool>* cancel = nullptr) const;
 

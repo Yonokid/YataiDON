@@ -86,10 +86,6 @@ namespace gfx_bgfx {
     inline Vec3 v3_lerp(Vec3 a, Vec3 b, float t) {
         return v3_add(a, v3_scale(v3_sub(b, a), t));
     }
-    inline Vec3 v3_normalize(Vec3 v) {
-        const float len = std::sqrt(v3_dot(v, v));
-        return len == 0.0f ? v : v3_scale(v, 1.0f / len);
-    }
     // the 3x3 part of m (normal transforms)
     inline Vec3 v3_transform_dir(Vec3 v, const Mat4& m) {
         return {m.m0 * v.x + m.m4 * v.y + m.m8 * v.z, m.m1 * v.x + m.m5 * v.y + m.m9 * v.z,

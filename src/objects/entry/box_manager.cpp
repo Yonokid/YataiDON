@@ -309,7 +309,7 @@ void BoxManager::update(double current_time_ms, bool two_player) {
         }
     }
     fade_out->update(current_time_ms);
-    if (target_box_index == selected_box_index || fade_out->is_started) {
+    if (target_box_index == selected_box_index || fade_out->is_started || request_pending()) {
         target_box_index = -1;
     } else if (target_box_index >= 0) {
         target_box_index > selected_box_index ? move_right() : move_left();

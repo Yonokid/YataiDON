@@ -9,6 +9,8 @@
 #include "../objects/song_select/file_navigator/navigator.h"
 #include "../platform/platform.h"
 
+static constexpr double CAPTURE_GUARD_MS = 100.0;
+
 void SettingsScreen::on_screen_start() {
     Screen::on_screen_start();
 
@@ -91,7 +93,18 @@ Screens SettingsScreen::on_screen_end(Screens next_screen) {
     navigator.reset_for_skin_reload();
 
     unload_skin();
-    load_skin();
+    try {
+        load_skin();
+    } catch (const std::exception& e) {
+        if (!assets_on_entry) {
+            throw;
+        }
+        spdlog::error("Skin {} failed to load ({}); keeping {}", global_data.config->paths.skin.string(), e.what(),
+                      assets_on_entry->skin.string());
+        global_data.config->paths.skin = assets_on_entry->skin;
+        save_config(*global_data.config);
+        load_skin();
+    }
 
     reload_skin_screens();
 
@@ -146,6 +159,7 @@ std::optional<Screens> SettingsScreen::update() {
     double current_time = get_current_ms();
     allnet_indicator->update(current_time);
     indicator->update(current_time);
+    const bool was_editing = box_manager->editing();
     const bool was_editing_text = box_manager->editing_text();
     box_manager->update(current_time);
     if (auto screen = box_manager->pending_screen_change()) {
@@ -154,6 +168,13 @@ std::optional<Screens> SettingsScreen::update() {
     // The field consumes Return/Escape during update(). Keep that entire frame
     // in text-edit mode so the same key cannot reopen it or leave settings.
     if (was_editing_text || box_manager->editing_text()) {
+        clear_input_buffers();
+        return std::nullopt;
+    }
+    if (was_editing && !box_manager->editing()) {
+        capture_guard_until_ms = current_time + CAPTURE_GUARD_MS;
+    }
+    if (current_time < capture_guard_until_ms) {
         clear_input_buffers();
         return std::nullopt;
     }

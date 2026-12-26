@@ -77,14 +77,7 @@ void DanSelectScreen::on_screen_start() {
     scan_ready_ms = 0;
     scan_begin_ms = screen_start_ms;
 
-    if (legacy_blocking) {
-        dan_navigator.init({dan_folder});
-        screen_start_ms = get_current_ms();
-        scan_ready = true;
-        scan_ready_ms = screen_start_ms;
-    } else {
-        dan_navigator.begin_init({dan_folder});
-    }
+    dan_navigator.begin_init({dan_folder});
 
     const bool from_entry = (global_data.previous_screen == "ENTRY");
     if (script_manager.lua) {
@@ -211,6 +204,7 @@ Screens DanSelectScreen::on_screen_end(Screens next_screen) {
     download_stop.request_stop();
     dan_navigator.abort_init();
     scene.reset();
+    chara.reset();
     DanBox* current = dan_navigator.get_current();
     if (current && next_screen == Screens::GAME_DAN) {
         SessionData& sd = global_data.session_data[static_cast<int>(global_data.player_num)];
@@ -353,7 +347,9 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
 }
 
 std::optional<Screens> DanSelectScreen::update() {
-    Screen::update();
+    if (auto next = Screen::update()) {
+        return next;
+    }
     double current_ms = get_current_ms();
     publish_scan_state(current_ms);
     allnet_indicator.update(current_ms);

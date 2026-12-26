@@ -26,7 +26,6 @@ public:
 
     std::tuple<NoteList, std::deque<NoteList>, std::deque<NoteList>, std::deque<NoteList>> notes_to_position(int diff);
 
-    std::string get_song_hash();
     std::string get_diff_hash(int difficulty);
 
 #ifdef SUPPORT_FUMEN

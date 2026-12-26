@@ -14,6 +14,7 @@
 #include "../../libs/file/scores.h"
 #include "../../libs/gfx/text.h"
 #include "../../libs/input/input.h"
+#include "../../platform/platform.h"
 #include "objects/global/chara_3d.h"
 
 Player::Player(std::optional<SongParser>& parser_ref, PlayerNum player_num_param, int difficulty_param,
@@ -302,7 +303,7 @@ void Player::reload_for_dan(std::optional<SongParser>& new_parser, int new_diffi
 
 void Player::handle_timeline(double ms_from_start) {
     update_camera(ms_from_start);
-    if (timeline.empty()) {
+    if (timeline.empty() && timeline_buffer.empty()) {
         return;
     }
     // Drain everything due: one per frame lets same-time commands trail by frames
@@ -475,7 +476,7 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
                     note_type = NoteType::KAT_L;
                 }
             }
-            if (note_type == NoteType::BALLOON_HEAD || is_balloon) {
+            if (note_type == NoteType::BALLOON_HEAD) {
                 note_type = NoteType::DON_L;
             }
             if (!rainbow_arc) {
@@ -705,10 +706,6 @@ JudgeParams Player::judge_params() const {
     return p;
 }
 
-bool Player::unplayable(const Note& note) const {
-    return note_unplayable(note, scroll_type, audio_end_ms);
-}
-
 void Player::set_audio_end(double chart_ms) {
     audio_end_ms = chart_ms;
     if (scroll_type != ScrollType::NMSCROLL && end_time > chart_ms) {
@@ -780,6 +777,20 @@ void Player::reset_chart() {
                                                                      : static_cast<int>(40 * tex.screen_scale);
             font_manager.register_text(all_lyrics, lyric_font);
         }
+        std::erase_if(lyric_labels, [&](const auto& label) {
+            return std::ranges::none_of(this->timeline, [&](const TimelineObject& t) {
+                return t.lyric.has_value() && *t.lyric == label.first;
+            });
+        });
+        constexpr size_t MAX_LYRIC_LABELS = 64;
+        for (const TimelineObject& t : this->timeline) {
+            if (!platform_async_text_build() || lyric_labels.size() >= MAX_LYRIC_LABELS) {
+                break;
+            }
+            if (t.lyric.has_value() && !lyric_labels.contains(*t.lyric)) {
+                lyric_labels.emplace(*t.lyric, make_lyric_label(*t.lyric));
+            }
+        }
     }
 
     std::ranges::sort(this->timeline, {}, &TimelineObject::start_time);
@@ -841,8 +852,9 @@ void Player::handle_gogotime(double ms_from_start, const TimelineObject& timelin
     if (is_gogo_time) {
         gogo_time = GogoTime();
         fireworks = Fireworks();
-        if (chara->get_animindex() != AnimIndex::DON_BALLOON_FAILURE ||
-            chara->get_animindex() != AnimIndex::DON_BALLOON_SUCCESS) {
+        if (chara->is_balloon_result()) {
+            chara->set_return_anim(AnimIndex::DON_SABI);
+        } else {
             chara->set_anim(AnimIndex::DON_SABI);
             chara->set_anim(AnimIndex::DON_SABI_START);
         }
@@ -932,6 +944,14 @@ void Player::handle_bpmchange(double ms_from_start, const TimelineObject& timeli
     timeline_buffer.pop_back();
 }
 
+std::shared_ptr<OutlinedText> Player::make_lyric_label(const std::string& lyric) const {
+    const SkinInfo* lyric_cfg = tex.get_skin_config(SC::LYRIC);
+    int font_size =
+        (lyric_cfg && lyric_cfg->font_size > 0) ? lyric_cfg->font_size : static_cast<int>(40 * tex.screen_scale);
+    float outline = (lyric_cfg && lyric_cfg->outline >= 0) ? lyric_cfg->outline : 4.0f * tex.screen_scale;
+    return std::make_shared<OutlinedText>(lyric, font_size, Color::WHITE, Color::BLUE, false, outline);
+}
+
 void Player::handle_lyric(double ms_from_start, const TimelineObject& timeline_object, int buffer_index) {
     if (timeline_object.start_time > ms_from_start) {
         return;
@@ -940,15 +960,9 @@ void Player::handle_lyric(double ms_from_start, const TimelineObject& timeline_o
         return;
     }
 
-    if (current_lyric.has_value()) {
-        current_lyric.reset();
-    }
-
-    const SkinInfo* lyric_cfg = tex.get_skin_config(SC::LYRIC);
-    int font_size =
-        (lyric_cfg && lyric_cfg->font_size > 0) ? lyric_cfg->font_size : static_cast<int>(40 * tex.screen_scale);
-    float outline = (lyric_cfg && lyric_cfg->outline >= 0) ? lyric_cfg->outline : 4.0f * tex.screen_scale;
-    current_lyric.emplace(timeline_object.lyric.value(), font_size, Color::WHITE, Color::BLUE, false, outline);
+    const std::string& lyric = timeline_object.lyric.value();
+    auto made = lyric_labels.find(lyric);
+    current_lyric = made != lyric_labels.end() ? made->second : make_lyric_label(lyric);
     if (buffer_index != std::ssize(timeline_buffer) - 1) {
         timeline_buffer[buffer_index] = std::move(timeline_buffer.back());
     }
@@ -2079,7 +2093,7 @@ void Player::draw_overlays(float y) {
 
 void Player::draw_lyric(float y) {
     (void)y;
-    if (!current_lyric.has_value()) {
+    if (!current_lyric) {
         return;
     }
     const SkinInfo* lyric_cfg = tex.get_skin_config(SC::LYRIC);
@@ -2114,6 +2128,15 @@ void Player::seek_to(double resume_time) {
     curr_drumroll_count = 0;
     curr_balloon_count = 0;
     kusudama_shared_hits = 0;
+
+    current_lyric.reset();
+    judge_x = 0;
+    judge_y = 0;
+    is_gogo_time = false;
+    if (!is_2p) {
+        camera_eases.clear();
+        global_data.camera = CameraConfig();
+    }
 
     reset_chart();
     seek_judge(resume_time);

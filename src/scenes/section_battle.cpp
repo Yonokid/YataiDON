@@ -73,6 +73,12 @@ void SectionBattleGame::start_sections() {
     for (auto& tally : tallies) {
         tally.assign(section_count, AITally{});
     }
+    for (const int side : {SELF, OPPONENT}) {
+        judged[side].assign(section_count, SectionJudgments{});
+        (side == SELF ? human() : opponent())->on_note_judged = [this, side](const Note& note, Judgments judgment) {
+            on_note(side, note.index, judgment);
+        };
+    }
     player_total = {};
     current_section = 0;
     sections_won = 0;
@@ -123,29 +129,37 @@ Screens SectionBattleGame::on_screen_end(Screens next_screen) {
     return Game2PScreen::on_screen_end(next_screen);
 }
 
+void SectionBattleGame::on_note(int side, int note, Judgments judgment) {
+    const auto it = note_section.find(note);
+    if (it == note_section.end()) {
+        return;
+    }
+    AITally& tally = tallies[side][it->second];
+    auto& [notes, judgments] = judged[side][it->second];
+    const auto place = std::ranges::lower_bound(notes, note);
+    const auto at = judgments.begin() + (place - notes.begin());
+    if (place != notes.end() && *place == note) {
+        --(*at == Judgments::GOOD ? tally.good : *at == Judgments::OK ? tally.ok : tally.bad);
+        *at = judgment;
+    } else {
+        judgments.insert(at, judgment);
+        notes.insert(place, note);
+    }
+    ai_count_judgment(tally, judgment);
+}
+
 void SectionBattleGame::update_tallies() {
-    auto recount = [this](const Player& player, std::vector<AITally>& tally) {
-        tally.assign(section_count, AITally{});
-        auto section_of = [this](int index) {
+    for (const int side : {SELF, OPPONENT}) {
+        for (AITally& tally : tallies[side]) {
+            tally.drumroll = 0;
+        }
+        for (const auto& [index, hits] : (side == SELF ? human() : opponent())->get_roll_hits()) {
             const auto it = note_section.find(index);
-            return it == note_section.end() ? -1 : it->second;
-        };
-        for (const auto& [index, judgment] : player.get_note_judgments()) {
-            const int section = section_of(index);
-            if (section < 0) {
-                continue;
-            }
-            ai_count_judgment(tally[section], judgment);
-        }
-        for (const auto& [index, hits] : player.get_roll_hits()) {
-            const int section = section_of(index);
-            if (section >= 0) {
-                tally[section].drumroll += hits;
+            if (it != note_section.end()) {
+                tallies[side][it->second].drumroll += hits;
             }
         }
-    };
-    recount(*human(), tallies[SELF]);
-    recount(*opponent(), tallies[OPPONENT]);
+    }
     player_total = {};
     for (const AITally& tally : tallies[SELF]) {
         player_total.good += tally.good;
@@ -161,23 +175,7 @@ double SectionBattleGame::section_end_ms(int section) const {
 int SectionBattleGame::current_territory() const {
     const int section = std::min(current_section, section_count - 1);
     const int course = global_data.session_data[static_cast<int>(global_data.player_num)].selected_difficulty;
-    auto judged_in_section = [&](const Player& player) {
-        std::vector<std::pair<int, Judgments>> notes;
-        for (const auto& [index, judgment] : player.get_note_judgments()) {
-            const auto it = note_section.find(index);
-            if (it != note_section.end() && it->second == section) {
-                notes.emplace_back(index, judgment);
-            }
-        }
-        std::ranges::sort(notes);
-        std::vector<Judgments> judgments;
-        judgments.reserve(notes.size());
-        for (const auto& [index, judgment] : notes) {
-            judgments.push_back(judgment);
-        }
-        return judgments;
-    };
-    return ai_territory_margin(course, judged_in_section(*human()), judged_in_section(*opponent()));
+    return ai_territory_margin(course, judged[SELF][section].judgments, judged[OPPONENT][section].judgments);
 }
 
 void SectionBattleGame::close_finished_sections() {
@@ -228,7 +226,6 @@ std::optional<Screens> SectionBattleGame::update() {
         return next;
     }
     update_opponent();
-    // recounts every note each frame;
     update_tallies();
     close_finished_sections();
     return next;

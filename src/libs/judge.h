@@ -124,8 +124,6 @@ public:
     void end_frame(double ms_from_start);
 
     JudgeResult result() const;
-    int judge_gauge_notes() const { return judgeable_note_count; }
-    int judge_gauge_stars() const { return gauge_stars; }
     double judge_end_ms() const { return chart_end_ms; }
 
 protected:

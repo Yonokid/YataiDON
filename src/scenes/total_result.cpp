@@ -14,16 +14,25 @@ static void clear_credit_tally() {
     network.reset_don_points();
 }
 
+static Screens after_kinotake_result(Screens next) {
+    if (!(network.kinotake_pending() || network.kinotake_tally().any()) ||
+        !script_manager.has_lua_script("kinotake_result")) {
+        return next;
+    }
+    global_data.campaign.kinotake_next = static_cast<int>(next);
+    return Screens::KINOTAKE_RESULT;
+}
+
 Screens begin_total_result() {
     global_data.credit.songs_played = 0;
     for (int seat = 0; seat < 2; seat++) {
         global_data.credit.seats[seat] = global_data.credit.songs[seat] > 0;
     }
     if (!tex.options[SCO::DISABLE_TOTAL_RESULT] && script_manager.has_lua_script("total_result")) {
-        return Screens::TOTAL_RESULT;
+        return after_kinotake_result(Screens::TOTAL_RESULT);
     }
     clear_credit_tally(); // the screen does this on exit; left in place, the next credit would pay these songs again
-    return after_total_result();
+    return after_kinotake_result(after_total_result());
 }
 
 static Screens after_total_result() {

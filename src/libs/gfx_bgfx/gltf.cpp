@@ -285,6 +285,7 @@ Model load_model(const char* path) {
         return model;
     }
 
+    int mesh_count = 0;
     for (size_t i = 0; i < data->nodes_count; i++) {
         if (const cgltf_mesh* mesh = data->nodes[i].mesh) {
             for (size_t p = 0; p < mesh->primitives_count; p++) {
@@ -292,10 +293,11 @@ Model load_model(const char* path) {
                     spdlog::warn("MODEL: [{}] Draco compression is not supported", path);
                     return model;
                 }
-                model.meshCount += mesh->primitives[p].type == cgltf_primitive_type_triangles;
+                mesh_count += mesh->primitives[p].type == cgltf_primitive_type_triangles;
             }
         }
     }
+    model.meshCount = mesh_count;
     model.meshes = static_cast<Mesh*>(std::calloc(std::max(model.meshCount, 1), sizeof(Mesh)));
     model.meshMaterial = static_cast<int*>(std::calloc(std::max(model.meshCount, 1), sizeof(int)));
 
@@ -316,7 +318,9 @@ Model load_model(const char* path) {
             Image img = load_gltf_image(pbr.base_color_texture.texture->image, dir);
             if (img.data) {
                 mat.maps[material_map::DIFFUSE].texture = load_texture_from_image(img);
-                retain_texture_pixels(mat.maps[material_map::DIFFUSE].texture, img);
+                if (src.extras.data && std::strstr(src.extras.data, "taikoEffectChangeColors")) {
+                    retain_texture_pixels(mat.maps[material_map::DIFFUSE].texture, img);
+                }
                 unload_image(img);
             }
         }

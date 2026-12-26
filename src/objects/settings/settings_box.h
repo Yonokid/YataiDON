@@ -47,7 +47,6 @@ public:
 
     bool empty() const { return options.empty(); }
     void set_y(float new_y);
-    float center_y() const { return t_box ? y + t_box->y[0] + t_box->y2[0] / 2.0f : y; }
     float top() const { return y; }
     bool contains(Vec2 world) const;
     float right() const { return t_box ? x + t_box->x[0] + t_box->x2[0] : x; }

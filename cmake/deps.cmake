@@ -83,6 +83,7 @@ else()
   FetchContent_Declare(
       sqlite3
       URL https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip
+      URL_HASH SHA256=77823cb110929c2bcb0f5d48e4833b5c59a8a6e40cdea3936b99e199dbbe5784
   )
   FetchContent_MakeAvailable(sqlite3)
 
@@ -109,6 +110,8 @@ if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
     raylib
     URL      https://github.com/raysan5/raylib/archive/refs/tags/6.2.tar.gz
     URL_HASH SHA256=df7a13129b1bec9e73a6962efff170beba310ee6eab8f94cd000b7316b4db5ee
+    PATCH_COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/raylib-animation-cursor.patch
+        -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake
   )
   FetchContent_GetProperties(raylib)
   FetchContent_MakeAvailable(raylib)
@@ -116,6 +119,9 @@ if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
     target_include_directories(raylib PUBLIC "${CMAKE_SOURCE_DIR}/platform/ios/compat")
     target_link_libraries(raylib PUBLIC "-framework OpenGLES")
   endif()
+  # A ring of vertex buffers: with raylib's single set the driver has to wait for the GPU at each flush.
+  # 32 sets of 1024 quads take 5.5 MB; a larger batch is split.
+  target_compile_definitions(raylib PRIVATE RL_DEFAULT_BATCH_BUFFERS=32 RL_DEFAULT_BATCH_BUFFER_ELEMENTS=1024)
 else()
   FetchContent_Declare(
     raylib
@@ -332,7 +338,8 @@ add_library(facedetection STATIC
     ${libfacedetection_SOURCE_DIR}/src/facedetectcnn-model.cpp)
 target_include_directories(facedetection SYSTEM PUBLIC
     ${libfacedetection_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/generated/facedetection)
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+# CMAKE_SYSTEM_PROCESSOR is empty when building for iOS
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" OR (IOS AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64"))
   target_compile_definitions(facedetection PUBLIC _ENABLE_NEON)
 endif()
 
@@ -454,6 +461,8 @@ if(ANDROID OR APPLE OR EMSCRIPTEN OR WIN32 OR YATAIDON_STATIC_DEPS)
       libsndfile
       URL https://github.com/libsndfile/libsndfile/archive/9d22c2a71d06a2d23c6c2e1bf55a4b806368f25a.tar.gz
       URL_HASH SHA256=3784a6f97411cef36883a7f9533a881d79523f9efe359e11f1a913813350ac92
+      PATCH_COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/libsndfile-mp3-length.patch
+          -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake
     )
   FetchContent_MakeAvailable(libsndfile)
 else()
@@ -472,6 +481,8 @@ else()
       libsndfile
       URL https://github.com/libsndfile/libsndfile/archive/9d22c2a71d06a2d23c6c2e1bf55a4b806368f25a.tar.gz
       URL_HASH SHA256=3784a6f97411cef36883a7f9533a881d79523f9efe359e11f1a913813350ac92
+      PATCH_COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_SOURCE_DIR}/cmake/patches/libsndfile-mp3-length.patch
+          -P ${CMAKE_CURRENT_LIST_DIR}/apply_git_patch.cmake
     )
   FetchContent_MakeAvailable(libsndfile)
 endif()

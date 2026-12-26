@@ -1,6 +1,7 @@
 #include "fps_counter.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <numeric>
 
@@ -30,7 +31,7 @@ float FPSCounter::get_fps() const {
 void FPSCounter::draw() {
     const double now = get_current_ms();
     if (readout.empty() || now >= next_readout_ms) {
-        displayed_fps = static_cast<int>(get_fps());
+        displayed_fps = static_cast<int>(std::lround(get_fps()));
         readout = std::format("{} FPS", displayed_fps);
         next_readout_ms = now + 250;
     }

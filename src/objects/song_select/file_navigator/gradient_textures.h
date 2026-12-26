@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <format>
 #include <map>
 #include <memory>
 #include <string>
@@ -26,13 +27,39 @@ public:
         if (auto it = cache.find(name); it != cache.end()) {
             return it->second;
         }
+        return cache[name] = shared_texture(name);
+    }
+
+private:
+    struct Made {
+        std::weak_ptr<TextureObject> source;
+        std::weak_ptr<TextureObject> result;
+    };
+
+    std::shared_ptr<TextureObject> shared_texture(const std::string& name) const {
+        static std::map<std::string, Made> made;
+        std::string key = name;
+        for (const Color& c : stops_) {
+            key += std::format(" {},{},{}", c.r, c.g, c.b);
+        }
+        const auto src = tex.get_texture_shared("box/" + name);
+        Made& entry = made[key];
+        if (auto result = entry.result.lock(); result && entry.source.lock() == src) {
+            return result;
+        }
+        auto result = make_texture(src.get());
+        entry = {src, result};
+        return result;
+    }
+
+    std::shared_ptr<TextureObject> make_texture(const TextureObject* src) const {
         std::shared_ptr<TextureObject> result;
-        TextureObject* src = tex.get_texture("box/" + name);
         const Texture* src_tex = src ? src->frame_texture(0) : nullptr;
         if (src_tex) {
             constexpr float base_luma = 0.299f * 142 + 0.587f * 212 + 0.114f * 30;
             Image img = load_image_from_texture(*src_tex);
             image_format(&img, pixel_format::RGBA8);
+            retain_texture_pixels(*src_tex, img);
             auto* px = static_cast<unsigned char*>(img.data);
             const float last = static_cast<float>(stops_.size() - 1);
             for (int y = 0; y < img.height; y++) {
@@ -63,11 +90,9 @@ public:
             obj->opaque_right = src->opaque_right;
             result = std::move(obj);
         }
-        cache[name] = result;
         return result;
     }
 
-private:
     std::vector<Color> stops_;
     std::map<std::string, std::shared_ptr<TextureObject>> cache;
 };

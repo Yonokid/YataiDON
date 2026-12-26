@@ -112,7 +112,6 @@ public:
     // decides how autoplay lands each note; unset means every note is a Good
     std::function<Judgments(const Note&)> autoplay_judge;
     std::function<void(const Note&, Judgments)> on_note_judged;
-    const std::unordered_map<int, Judgments>& get_note_judgments() const { return note_judgments; }
     const std::unordered_map<int, int>& get_roll_hits() const { return roll_hits; }
     void hide_puchi();
     void hide_lane_badges() { show_lane_badges = false; }
@@ -182,7 +181,6 @@ public:
         roll_hits.clear();
         last_reported_score = -1;
         last_reported_gogo = -1;
-        arc_points = 25;
         if (judge_counter) {
             judge_counter = JudgeCounter();
         }
@@ -245,7 +243,6 @@ private:
     int last_reported_score = -1; // last value sent to Background::handle_score
     int last_reported_gogo = -1;  // background handle_gogo edge detection
 
-    int arc_points{25};
     float judge_x{0};
     float judge_y{0};
     std::pair<double, int> last_jpos_key{-1e300, -1}; // (start_time, seq) of the newest #JPOSSCROLL applied
@@ -276,9 +273,10 @@ private:
     std::vector<TimelineObject> timeline_buffer;
 
     double last_drumroll_color_time = -1e300;
-    int balloon_index;
 
-    std::optional<OutlinedText> current_lyric;
+    std::shared_ptr<OutlinedText> current_lyric;
+    std::unordered_map<std::string, std::shared_ptr<OutlinedText>> lyric_labels;
+    std::shared_ptr<OutlinedText> make_lyric_label(const std::string& lyric) const;
     Background* ending_background = nullptr;
     bool practice_lyric = false;
 
@@ -338,7 +336,6 @@ private:
     std::optional<ScriptedAnimation> ending_anim;
 
     void reset_chart();
-    bool unplayable(const Note& note) const;
 
     void handle_timeline(double ms_from_start);
 
@@ -355,8 +352,6 @@ private:
     void handle_camera(double ms_from_start, const TimelineObject& timeline_object, int buffer_index);
     void update_camera(double ms_from_start);
     std::vector<TimelineObject> camera_eases; // running #CAM*START..END events (P1 only)
-
-    bool is_balloon_type(int type);
 
     void draw_note_manager(double current_ms);
 

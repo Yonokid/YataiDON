@@ -15,7 +15,9 @@ void Result2PScreen::on_screen_start() {
 }
 
 std::optional<Screens> Result2PScreen::update() {
-    Screen::update();
+    if (auto next = Screen::update()) {
+        return next;
+    }
     double current_time = get_current_ms();
     allnet_indicator.update(current_time);
     if (fade_in.has_value()) {
@@ -31,7 +33,6 @@ std::optional<Screens> Result2PScreen::update() {
             if (quitting || credit_next.has_value()) {
                 return on_screen_end(credit_end_screen());
             }
-            global_data.returned_from_result = true;
             return on_screen_end(Screens::SONG_SELECT_2P);
         }
     }

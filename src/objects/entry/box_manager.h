@@ -51,6 +51,7 @@ public:
     void select_box();
     void start_selected();
     bool is_box_selected() const;
+    bool request_pending() const { return costume_menu_open || shop_request || bncoin_request || access_code_request; }
     bool is_finished() const;
     bool is_costume_box() const;
     void open_costume_menu(PlayerNum player_num = PlayerNum::P1);

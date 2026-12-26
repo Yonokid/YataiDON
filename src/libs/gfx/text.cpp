@@ -5,10 +5,12 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <format>
 #include <regex>
 #include <spdlog/spdlog.h>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -24,7 +26,7 @@ static std::atomic<uint64_t> next_font_generation{1};
 
 struct CachedOutlinedText {
     Texture texture;
-    float width, height, x_offset, y_offset;
+    float width, height;
     int top_extra;
     ~CachedOutlinedText() { unload_texture(texture); }
 };
@@ -59,12 +61,20 @@ namespace {
     public:
         TextBuildPool() {
             const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u);
-            for (unsigned i = 0; i < n; ++i) {
-                workers.emplace_back([this] { run(); });
+            try {
+                for (unsigned i = 0; i < n; ++i) {
+                    workers.emplace_back([this] { run(); });
+                }
+            } catch (const std::system_error& e) {
+                spdlog::warn("Text labels: only {} of {} threads started: {}", workers.size(), n, e.what());
             }
         }
 
         void submit(const std::shared_ptr<TextBuildJob>& job) {
+            if (workers.empty()) {
+                job->run();
+                return;
+            }
             {
                 std::scoped_lock lock(mutex);
                 queue.push_back(job);
@@ -107,7 +117,24 @@ uint64_t FontManager::cache_generation() const {
     return generation;
 }
 
-void FontManager::init(const fs::path& font_path) {
+static bool font_is_complete(std::span<const unsigned char> data) {
+    static constexpr std::string_view used[] = {"CFF ", "GPOS", "cmap", "glyf", "head",
+                                                "hhea", "hmtx", "kern", "loca", "maxp"};
+    auto u16 = [&](size_t at) { return static_cast<uint64_t>(data[at]) << 8 | data[at + 1]; };
+    auto u32 = [&](size_t at) { return u16(at) << 16 | u16(at + 2); };
+    if (data.size() < 12 || data.size() < 12 + u16(4) * 16) {
+        return false;
+    }
+    for (size_t entry = 12, end = 12 + u16(4) * 16; entry < end; entry += 16) {
+        const std::string_view tag(reinterpret_cast<const char*>(&data[entry]), 4);
+        if (std::ranges::contains(used, tag) && u32(entry + 8) + u32(entry + 12) > data.size()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool FontManager::init(const fs::path& font_path) {
     std::scoped_lock lock(font_mutex);
     generation = next_font_generation.fetch_add(1, std::memory_order_relaxed);
     if (!exists(font_path)) {
@@ -123,6 +150,12 @@ void FontManager::init(const fs::path& font_path) {
     if (font_data.empty()) {
         throw std::runtime_error("Failed to read font data: " + font_path.string());
     }
+    if (!font_is_complete(font_data)) {
+        spdlog::error("Font {} is not complete", font_path.string());
+        font_data.clear();
+        return false;
+    }
+    return true;
 }
 
 static std::unordered_map<std::string, SkinInfo> text_entries;
@@ -305,8 +338,8 @@ bool FontManager::rasterize_new(SizedFont& entry, int font_size, const std::vect
     for (const GlyphInfo& g : glyphs) {
         entry.cache.push_back(g); // takes ownership of the glyph image
         got.insert(g.value);
+        entry.atlas_dirty = true;
     }
-    entry.atlas_dirty = true;
 
     std::vector<int> missing, alts;
     for (int cp : cps) {
@@ -336,17 +369,12 @@ bool FontManager::rasterize_new(SizedFont& entry, int font_size, const std::vect
                 gi.image = image_copy(i.image); // two originals folding to one form
             }
             entry.cache.push_back(gi);
+            entry.atlas_dirty = true;
             used = true;
             assigned[k] = true;
         }
         if (!used) {
             unload_image(i.image);
-        }
-    }
-    // Any alt the font lacks never got assigned; retry those too.
-    for (size_t k = 0; k < alts.size(); k++) {
-        if (!assigned[k]) {
-            entry.codepoints.erase(missing[k]);
         }
     }
     return true;
@@ -507,6 +535,16 @@ static void blit_over(Image* dst, const Image& src, int x0, int y0) {
                 continue;
             }
             const int da = o[3];
+            if (da == 0) {
+                std::memcpy(o, s, 4);
+                continue;
+            }
+            if (da == 255) {
+                for (int c = 0; c < 3; c++) {
+                    o[c] = static_cast<unsigned char>((s[c] * sa + o[c] * (255 - sa) + 127) / 255);
+                }
+                continue;
+            }
             const int oa = sa * 255 + da * (255 - sa); // out alpha * 255
             for (int c = 0; c < 3; c++) {
                 int v = (s[c] * sa * 255 + o[c] * da * (255 - sa) + oa / 2) / (oa ? oa : 1);
@@ -621,7 +659,6 @@ static void stamp_outline(Image* dst, const Font& font, const char* text, Vec2 p
             hi[dy + r] = std::max(hi[dy + r], dx + r);
         }
     }
-    // H*W*D*D byte ops -- fine for HUD text
     for (int y = 0; y < H; y++) {
         const unsigned char* src = &a[y * W];
         for (int x = 0; x < W; x++) {
@@ -629,14 +666,26 @@ static void stamp_outline(Image* dst, const Font& font, const char* text, Vec2 p
             if (!v) {
                 continue;
             }
-            for (int dy = -r; dy <= r; dy++) {
+            // A neighbour at least as strong is nearer to everything on its side, so that side is covered already
+            const int top = y > 0 && src[x - W] >= v ? 0 : -r;
+            const int bottom = y + 1 < H && src[x + W] >= v ? 0 : r;
+            const int left = x > 0 && src[x - 1] >= v ? r : 0;
+            const int right = x + 1 < W && src[x + 1] >= v ? r : 2 * r;
+            for (int dy = top; dy <= bottom; dy++) {
                 const int row = dy + r;
                 if (hi[row] < 0) {
                     continue;
                 }
                 unsigned char* orow = &out[(y + dy + r) * OW + x];
                 const unsigned char* wrow = &wt[row * D];
-                for (int k = lo[row]; k <= hi[row]; k++) {
+                const int first = std::max(lo[row], left), last = std::min(hi[row], right);
+                if (v == 255) {
+                    for (int k = first; k <= last; k++) {
+                        orow[k] = std::max(orow[k], wrow[k]);
+                    }
+                    continue;
+                }
+                for (int k = first; k <= last; k++) {
                     const unsigned char c = static_cast<unsigned char>((v * wrow[k] + 127) / 255);
                     unsigned char& o = orow[k]; // ox = x + (k - r) + r = x + k
                     o = std::max(o, c);
@@ -887,8 +936,6 @@ OutlinedText::OutlinedText(std::string text, int font_size, Color color, Color o
             texture = cached_texture->texture;
             width = cached_texture->width;
             height = cached_texture->height;
-            x_offset = cached_texture->x_offset;
-            y_offset = cached_texture->y_offset;
             top_extra = cached_texture->top_extra;
             return;
         }
@@ -1227,8 +1274,6 @@ bool OutlinedText::upload_pending() {
         cached_texture->texture = tex;
         cached_texture->width = width;
         cached_texture->height = height;
-        cached_texture->x_offset = x_offset;
-        cached_texture->y_offset = y_offset;
         cached_texture->top_extra = top_extra;
         outlined_text_cache().put(cache_key, cached_texture, static_cast<size_t>(tex.width) * tex.height * 4);
     }
@@ -1268,7 +1313,7 @@ void OutlinedText::draw(const DrawTextureParams& params) {
     if (debug_log_draws) {
         std::string label = text.size() > 40 ? text.substr(0, 40) + "..." : text;
         debug_draw_log.push_back({"\"" + label + "\"", dst});
-        debug_draw_log.back().text_obj = this;
+        debug_draw_log.back().position_key = position_key;
         log_lua_site(debug_draw_log.back(), script_lua_state());
     }
 
@@ -1290,8 +1335,7 @@ FontManager& named_font_manager(const std::string& name) {
             fs::path p = resolve_skin_path("Fonts/" + (fs::path(name).has_extension() ? name : name + ".ttf"));
             try {
                 fm = std::make_unique<FontManager>();
-                fm->init(p);
-                if (fm->get_font("A?", 16).glyphCount <= 0) {
+                if (!fm->init(p) || fm->get_font("A?", 16).glyphCount <= 0) {
                     throw std::runtime_error("no usable glyphs in " + p.string());
                 }
             } catch (const std::exception& e) {

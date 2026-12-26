@@ -355,20 +355,6 @@ std::vector<std::string> network_signed_header_lines(const std::string& method, 
     return lines;
 }
 
-bool NetworkClient::probe_online() {
-    if (!network_enabled()) {
-        online = false;
-        return false;
-    }
-    cpr::Response r = cpr::Get(cpr::Url{network_url("/health")}, signed_headers("GET", "/health", {}),
-                               cpr::Timeout{1500} NETWORK_CA_OPT);
-    online = (r.status_code == 200);
-    if (!online) {
-        spdlog::warn("Network: server unreachable at startup (HTTP {}), skipping profile sync", r.status_code);
-    }
-    return online;
-}
-
 void NetworkClient::start_probe() {
     if (!network_enabled()) {
         online = false;
@@ -386,154 +372,55 @@ void NetworkClient::check_heartbeat() {
                                       cpr::Timeout{2000} NETWORK_CA_OPT);
 }
 
-bool NetworkClient::check_import_requested(const std::string& access_code) {
-    if (!network_enabled() || is_guest_id(access_code)) {
-        return false;
-    }
-    cpr::Response response =
-        cpr::Get(cpr::Url{network_url("/user")}, signed_headers("GET", "/user", {{"access_code", access_code}}),
-                 cpr::Parameters{{"access_code", access_code}}, cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        return false;
-    }
-
-    rapidjson::Document doc;
-    if (doc.Parse(response.text.c_str()).HasParseError()) {
-        return false;
-    }
-    return doc.HasMember("import_requested") && doc["import_requested"].IsBool() && doc["import_requested"].GetBool();
+void NetworkClient::queue_post(QueuedPost post) {
+    post_queue.push_back(std::move(post));
+    run_post_queue();
 }
 
-bool NetworkClient::fetch_chara_colors(const std::string& access_code, Color& color_1, Color& color_2, Color& color_3) {
-    if (!network_enabled() || is_guest_id(access_code)) {
-        return false;
+void NetworkClient::run_post_queue() {
+    if (running_post.has_value()) {
+        if (running_post->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            return;
+        }
+        cpr::Response response = running_post->get();
+        running_post.reset();
+        if (response.status_code != 200) {
+            spdlog::error("POST {} failed: HTTP {} - {}", post_queue.front().endpoint, response.status_code,
+                          response.text);
+        }
+        post_queue.pop_front();
     }
-    cpr::Response response =
-        cpr::Get(cpr::Url{network_url("/user")}, signed_headers("GET", "/user", {{"access_code", access_code}}),
-                 cpr::Parameters{{"access_code", access_code}}, cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        return false;
+    if (post_queue.empty() || !network_enabled()) {
+        return;
     }
-
-    rapidjson::Document doc;
-    if (doc.Parse(response.text.c_str()).HasParseError()) {
-        return false;
+    const QueuedPost& post = post_queue.front();
+    std::map<std::string, std::string> signed_params = post.query;
+    signed_params.insert(post.form.begin(), post.form.end());
+    cpr::Parameters query;
+    for (const auto& [key, value] : post.query) {
+        query.Add({key, value});
     }
-    if (!doc.HasMember("chara_color_1") || !doc["chara_color_1"].IsString()) {
-        return false;
+    cpr::Payload form({});
+    for (const auto& [key, value] : post.form) {
+        form.Add({key, value});
     }
-    if (!doc.HasMember("chara_color_2") || !doc["chara_color_2"].IsString()) {
-        return false;
-    }
-    if (!doc.HasMember("chara_color_3") || !doc["chara_color_3"].IsString()) {
-        return false;
-    }
-
-    try {
-        color_1 = parse_hex_color(doc["chara_color_1"].GetString());
-        color_2 = parse_hex_color(doc["chara_color_2"].GetString());
-        color_3 = parse_hex_color(doc["chara_color_3"].GetString());
-    } catch (const std::invalid_argument&) {
-        return false;
-    }
-    return true;
-}
-
-bool NetworkClient::fetch_username(const std::string& access_code, std::string& username) {
-    if (!network_enabled() || is_guest_id(access_code)) {
-        return false;
-    }
-    cpr::Response response =
-        cpr::Get(cpr::Url{network_url("/user")}, signed_headers("GET", "/user", {{"access_code", access_code}}),
-                 cpr::Parameters{{"access_code", access_code}}, cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        return false;
-    }
-
-    rapidjson::Document doc;
-    if (doc.Parse(response.text.c_str()).HasParseError()) {
-        return false;
-    }
-    if (!doc.HasMember("username") || !doc["username"].IsString()) {
-        return false;
-    }
-
-    username = doc["username"].GetString();
-    return true;
-}
-
-bool NetworkClient::fetch_title(const std::string& access_code, std::string& title) {
-    if (!network_enabled() || is_guest_id(access_code)) {
-        return false;
-    }
-    cpr::Response response =
-        cpr::Get(cpr::Url{network_url("/user")}, signed_headers("GET", "/user", {{"access_code", access_code}}),
-                 cpr::Parameters{{"access_code", access_code}}, cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        return false;
-    }
-
-    rapidjson::Document doc;
-    if (doc.Parse(response.text.c_str()).HasParseError()) {
-        return false;
-    }
-    if (!doc.HasMember("title") || !doc["title"].IsString()) {
-        return false;
-    }
-
-    title = doc["title"].GetString();
-    return true;
-}
-
-bool NetworkClient::fetch_title_bg(const std::string& access_code, int& title_bg) {
-    if (!network_enabled() || is_guest_id(access_code)) {
-        return false;
-    }
-    cpr::Response response =
-        cpr::Get(cpr::Url{network_url("/user")}, signed_headers("GET", "/user", {{"access_code", access_code}}),
-                 cpr::Parameters{{"access_code", access_code}}, cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        return false;
-    }
-
-    rapidjson::Document doc;
-    if (doc.Parse(response.text.c_str()).HasParseError()) {
-        return false;
-    }
-    if (!doc.HasMember("title_bg") || !doc["title_bg"].IsInt()) {
-        return false;
-    }
-
-    title_bg = doc["title_bg"].GetInt();
-    return true;
+    running_post =
+        cpr::PostAsync(cpr::Url{network_url(post.endpoint)}, signed_headers("POST", post.endpoint, signed_params),
+                       query, form, cpr::Timeout{5000} NETWORK_CA_OPT);
 }
 
 void NetworkClient::update_username(const std::string& access_code, const std::string& username) {
     if (!network_enabled() || is_guest_id(access_code)) {
         return;
     }
-    cpr::Response response =
-        cpr::Post(cpr::Url{network_url("/update_username")},
-                  signed_headers("POST", "/update_username", {{"access_code", access_code}, {"username", username}}),
-                  cpr::Parameters{{"access_code", access_code}}, cpr::Payload{{"username", username}},
-                  cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        spdlog::error("Failed to update username: HTTP {} - {}", response.status_code, response.text);
-    }
+    queue_post({"/update_username", {{"access_code", access_code}}, {{"username", username}}});
 }
 
 void NetworkClient::update_settings(const std::string& access_code, const std::string& key, const std::string& value) {
     if (!network_enabled() || is_guest_id(access_code)) {
         return;
     }
-    cpr::Response response = cpr::Post(
-        cpr::Url{network_url("/update_settings")},
-        signed_headers("POST", "/update_settings", {{"access_code", access_code}, {"key", key}, {"value", value}}),
-        cpr::Parameters{{"access_code", access_code}}, cpr::Payload{{"key", key}, {"value", value}},
-        cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        spdlog::error("Failed to update setting {}: HTTP {} - {}", key, response.status_code, response.text);
-    }
+    queue_post({"/update_settings", {{"access_code", access_code}}, {{"key", key}, {"value", value}}});
 }
 
 void NetworkClient::push_modifiers(const std::string& access_code, const PlayerData& player) {
@@ -567,50 +454,7 @@ void NetworkClient::update_song_list(const std::string& access_code, const std::
         json += '"';
     }
     json += ']';
-    cpr::Response response = cpr::Post(
-        cpr::Url{network_url("/update_song_list")},
-        signed_headers("POST", "/update_song_list", {{"access_code", access_code}, {"kind", kind}, {"hashes", json}}),
-        cpr::Parameters{{"access_code", access_code}}, cpr::Payload{{"kind", kind}, {"hashes", json}},
-        cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        spdlog::error("Failed to update the {} list: HTTP {} - {}", kind, response.status_code, response.text);
-    }
-}
-
-bool NetworkClient::fetch_costume(const std::string& access_code, int& head_index, int& body_index, int& cos_index,
-                                  bool& is_costume) {
-    if (!network_enabled() || is_guest_id(access_code)) {
-        return false;
-    }
-    cpr::Response response =
-        cpr::Get(cpr::Url{network_url("/user")}, signed_headers("GET", "/user", {{"access_code", access_code}}),
-                 cpr::Parameters{{"access_code", access_code}}, cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        return false;
-    }
-
-    rapidjson::Document doc;
-    if (doc.Parse(response.text.c_str()).HasParseError()) {
-        return false;
-    }
-    if (!doc.HasMember("chara_head_index") || !doc["chara_head_index"].IsInt()) {
-        return false;
-    }
-    if (!doc.HasMember("chara_body_index") || !doc["chara_body_index"].IsInt()) {
-        return false;
-    }
-    if (!doc.HasMember("chara_cos_index") || !doc["chara_cos_index"].IsInt()) {
-        return false;
-    }
-    if (!doc.HasMember("chara_is_costume") || !doc["chara_is_costume"].IsBool()) {
-        return false;
-    }
-
-    head_index = doc["chara_head_index"].GetInt();
-    body_index = doc["chara_body_index"].GetInt();
-    cos_index = doc["chara_cos_index"].GetInt();
-    is_costume = doc["chara_is_costume"].GetBool();
-    return true;
+    queue_post({"/update_song_list", {{"access_code", access_code}}, {{"kind", kind}, {"hashes", json}}});
 }
 
 std::optional<RemoteUser> NetworkClient::fetch_user(const std::string& access_code) {
@@ -725,26 +569,14 @@ void NetworkClient::update_costume(const std::string& access_code, int head_inde
     if (!network_enabled() || is_guest_id(access_code)) {
         return;
     }
-    cpr::Response response = cpr::Post(cpr::Url{network_url("/update_costume")},
-                                       signed_headers("POST", "/update_costume",
-                                                      {
-                                                          {"access_code", access_code},
-                                                          {"chara_head_index", std::to_string(head_index)},
-                                                          {"chara_body_index", std::to_string(body_index)},
-                                                          {"chara_cos_index", std::to_string(cos_index)},
-                                                          {"chara_is_costume", is_costume ? "true" : "false"},
-                                                      }),
-                                       cpr::Parameters{{"access_code", access_code}},
-                                       cpr::Payload{
-                                           {"chara_head_index", std::to_string(head_index)},
-                                           {"chara_body_index", std::to_string(body_index)},
-                                           {"chara_cos_index", std::to_string(cos_index)},
-                                           {"chara_is_costume", is_costume ? "true" : "false"},
-                                       },
-                                       cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        spdlog::error("Failed to update costume: HTTP {} - {}", response.status_code, response.text);
-    }
+    queue_post({"/update_costume",
+                {{"access_code", access_code}},
+                {
+                    {"chara_head_index", std::to_string(head_index)},
+                    {"chara_body_index", std::to_string(body_index)},
+                    {"chara_cos_index", std::to_string(cos_index)},
+                    {"chara_is_costume", is_costume ? "true" : "false"},
+                }});
 }
 
 std::vector<RemoteScore> NetworkClient::fetch_scores(const std::string& access_code) {
@@ -763,7 +595,7 @@ std::vector<RemoteScore> NetworkClient::fetch_scores(const std::string& access_c
     if (doc.Parse(response.text.c_str()).HasParseError()) {
         return result;
     }
-    if (!doc.HasMember("scores") || !doc["scores"].IsArray()) {
+    if (!doc.IsObject() || !doc.HasMember("scores") || !doc["scores"].IsArray()) {
         return result;
     }
 
@@ -794,6 +626,15 @@ std::vector<RemoteScore> NetworkClient::fetch_scores(const std::string& access_c
     return result;
 }
 
+void NetworkClient::pause_ranking(const std::string& endpoint) {
+    ranking_retry_at[endpoint] = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+}
+
+bool NetworkClient::ranking_paused(const std::string& endpoint) const {
+    const auto it = ranking_retry_at.find(endpoint);
+    return it != ranking_retry_at.end() && std::chrono::steady_clock::now() < it->second;
+}
+
 void NetworkClient::start_leaderboard_fetch(const std::string& hash) {
     pending_leaderboard_hash = hash;
     std::map<std::string, std::string> params{{"hash", hash}, {"limit", "3"}};
@@ -817,7 +658,9 @@ std::optional<std::vector<RankingEntry>> NetworkClient::song_leaderboard(const s
         return it->second;
     }
     if (!pending_leaderboard.has_value()) {
-        start_leaderboard_fetch(hash);
+        if (!ranking_paused("/song_ranking")) {
+            start_leaderboard_fetch(hash);
+        }
     } else if (pending_leaderboard_hash != hash) {
         next_leaderboard_hash = hash;
     }
@@ -860,7 +703,7 @@ const std::vector<NetworkClient::TopPlayer>* NetworkClient::top_players() {
         return nullptr;
     }
     if (!top_player_list.has_value()) {
-        if (!pending_top_players.has_value()) {
+        if (!pending_top_players.has_value() && !ranking_paused("/leaderboard")) {
             pending_top_players =
                 cpr::GetAsync(cpr::Url{network_url("/leaderboard")}, signed_headers("GET", "/leaderboard", {}),
                               cpr::Timeout{5000} NETWORK_CA_OPT);
@@ -875,7 +718,7 @@ const std::vector<NetworkClient::PopularSong>* NetworkClient::new_songs() {
         return nullptr;
     }
     if (!new_song_list.has_value()) {
-        if (!pending_new_songs.has_value()) {
+        if (!pending_new_songs.has_value() && !ranking_paused("/new_songs")) {
             pending_new_songs = cpr::GetAsync(cpr::Url{network_url("/new_songs")},
                                               signed_headers("GET", "/new_songs", {{"limit", "2"}}),
                                               cpr::Parameters{{"limit", "2"}}, cpr::Timeout{5000} NETWORK_CA_OPT);
@@ -886,7 +729,7 @@ const std::vector<NetworkClient::PopularSong>* NetworkClient::new_songs() {
 }
 
 void NetworkClient::request_popular() {
-    if (!pending_popular.has_value()) {
+    if (!pending_popular.has_value() && !ranking_paused("/most_played_songs")) {
         pending_popular =
             cpr::GetAsync(cpr::Url{network_url("/most_played_songs")}, signed_headers("GET", "/most_played_songs", {}),
                           cpr::Timeout{5000} NETWORK_CA_OPT);
@@ -904,21 +747,15 @@ const std::vector<NetworkClient::PopularSong>* NetworkClient::popular_songs() {
     return &popular_list;
 }
 
-bool NetworkClient::import_scores(const std::string& access_code, const std::string& scores_json) {
+void NetworkClient::import_scores(const std::string& access_code, const std::string& scores_json) {
     if (!network_enabled() || is_guest_id(access_code)) {
-        return false;
+        return;
     }
-    cpr::Response response =
-        cpr::Post(cpr::Url{network_url("/import_scores")},
-                  signed_headers("POST", "/import_scores", {{"access_code", access_code}, {"scores", scores_json}}),
-                  cpr::Parameters{{"access_code", access_code}}, cpr::Payload{{"scores", scores_json}},
-                  cpr::Timeout{60000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        spdlog::error("Failed to import scores: HTTP {} - {}", response.status_code, response.text);
-        return false;
-    }
-    spdlog::info("import_scores: {}", response.text);
-    return true;
+    pending_posts.push_back(cpr::PostAsync(
+        cpr::Url{network_url("/import_scores")},
+        signed_headers("POST", "/import_scores", {{"access_code", access_code}, {"scores", scores_json}}),
+        cpr::Parameters{{"access_code", access_code}}, cpr::Payload{{"scores", scores_json}},
+        cpr::Timeout{60000} NETWORK_CA_OPT));
 }
 
 std::string NetworkClient::register_user(const std::string& username, const std::string& idm) {
@@ -937,10 +774,6 @@ std::string NetworkClient::register_user(const std::string& username, const std:
         return "";
     }
     return response.text;
-}
-
-std::string NetworkClient::map_to_json(const InputLog& log) {
-    return input_log_to_json(log);
 }
 
 void NetworkClient::submit_score(const std::string& hash, int difficulty, const std::string& access_code,
@@ -1009,7 +842,7 @@ void NetworkClient::submit_score(const std::string& hash, int difficulty, const 
 
 void NetworkClient::submit_dan(const std::string& access_code, const std::string& course_id, const DanResultData& rd,
                                int arrival) {
-    if (!network_enabled() || is_guest_id(access_code) || !online) {
+    if (!network_enabled() || is_guest_id(access_code)) {
         return;
     }
     rapidjson::Document doc;
@@ -1221,14 +1054,7 @@ void NetworkClient::apply_outfit(const std::string& access_code, int slot) {
     if (!network_enabled() || is_guest_id(access_code)) {
         return;
     }
-    cpr::Response response = cpr::Post(
-        cpr::Url{network_url("/apply_outfit")},
-        signed_headers("POST", "/apply_outfit", {{"access_code", access_code}, {"slot", std::to_string(slot)}}),
-        cpr::Parameters{{"access_code", access_code}}, cpr::Payload{{"slot", std::to_string(slot)}},
-        cpr::Timeout{5000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        spdlog::error("Failed to apply outfit: HTTP {} - {}", response.status_code, response.text);
-    }
+    queue_post({"/apply_outfit", {{"access_code", access_code}}, {{"slot", std::to_string(slot)}}});
 }
 
 std::optional<ShopBuyResult> NetworkClient::take_shop_buy_result() {
@@ -1239,14 +1065,7 @@ void NetworkClient::unlock_campaign_costume(const std::string& access_code, int 
     if (!network_enabled() || is_guest_id(access_code) || !online) {
         return;
     }
-    const std::string cos = std::to_string(cos_index);
-    cpr::Response response =
-        cpr::Post(cpr::Url{network_url("/campaign_costume")},
-                  signed_headers("POST", "/campaign_costume", {{"access_code", access_code}, {"cos", cos}}),
-                  cpr::Parameters{{"access_code", access_code}, {"cos", cos}}, cpr::Timeout{3000} NETWORK_CA_OPT);
-    if (response.status_code != 200) {
-        spdlog::warn("unlock_campaign_costume: status {}", response.status_code);
-    }
+    queue_post({"/campaign_costume", {{"access_code", access_code}, {"cos", std::to_string(cos_index)}}, {}});
 }
 
 AIBattleStatus NetworkClient::fetch_ai_battle_status(const std::string& access_code) {
@@ -1434,7 +1253,7 @@ void NetworkClient::update(double current_ms) {
         probing_ = false;
         return;
     }
-    if (current_ms - last_heartbeat_ms >= HEARTBEAT_INTERVAL_MS) {
+    if (current_ms - last_heartbeat_ms >= heartbeat_wait_ms) {
         last_heartbeat_ms = current_ms;
         check_heartbeat();
     }
@@ -1446,6 +1265,14 @@ void NetworkClient::update(double current_ms) {
 
         bool was_online = online;
         online = response.status_code == 200;
+        if (online) {
+            heartbeat_wait_ms = HEARTBEAT_INTERVAL_MS;
+            heartbeat_retry_ms = HEARTBEAT_RETRY_MS;
+        } else {
+            last_heartbeat_ms = current_ms;
+            heartbeat_wait_ms = heartbeat_retry_ms;
+            heartbeat_retry_ms = std::min(heartbeat_retry_ms * 2.0, HEARTBEAT_INTERVAL_MS);
+        }
         if (probing_ && !online) {
             spdlog::warn("Network: server unreachable (HTTP {}), skipping profile sync", response.status_code);
         }
@@ -1457,8 +1284,8 @@ void NetworkClient::update(double current_ms) {
 
         if (online) {
             rapidjson::Document doc;
-            if (!doc.Parse(response.text.c_str()).HasParseError() && doc.HasMember("min_client_version") &&
-                doc["min_client_version"].IsString()) {
+            if (!doc.Parse(response.text.c_str()).HasParseError() && doc.IsObject() &&
+                doc.HasMember("min_client_version") && doc["min_client_version"].IsString()) {
                 outdated = version_less(CLIENT_VERSION, doc["min_client_version"].GetString());
                 if (outdated && !outdated_notified) {
                     outdated_notified = true;
@@ -1599,6 +1426,9 @@ void NetworkClient::update(double current_ms) {
             }
             if (doc.HasMember("bests") && doc["bests"].IsArray()) {
                 for (const auto& best : doc["bests"].GetArray()) {
+                    if (!best.IsObject()) {
+                        continue;
+                    }
                     progress.bests.push_back({json_int(best, "good", 0), json_int(best, "ok", 0),
                                               json_int(best, "bad", 0), json_int(best, "drumroll", 0)});
                 }
@@ -1802,7 +1632,7 @@ void NetworkClient::update(double current_ms) {
         if (response.status_code == 200 || response.status_code == 404) {
             std::vector<RankingEntry> entries;
             rapidjson::Document doc;
-            if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() &&
+            if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() && doc.IsObject() &&
                 doc.HasMember("ranking") && doc["ranking"].IsArray()) {
                 for (const auto& row : doc["ranking"].GetArray()) {
                     if (row.IsObject() && row.HasMember("username") && row["username"].IsString() &&
@@ -1815,9 +1645,10 @@ void NetworkClient::update(double current_ms) {
             leaderboard_cache[pending_leaderboard_hash] = std::move(entries);
         } else {
             spdlog::warn("song_leaderboard: HTTP {} - {}", response.status_code, response.text);
+            pause_ranking("/song_ranking");
         }
         std::string next = std::exchange(next_leaderboard_hash, "");
-        if (!next.empty() && !leaderboard_cache.contains(next)) {
+        if (!next.empty() && !leaderboard_cache.contains(next) && !ranking_paused("/song_ranking")) {
             start_leaderboard_fetch(next);
         }
     }
@@ -1827,7 +1658,7 @@ void NetworkClient::update(double current_ms) {
         cpr::Response response = pending_popular->get();
         pending_popular.reset();
         rapidjson::Document doc;
-        if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() &&
+        if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() && doc.IsObject() &&
             doc.HasMember("songs") && doc["songs"].IsArray()) {
             std::map<std::string, int> ranks;
             popular_list.clear();
@@ -1857,7 +1688,7 @@ void NetworkClient::update(double current_ms) {
             popular_ranks = std::move(ranks);
         } else {
             spdlog::warn("most_played_songs: HTTP {} - {}", response.status_code, response.text);
-            popular_ranks.emplace();
+            pause_ranking("/most_played_songs");
         }
     }
 
@@ -1866,9 +1697,9 @@ void NetworkClient::update(double current_ms) {
         cpr::Response response = pending_top_players->get();
         pending_top_players.reset();
         rapidjson::Document doc;
-        top_player_list.emplace();
-        if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() &&
+        if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() && doc.IsObject() &&
             doc.HasMember("leaderboard") && doc["leaderboard"].IsArray()) {
+            top_player_list.emplace();
             for (const auto& row : doc["leaderboard"].GetArray()) {
                 if (top_player_list->size() >= 20) {
                     break;
@@ -1881,6 +1712,7 @@ void NetworkClient::update(double current_ms) {
             }
         } else {
             spdlog::warn("leaderboard: HTTP {} - {}", response.status_code, response.text);
+            pause_ranking("/leaderboard");
         }
     }
 
@@ -1889,9 +1721,9 @@ void NetworkClient::update(double current_ms) {
         cpr::Response response = pending_new_songs->get();
         pending_new_songs.reset();
         rapidjson::Document doc;
-        new_song_list.emplace();
-        if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() &&
+        if (response.status_code == 200 && !doc.Parse(response.text.c_str()).HasParseError() && doc.IsObject() &&
             doc.HasMember("songs") && doc["songs"].IsArray()) {
+            new_song_list.emplace();
             for (const auto& row : doc["songs"].GetArray()) {
                 if (!row.IsObject() || !row.HasMember("title")) {
                     continue;
@@ -1907,8 +1739,11 @@ void NetworkClient::update(double current_ms) {
             }
         } else {
             spdlog::warn("new_songs: HTTP {} - {}", response.status_code, response.text);
+            pause_ranking("/new_songs");
         }
     }
+
+    run_post_queue();
 
     for (auto it = pending_scores.begin(); it != pending_scores.end();) {
         if (it->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
@@ -1925,46 +1760,42 @@ void NetworkClient::update(double current_ms) {
 }
 
 void NetworkClient::shutdown() {
-    if (pending_heartbeat.has_value()) {
-        pending_heartbeat->wait();
-        pending_heartbeat.reset();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (running_post.has_value() && running_post->wait_until(deadline) == std::future_status::ready) {
+        run_post_queue();
     }
-    if (pending_jump.has_value()) {
-        pending_jump->wait();
-        pending_jump.reset();
-    }
-    if (pending_gacha.has_value()) {
-        pending_gacha->wait();
-        pending_gacha.reset();
-    }
-    if (pending_leaderboard.has_value()) {
-        pending_leaderboard->wait();
-        pending_leaderboard.reset();
-    }
-    if (pending_popular.has_value()) {
-        pending_popular->wait();
-        pending_popular.reset();
-    }
-    for (auto* pending : {&pending_top_players, &pending_new_songs}) {
+    for (auto* pending : {&pending_heartbeat, &pending_jump, &pending_gacha, &pending_leaderboard, &pending_popular,
+                          &pending_top_players, &pending_new_songs}) {
         if (pending->has_value()) {
-            (*pending)->wait();
+            (*pending)->wait_until(deadline);
             pending->reset();
         }
     }
-    for (cpr::AsyncResponse& pending : std::exchange(pending_scores, {})) {
+    const auto finish = [deadline](cpr::AsyncResponse& pending) {
+        if (pending.wait_until(deadline) != std::future_status::ready) {
+            spdlog::error("Closing before the server answered an upload");
+            return;
+        }
         cpr::Response response = pending.get();
         if (response.status_code != 200) {
-            spdlog::error("Failed to submit score: HTTP {} - {} {}", response.status_code, response.error.message,
-                          response.text);
+            spdlog::error("An upload failed while closing: HTTP {} - {} {}", response.status_code,
+                          response.error.message, response.text);
         }
+    };
+    for (auto* list : {&pending_scores, &pending_dan, &pending_ai_battle, &pending_battle, &pending_posts}) {
+        std::ranges::for_each(*list, finish);
+        list->clear();
     }
+    for (auto* list : {&pending_medals, &pending_kinotake, &pending_shop_buy}) {
+        std::ranges::for_each(*list, finish, &std::pair<int, cpr::AsyncResponse>::second);
+        list->clear();
+    }
+    std::ranges::for_each(pending_don_points, finish, &PendingDonPoints::response);
+    pending_don_points.clear();
 }
 
 #else
 
-bool NetworkClient::probe_online() {
-    return false;
-}
 void NetworkClient::start_probe() {}
 std::string NetworkClient::register_user(const std::string&, const std::string&) {
     return "";
@@ -1973,31 +1804,11 @@ void NetworkClient::submit_score(const std::string&, int, const std::string&, co
                                  const std::string&, bool, int, const std::string&, int,
                                  const std::optional<JudgeParams>&) {}
 void NetworkClient::submit_dan(const std::string&, const std::string&, const DanResultData&, int) {}
-bool NetworkClient::check_import_requested(const std::string&) {
-    return false;
-}
-bool NetworkClient::import_scores(const std::string&, const std::string&) {
-    return false;
-}
-bool NetworkClient::fetch_chara_colors(const std::string&, Color&, Color&, Color&) {
-    return false;
-}
-bool NetworkClient::fetch_username(const std::string&, std::string&) {
-    return false;
-}
+void NetworkClient::import_scores(const std::string&, const std::string&) {}
 void NetworkClient::update_username(const std::string&, const std::string&) {}
 void NetworkClient::update_settings(const std::string&, const std::string&, const std::string&) {}
 void NetworkClient::push_modifiers(const std::string&, const PlayerData&) {}
 void NetworkClient::update_song_list(const std::string&, const std::string&, const std::vector<std::string>&) {}
-bool NetworkClient::fetch_title(const std::string&, std::string&) {
-    return false;
-}
-bool NetworkClient::fetch_title_bg(const std::string&, int&) {
-    return false;
-}
-bool NetworkClient::fetch_costume(const std::string&, int&, int&, int&, bool&) {
-    return false;
-}
 std::optional<RemoteUser> NetworkClient::fetch_user(const std::string&) {
     return std::nullopt;
 }

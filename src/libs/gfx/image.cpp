@@ -252,19 +252,37 @@ Rect get_image_alpha_border(Image image, float threshold) {
     const int bpp = get_pixel_data_size(1, 1, image.format);
     const auto* px = static_cast<const unsigned char*>(image.data);
     const auto limit = static_cast<unsigned char>(threshold * 255.0f);
-    int x_min = 65536, x_max = 0, y_min = 65536, y_max = 0;
-    for (int y = 0; y < image.height; y++) {
+    auto visible = [&](int x, int y) { return get_pixel(px + (y * image.width + x) * bpp, image.format).a > limit; };
+    auto row_visible = [&](int y) {
         for (int x = 0; x < image.width; x++) {
-            if (get_pixel(px + (y * image.width + x) * bpp, image.format).a > limit) {
-                x_min = x < x_min ? x : x_min;
-                x_max = x > x_max ? x : x_max;
-                y_min = y < y_min ? y : y_min;
-                y_max = y > y_max ? y : y_max;
+            if (visible(x, y)) {
+                return true;
             }
         }
+        return false;
+    };
+    int y_min = 0, y_max = image.height - 1;
+    while (y_min <= y_max && !row_visible(y_min)) {
+        y_min++;
     }
-    if (x_min == 65536) {
+    if (y_min > y_max) {
         return {};
+    }
+    while (!row_visible(y_max)) {
+        y_max--;
+    }
+    int x_min = image.width, x_max = -1;
+    for (int y = y_min; y <= y_max; y++) {
+        for (int x = 0; x < x_min; x++) {
+            if (visible(x, y)) {
+                x_min = x;
+            }
+        }
+        for (int x = image.width - 1; x > x_max; x--) {
+            if (visible(x, y)) {
+                x_max = x;
+            }
+        }
     }
     return {static_cast<float>(x_min), static_cast<float>(y_min), static_cast<float>(x_max + 1 - x_min),
             static_cast<float>(y_max + 1 - y_min)};

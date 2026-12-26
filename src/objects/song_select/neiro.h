@@ -6,6 +6,7 @@
 
 // Display names for the hit sound sets, in folder order.
 std::vector<std::string> read_neiro_names();
+void keep_neiro_in_list(PlayerData& player, size_t count);
 
 class NeiroSelector {
 private:

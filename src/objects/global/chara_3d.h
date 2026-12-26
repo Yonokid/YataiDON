@@ -184,10 +184,7 @@ enum class AnimIndex : int {
 class Chara3D {
 private:
     std::vector<Model> parts;
-    std::vector<std::unordered_map<std::string, int>> part_material_indices;
     std::vector<std::vector<int>> part_recolor_indices;
-    std::vector<std::vector<int>> part_additive_indices;
-    std::vector<std::vector<int>> part_cutout_indices; // alpha-tested (_AT_ZERO_ / _AT_ONE_) materials
     std::vector<std::vector<int>>
         part_twosided_indices; // _CULLNONE materials: drawn without back-face culling, no hull
     std::vector<std::vector<int>>
@@ -255,6 +252,7 @@ private:
     // Region rendering: scene_target covers only the character's screen rectangle (at 2x),
     // placed at region_x/y (render pixels). full_target = scene_target is the whole screen.
     bool full_target = false;
+    Camera2D full_cam;
     int region_x = 0;
     int region_y = 0;
     float last_zoom = 0.0f;
@@ -264,8 +262,8 @@ private:
     int last_rh = 0;
 
     Shader face_shader;
-    Shader cutout_shader;
-    Shader outline_shader;
+    std::shared_ptr<Shader> cutout_shader;
+    std::shared_ptr<Shader> outline_shader;
     int outline_param_loc = -1;
     int outline_size_loc = -1;
 
@@ -275,14 +273,12 @@ private:
     int outline_fxaa_tint_color_loc = -1;
     int outline_fxaa_tint_amount_loc = -1;
 
-    void set_texture(fs::path& texture_path, int part_index, int material_index);
     void load_face_textures(const fs::path& sheet_path);
     void draw_outline(float x, float y, int rt_w, int rt_h, float full_h);
     void draw_3d(float x, float y);
     void draw_full_target(float x, float y, int rw, int rh, const Camera2D& cam2d);
     bool screen_bounds(float x, float y, const Camera3D& cam3d, float zoom, int rw, int rh, float& x0, float& y0,
                        float& x1, float& y1);
-    void ensure_render_targets(int rw, int rh);
     void draw_body(float x, float y);
     void draw_puchi(float x, float y);
 
@@ -292,7 +288,6 @@ private:
     float tint_amount = 0.0f;
     int puchi_index = 0;
     double puchi_ms = 0;
-    void prewarm_render_targets();
 
 public:
     Chara3D(std::string& model_name, bool mirror = false, bool use_skin_config = false);
@@ -302,8 +297,6 @@ public:
 
     void apply_face(int face_index);
     void set_paint(int index);
-    void set_body_texture(fs::path& texture_path);
-    void set_face_rim_texture(fs::path& texture_path);
     void set_puchi(int index);
     float puchi_scale = 1.0f;
 
@@ -313,10 +306,10 @@ public:
     void set_bpm(float bpm);
     void set_beat(double chart_beat);
     void set_anim(AnimIndex idx);
+    void set_return_anim(AnimIndex idx) { prev_anim_idx = idx; }
     void set_rotation(float x, float y, float z);
     void use_default_pose(bool mirror);
     void set_mirror(bool value); // keeps the running animation's place
-    int get_anim_count() const;
     std::string get_anim_name(int idx);
     bool is_balloon_result() const;
 

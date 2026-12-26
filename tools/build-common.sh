@@ -118,11 +118,16 @@ yd_skin_checksums() {
                 echo "  $path/checksums.sha256 up to date"
                 exit 0
             fi
+            # The updater of version 1.1.2 and older splits the lines of checksums.sha256 at spaces.
+            if LC_ALL=C grep '[[:space:]]' "$tmp/list" >&2; then
+                echo "Error: these file names in $path contain spaces, which older updaters cannot read" >&2
+                exit 1
+            fi
             if [ -s "$tmp/list" ]; then
                 split -l $(( $(wc -l < "$tmp/list") / jobs + 1 )) "$tmp/list" "$tmp/part."
                 pids=()
                 for part in "$tmp"/part.*; do
-                    xargs sha256sum --binary < "$part" > "$part.sum" &
+                    tr '\n' '\0' < "$part" | xargs -0 sha256sum --binary > "$part.sum" &
                     pids+=($!)
                 done
                 failed=0

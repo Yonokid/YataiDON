@@ -11,11 +11,6 @@ private:
     double wait;
     FadeAnimation* fade;
     bool audio_played{false};
-    TextureObject* t_announce_bg = nullptr;
-    TextureObject* t_announce_digit = nullptr;
-    TextureObject* t_announce_text = nullptr;
-    TextureObject* t_announce_number = nullptr;
-    TextureObject* t_announce_add = nullptr;
 
     sol::protected_function fn_draw;
 

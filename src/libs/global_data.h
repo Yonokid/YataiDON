@@ -139,7 +139,6 @@ struct GlobalData {
     bool skinless = false;
     bool skin_reload_pending = false;
     bool needs_onboarding = false;
-    bool returned_from_result = false;
     bool force_auto_play = false;
     bool replay_viewer = false;
     bool mode_switch = false;

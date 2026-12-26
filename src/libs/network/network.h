@@ -22,6 +22,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <deque>
 #include <future>
 #include <map>
 #include <memory>
@@ -276,19 +278,14 @@ public:
     const std::string& news() const { return news_; }
 
     std::string register_user(const std::string& username, const std::string& idm = "");
-    std::string map_to_json(const InputLog& log);
     void submit_score(const std::string& hash, int difficulty, const std::string& access_code, const Score& score,
                       const InputLog& input_log, int64_t played_at, const std::string& modifiers_json,
                       bool chara_is_costume, int chara_cos_index, const std::string& source_folder = "", int gauge = -1,
                       const std::optional<JudgeParams>& judge_params = std::nullopt);
     void submit_dan(const std::string& access_code, const std::string& course_id, const DanResultData& rd, int arrival);
 
-    bool check_import_requested(const std::string& access_code);
-    bool import_scores(const std::string& access_code, const std::string& scores_json);
+    void import_scores(const std::string& access_code, const std::string& scores_json);
 
-    bool fetch_chara_colors(const std::string& access_code, Color& color_1, Color& color_2, Color& color_3);
-
-    bool fetch_username(const std::string& access_code, std::string& username);
     void update_username(const std::string& access_code, const std::string& username);
 
     void update_settings(const std::string& access_code, const std::string& key, const std::string& value);
@@ -297,17 +294,9 @@ public:
     void update_song_list(const std::string& access_code, const std::string& kind,
                           const std::vector<std::string>& hashes);
 
-    bool fetch_title(const std::string& access_code, std::string& title);
-    bool fetch_title_bg(const std::string& access_code, int& title_bg);
-
-    bool fetch_costume(const std::string& access_code, int& head_index, int& body_index, int& cos_index,
-                       bool& is_costume);
-
     // One GET /user for the whole profile. Blocking; safe to call from a worker thread
     std::optional<RemoteUser> fetch_user(const std::string& access_code);
 
-    bool probe_online();
-    // Non-blocking probe_online: sends a heartbeat now; is_online() updates when it lands
     void start_probe();
     bool probing() const { return probing_; }
     void update_costume(const std::string& access_code, int head_index, int body_index, int cos_index, bool is_costume);
@@ -418,10 +407,23 @@ private:
 #if defined(NETWORK_ENABLED)
     std::optional<cpr::AsyncResponse> pending_heartbeat;
     static constexpr double HEARTBEAT_INTERVAL_MS = 120000.0;
+    static constexpr double HEARTBEAT_RETRY_MS = 5000.0;
     double last_heartbeat_ms = -HEARTBEAT_INTERVAL_MS;
+    double heartbeat_wait_ms = HEARTBEAT_INTERVAL_MS;
+    double heartbeat_retry_ms = HEARTBEAT_RETRY_MS;
 
     std::optional<cpr::AsyncResponse> pending_jump;
     std::optional<std::string> song_jump_result;
+
+    struct QueuedPost {
+        std::string endpoint;
+        std::map<std::string, std::string> query;
+        std::map<std::string, std::string> form;
+    };
+    std::deque<QueuedPost> post_queue;
+    std::optional<cpr::AsyncResponse> running_post;
+    void queue_post(QueuedPost post);
+    void run_post_queue();
 
     std::vector<cpr::AsyncResponse> pending_scores;
 
@@ -455,6 +457,9 @@ private:
     std::optional<cpr::AsyncResponse> pending_new_songs;
     std::optional<std::vector<PopularSong>> new_song_list;
     void start_leaderboard_fetch(const std::string& hash);
+    std::map<std::string, std::chrono::steady_clock::time_point> ranking_retry_at;
+    void pause_ranking(const std::string& endpoint);
+    bool ranking_paused(const std::string& endpoint) const;
 
 #endif
 };

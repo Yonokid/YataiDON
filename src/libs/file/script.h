@@ -81,6 +81,7 @@ public:
 
     bool script_executed(const std::string& script_name) const { return executed_scripts.contains(script_name); }
     void mark_script_executed(const std::string& script_name) { executed_scripts.insert(script_name); }
+    void preload(const std::string& script_name);
     void collect_garbage();
 };
 
@@ -120,7 +121,7 @@ bool LuaScript::load(const std::string& class_name, const std::string& script_na
         if (!script_manager.has_lua_script(script_name)) {
             return false;
         }
-        auto result = lua.script_file(script_manager.get_lua_script_path(script_name));
+        auto result = lua.script_file(script_manager.get_lua_script_path(script_name), sol::script_pass_on_error);
         if (!result.valid()) {
             sol::error err = result;
             spdlog::error("Error loading {}.lua: {}", script_name, err.what());
@@ -144,6 +145,10 @@ bool LuaScript::load(const std::string& class_name, const std::string& script_na
     if (!call_result.valid()) {
         sol::error err = call_result;
         spdlog::error("Error calling {}.new: {}", class_name, err.what());
+        return false;
+    }
+    if (call_result.get_type() != sol::type::table) {
+        spdlog::error("{}.new did not return a table", class_name);
         return false;
     }
 

@@ -3,49 +3,118 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
-#include <sstream>
+#include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #include "../math/md5.h"
 
-std::vector<std::string> OsuParser::read_file_lines(const fs::path& path) {
-    std::vector<std::string> lines;
-    std::ifstream f(path, std::ios::binary);
-    if (!f) {
-        return lines;
+namespace {
+    bool is_digit(char c) {
+        return c >= '0' && c <= '9';
     }
-    std::string line;
-    while (std::getline(f, line)) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
+
+    bool is_data_line(std::string_view line) {
+        return !line.empty() && (is_digit(line[0]) || line[0] == '-' || line[0] == '+');
+    }
+
+    // The next number in `line` from `pos` on, as the pattern [-+]?\d*\.?\d+ finds it, and moves `pos` past it; empty:
+    // none.
+    std::string_view next_number(std::string_view line, size_t& pos) {
+        for (; pos < line.size(); pos++) {
+            const size_t start = pos;
+            size_t end = pos + (line[pos] == '-' || line[pos] == '+' ? 1 : 0);
+            const size_t whole = end;
+            while (end < line.size() && is_digit(line[end])) {
+                end++;
+            }
+            const bool digits = end > whole;
+            if (end + 1 < line.size() && line[end] == '.' && is_digit(line[end + 1])) {
+                end += 2;
+                while (end < line.size() && is_digit(line[end])) {
+                    end++;
+                }
+            } else if (!digits) {
+                continue;
+            }
+            pos = end;
+            return line.substr(start, end - start);
+        }
+        return {};
+    }
+
+    // The file an event line names, as the pattern ^\s*(?:Video|\d+),\d+,"([^"]+)" finds it: Video,offset,"filename" or
+    // 0,0,"filename". Empty: another kind of event.
+    std::string_view event_file(std::string_view line) {
+        size_t pos = 0;
+        const auto skip_digits = [&] {
+            const size_t start = pos;
+            while (pos < line.size() && is_digit(line[pos])) {
+                pos++;
+            }
+            return pos > start;
+        };
+        const auto skip = [&](std::string_view text) {
+            if (!line.substr(pos).starts_with(text)) {
+                return false;
+            }
+            pos += text.size();
+            return true;
+        };
+        while (pos < line.size() && std::isspace(static_cast<unsigned char>(line[pos]))) {
+            pos++;
+        }
+        if ((!skip("Video") && !skip_digits()) || !skip(",") || !skip_digits() || !skip(",\"")) {
+            return {};
+        }
+        const size_t end = line.find('"', pos);
+        return end == std::string_view::npos ? std::string_view{} : line.substr(pos, end - pos);
+    }
+}
+
+std::string OsuParser::read_file(const fs::path& path) {
+    std::string text;
+    std::ifstream f(path, std::ios::binary);
+    std::vector<char> block(16384);
+    while (f.read(block.data(), static_cast<std::streamsize>(block.size())), f.gcount() > 0) {
+        text.append(block.data(), static_cast<size_t>(f.gcount()));
+    }
+    return text;
+}
+
+std::vector<std::string_view> OsuParser::split_lines(std::string_view text) {
+    std::vector<std::string_view> lines;
+    lines.reserve(static_cast<size_t>(std::ranges::count(text, '\n')) + 1);
+    while (!text.empty()) {
+        const size_t end = std::min(text.find('\n'), text.size());
+        std::string_view line = text.substr(0, end);
+        if (line.ends_with('\r')) {
+            line.remove_suffix(1);
         }
         lines.push_back(line);
+        text.remove_prefix(std::min(end + 1, text.size()));
     }
     return lines;
 }
 
-std::map<std::string, std::string> OsuParser::read_section_dict(const std::vector<std::string>& lines,
-                                                                const std::string& section) const {
+std::map<std::string, std::string> OsuParser::read_section_dict(const std::vector<std::string_view>& lines,
+                                                                std::string_view header) {
     std::map<std::string, std::string> result;
     bool in_section = false;
     for (const auto& line : lines) {
-        if (line == "[" + section + "]") {
-            in_section = true;
-            continue;
-        }
-        if (!line.empty() && line[0] == '[') {
-            in_section = false;
+        if (line.starts_with('[')) {
+            in_section = line == header;
             continue;
         }
         if (!in_section) {
             continue;
         }
         auto colon = line.find(':');
-        if (colon == std::string::npos) {
+        if (colon == std::string_view::npos) {
             continue;
         }
-        std::string key = line.substr(0, colon);
-        std::string val = line.substr(colon + 1);
+        std::string key(line.substr(0, colon));
+        std::string val(line.substr(colon + 1));
         // trim whitespace
         auto ltrim = [](std::string& s) { s.erase(0, s.find_first_not_of(" \t")); };
         auto rtrim = [](std::string& s) {
@@ -63,125 +132,85 @@ std::map<std::string, std::string> OsuParser::read_section_dict(const std::vecto
     return result;
 }
 
-std::vector<std::vector<double>> OsuParser::read_section_list(const std::vector<std::string>& lines,
-                                                              const std::string& section) const {
-    static const std::regex num_re(R"([-+]?\d*\.?\d+)");
+std::vector<std::vector<double>> OsuParser::read_section_list(const std::vector<std::string_view>& lines,
+                                                              std::string_view header) {
     std::vector<std::vector<double>> result;
     bool in_section = false;
     for (const auto& line : lines) {
-        if (line == "[" + section + "]") {
-            in_section = true;
+        if (line.starts_with('[')) {
+            in_section = line == header;
             continue;
         }
-        if (!line.empty() && line[0] == '[') {
-            in_section = false;
-            continue;
-        }
-        if (!in_section) {
-            continue;
-        }
-        if (line.empty() || line[0] == '/' || line[0] == '\r') {
-            continue;
-        }
-        // only parse lines that start with a digit or sign
-        if (!std::isdigit(static_cast<unsigned char>(line[0])) && line[0] != '-' && line[0] != '+') {
+        if (!in_section || !is_data_line(line)) {
             continue;
         }
         std::vector<double> nums;
-        auto begin = std::sregex_iterator(line.begin(), line.end(), num_re);
-        auto end = std::sregex_iterator();
-        for (auto it = begin; it != end; ++it) {
+        nums.reserve(8);
+        size_t pos = 0;
+        for (auto number = next_number(line, pos); !number.empty(); number = next_number(line, pos)) {
             try {
-                nums.push_back(std::stod(it->str()));
+                nums.push_back(std::stod(std::string(number)));
             } catch (const std::out_of_range&) {
                 nums.push_back(0.0);
             }
         }
         if (!nums.empty()) {
-            result.push_back(nums);
+            result.push_back(std::move(nums));
         }
     }
     return result;
 }
 
-std::vector<std::vector<std::string>> OsuParser::read_hitobjects_fields(const std::vector<std::string>& lines) const {
-    std::vector<std::vector<std::string>> result;
+std::string OsuParser::read_hit_objects(const std::vector<std::string_view>& lines) {
+    std::string result;
     bool in_section = false;
     for (const auto& line : lines) {
-        if (line == "[HitObjects]") {
-            in_section = true;
-            continue;
-        }
-        if (!line.empty() && line[0] == '[') {
-            in_section = false;
-            continue;
-        }
-        if (!in_section) {
-            continue;
-        }
-        if (line.empty() || line[0] == '/' || line[0] == '\r') {
-            continue;
-        }
-        if (!std::isdigit(static_cast<unsigned char>(line[0])) && line[0] != '-' && line[0] != '+') {
-            continue;
-        }
-        std::vector<std::string> fields;
-        std::stringstream ss(line);
-        std::string field;
-        while (std::getline(ss, field, ',')) {
-            fields.push_back(field);
-        }
-        if (!fields.empty()) {
-            result.push_back(fields);
+        if (line.starts_with('[')) {
+            in_section = line == "[HitObjects]";
+        } else if (in_section && is_data_line(line)) {
+            result += line;
+            result += '\n';
         }
     }
     return result;
+}
+
+size_t OsuParser::timing_points_until(double ms) const {
+    return static_cast<size_t>(
+        std::ranges::partition_point(timing_points, [ms](const auto& tp) { return !(tp[0] > ms); }) -
+        timing_points.begin());
 }
 
 double OsuParser::get_scroll_multiplier(double ms) const {
     double base_scroll = (slider_multiplier >= 1.37 && slider_multiplier <= 1.47) ? 1.0 : slider_multiplier / 1.40;
     double current_scroll = 1.0;
-    for (const auto& tp : timing_points) {
-        if (tp[0] > ms) {
-            break;
-        }
-        if (tp[1] < 0) {
-            current_scroll = -100.0 / tp[1];
-        } else {
-            current_scroll = 1.0; // uninherited point resets SV
-        }
+    if (const size_t count = timing_points_until(ms); count > 0 && timing_points[count - 1][1] < 0) {
+        current_scroll = -100.0 / timing_points[count - 1][1];
     }
     return current_scroll * base_scroll;
 }
 
 double OsuParser::get_bpm_at(double ms) const {
-    double bpm = 120.0;
-    for (const auto& tp : timing_points) {
-        if (tp[0] > ms) {
-            break;
-        }
-        if (tp[1] > 0 && tp[1] < 60000) {
-            bpm = 60000.0 / tp[1];
-        }
-    }
-    return bpm;
+    const size_t count = timing_points_until(ms);
+    return count > 0 ? timing_point_bpm[count - 1] : 120.0;
 }
 
 OsuParser::OsuParser(const fs::path& path) : file_path(path) {
     metadata = TJAMetadata();
     ex_data = TJAEXData();
 
-    auto lines = read_file_lines(path);
+    const std::string text = read_file(path);
+    const auto lines = split_lines(text);
     if (lines.empty()) {
         spdlog::warn("OsuParser: empty or unreadable file: {}", path.string());
         return;
     }
 
-    auto general = read_section_dict(lines, "General");
-    auto osu_meta = read_section_dict(lines, "Metadata");
-    auto difficulty = read_section_dict(lines, "Difficulty");
-    auto tp_data = read_section_list(lines, "TimingPoints");
-    hit_objects_data = read_hitobjects_fields(lines);
+    auto general = read_section_dict(lines, "[General]");
+    auto osu_meta = read_section_dict(lines, "[Metadata]");
+    auto difficulty = read_section_dict(lines, "[Difficulty]");
+    auto tp_data = read_section_list(lines, "[TimingPoints]");
+    hit_objects_text = read_hit_objects(lines);
 
     // Slider multiplier
     if (difficulty.contains("SliderMultiplier")) {
@@ -215,6 +244,13 @@ OsuParser::OsuParser(const fs::path& path) : file_path(path) {
         }
         return a[1] > b[1]; // uninherited (positive beatLength) first
     });
+    timing_point_bpm.reserve(timing_points.size());
+    for (double bpm = 120.0; const auto& tp : timing_points) {
+        if (tp[1] > 0 && tp[1] < 60000) {
+            bpm = 60000.0 / tp[1];
+        }
+        timing_point_bpm.push_back(bpm);
+    }
 
     // Metadata
     if (osu_meta.contains("Title")) {
@@ -248,46 +284,40 @@ OsuParser::OsuParser(const fs::path& path) : file_path(path) {
 
     // Background/video from Events section
     {
-        std::string full_text;
+        static constexpr std::string_view video_extensions[] = {".mp4", ".avi", ".mkv", ".mov", ".flv"};
+        static constexpr std::string_view image_extensions[] = {".jpg", ".jpeg", ".png", ".bmp"};
+
         bool in_events = false;
-        for (const auto& l : lines) {
-            if (l == "[Events]") {
+        for (const auto& line : lines) {
+            if (line == "[Events]") {
                 in_events = true;
                 continue;
             }
-            if (!l.empty() && l[0] == '[') {
+            if (line.starts_with('[')) {
                 if (in_events) {
                     break;
                 }
                 continue;
             }
-            if (in_events) {
-                full_text += l + "\n";
+            if (!in_events) {
+                continue;
             }
-        }
-        // Look for video or background: "Video,offset,"filename"" or "0,0,"filename""
-        static const std::regex bg_re(R"re(^\s*(?:Video|\d+),\d+,"([^"]+)")re");
-        static constexpr std::string_view video_extensions[] = {".mp4", ".avi", ".mkv", ".mov", ".flv"};
-        static constexpr std::string_view image_extensions[] = {".jpg", ".jpeg", ".png", ".bmp"};
+            const std::string_view name = event_file(line);
+            if (name.empty()) {
+                continue;
+            }
+            fs::path candidate = path.parent_path() / std::string(name);
+            std::string ext = candidate.extension().string();
+            std::ranges::transform(ext, ext.begin(),
+                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (std::ranges::contains(video_extensions, ext)) {
+                metadata.bgmovie = candidate;
+                break;
+            }
 
-        std::istringstream ss(full_text);
-        std::string el;
-        while (std::getline(ss, el)) {
-            std::smatch m;
-            if (std::regex_search(el, m, bg_re)) {
-                fs::path candidate = path.parent_path() / m[1].str();
-                std::string ext = candidate.extension().string();
-                std::ranges::transform(ext, ext.begin(),
-                                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                if (std::ranges::contains(video_extensions, ext)) {
-                    metadata.bgmovie = candidate;
-                    break;
-                }
-
-                if (std::ranges::contains(image_extensions, ext)) {
-                    metadata.preimage = candidate;
-                    break;
-                }
+            if (std::ranges::contains(image_extensions, ext)) {
+                metadata.preimage = candidate;
+                break;
             }
         }
     }
@@ -316,7 +346,16 @@ NoteList& OsuParser::get_notes() {
 
     int counter = 0;
 
-    for (const auto& line : hit_objects_data) {
+    std::vector<std::string> line;
+    for (std::string_view rest = hit_objects_text; !rest.empty();) {
+        std::string_view object = rest.substr(0, rest.find('\n'));
+        rest.remove_prefix(object.size() + 1);
+        line.clear();
+        while (!object.empty() && line.size() < 8) {
+            const size_t end = std::min(object.find(','), object.size());
+            line.emplace_back(object.substr(0, end));
+            object.remove_prefix(std::min(end + 1, object.size()));
+        }
         if (line.size() < 5) {
             continue;
         }
@@ -389,14 +428,16 @@ NoteList& OsuParser::get_notes() {
             // Effective slider velocity multiplier from inherited (green) timing
             // points; an uninherited (red) point resets it back to 1.0.
             double sv = 1.0;
-            for (const auto& tp : timing_points) {
-                if (tp[0] > note_time) {
-                    break;
+            if (const size_t count = timing_points_until(note_time); count > 0) {
+                if (const double inherited = timing_points[count - 1][1]; inherited < 0) {
+                    sv = -100.0 / inherited;
                 }
-                if (tp[1] > 0) {
-                    beat_len_at = tp[1];
+                for (size_t i = count; i-- > 0;) {
+                    if (timing_points[i][1] > 0) {
+                        beat_len_at = timing_points[i][1];
+                        break;
+                    }
                 }
-                sv = tp[1] < 0 ? (-100.0 / tp[1]) : 1.0;
             }
             double slider_time = slider_len / (slider_multiplier * 100.0 * sv) * beat_len_at * slides;
 
@@ -477,7 +518,9 @@ NoteList& OsuParser::get_notes() {
     for (size_t i = 0; i < red_points.size(); ++i) {
         const auto& tp = *red_points[i];
         double section_end = i + 1 < red_points.size() ? (*red_points[i + 1])[0] : last_ms + 1.0;
-        double measure_ms = tp[1] * tp[2];
+        constexpr double min_measure_ms = 1.0;
+        constexpr double max_measures = 100000.0;
+        double measure_ms = std::max({tp[1] * tp[2], min_measure_ms, (section_end - tp[0]) / max_measures});
         bool omit_first = (static_cast<int>(tp[3]) & 8) != 0;
 
         for (double t = tp[0]; t < section_end - 1.0; t += measure_ms) {
@@ -537,8 +580,4 @@ std::string OsuParser::get_diff_hash(int /*difficulty*/) {
         buffer.insert(buffer.end(), bytes, bytes + sizeof(h));
     }
     return md5_hexdigest(buffer);
-}
-
-std::string OsuParser::get_song_hash() {
-    return get_diff_hash(0);
 }

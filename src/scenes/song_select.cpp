@@ -8,6 +8,7 @@
 #include "../libs/network/network.h"
 #include "../libs/network/online_songs.h"
 #include "../libs/notify.h"
+#include "../libs/song_library.h"
 #include "../objects/global/practice_timer.h"
 
 void SongSelectScreen::update_box_bgm() {
@@ -56,10 +57,11 @@ void SongSelectScreen::on_screen_start() {
 
     diff_fade_out = tex.require_animation<FadeAnimation>(2);
     script = std::make_unique<SongSelectScript>();
+    for (const char* name : {"score_history", "transition"}) {
+        script_manager.preload(name);
+    }
     t_song_num_bg = tex.get_texture("global/song_num_bg");
     navigator.script = script.get();
-
-    shader = load_shader("shader/dummy.vs", "shader/colortransform.fs");
 
     state = SongSelectState::BROWSING;
 
@@ -110,6 +112,7 @@ void SongSelectScreen::restart_select_timer(double current_ms, int seconds) {
     timeout_retry_ms = 0.0;
     timeout_open_frames = 0;
     timeout_opened_folder = false;
+    timeout_failures = 0;
 }
 
 void SongSelectScreen::select_song(SongBox* song) {
@@ -239,6 +242,9 @@ void SongSelectScreen::resolve_select_timeout(double current_ms) {
         const bool in_folder = timeout_opened_folder || navigator.open_folder() != nullptr;
         if (!(in_folder && navigator.move_to_first_song()) && !navigator.move_to_random_song()) {
             timeout_retry_ms = current_ms + 1000.0; // e.g. the library is still loading
+            if (!get_song_library().is_loading() && ++timeout_failures >= TIMEOUT_TRIES) {
+                restart_select_timer(current_ms);
+            }
             return;
         }
         timeout_moved_ms = current_ms;
@@ -360,6 +366,9 @@ void SongSelectScreen::poll_song_jump(double current_ms) {
         network.poll_jump(access_code);
     }
 
+    if (state != SongSelectState::BROWSING || navigator.is_processing || navigator.inline_streaming) {
+        return;
+    }
     if (auto hash = network.take_song_jump_result()) {
         navigator.jump_to_song(*hash);
     }
@@ -725,7 +734,10 @@ std::optional<Screens> SongSelectScreen::update() {
 
         if (state == SongSelectState::DAN_SELECTED) {
             dan_transition.emplace();
-            dan_transition->start();
+            if (!dan_transition->start()) {
+                dan_transition.reset();
+                return on_screen_end(Screens::DAN_SELECT);
+            }
         } else if (state == SongSelectState::TUTORIAL_SELECTED) {
             return on_screen_end(Screens::TUTORIAL);
         }
@@ -757,7 +769,6 @@ Screens SongSelectScreen::on_screen_end(Screens next_screen) {
     }
 
     navigator.cancel_loading();
-    unload_shader(shader);
     return Screen::on_screen_end(next_screen);
 }
 
@@ -766,8 +777,9 @@ void SongSelectScreen::draw_overlays() {
 
     if (!uses_session_timer() && !script->draw_song_num()) {
         tex.draw_texture(t_song_num_bg, {.x = -(song_num->width - 127), .x2 = (song_num->width - 127), .fade = 0.75});
-        song_num->draw(font_manager.get_text_info("song_num")->x - song_num->width,
-                       font_manager.get_text_info("song_num")->y, 1.0);
+        if (const SkinInfo* info = font_manager.get_text_info("song_num")) {
+            song_num->draw(info->x - song_num->width, info->y, 1.0);
+        }
     }
     if (uses_session_timer()) {
         if (auto* session = PracticeTimer::active()) {

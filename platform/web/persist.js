@@ -29,8 +29,19 @@ function claimSaving() {
     });
 }
 
+const savedStamps = {};
+
 function persistSave() {
-    PERSISTED.forEach(([file, name]) => copyFile(file, "/persist/" + name));
+    PERSISTED.forEach(([file, name]) => {
+        if (!FS.analyzePath(file).exists) return;
+        // writing the copy again would also make IDBFS store it again
+        const { size, mtime } = FS.stat(file);
+        const stamp = `${size} ${mtime.getTime()}`;
+        if (savedStamps[file] === stamp) return;
+        copyFile(file, "/persist/" + name);
+        // a second write in the millisecond of the first would leave the stamp as it is
+        if (mtime.getTime() < Date.now()) savedStamps[file] = stamp;
+    });
     FS.syncfs(false, (err) => err && console.warn("persist: save failed", err));
 }
 

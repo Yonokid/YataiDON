@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cmath>
-#include <numbers>
 
 #include "../../../libs/gfx/color_utils.h"
 #include "../../../libs/gfx/text.h"
@@ -85,8 +84,6 @@ public:
     // Drops the labels and images load_text() built; the next on-screen frame rebuilds them.
     virtual void unload_text();
 
-    virtual void preregister_text();
-    virtual void get_scores() {}
     virtual void draw_score_history() {}
 
     virtual void reset();
@@ -115,16 +112,6 @@ public:
         return "closed";
     }
     virtual const char* lua_kind() const { return "box"; }
-    float bar_anime_count() const {
-        double elapsed = get_current_ms() - bar_open_started_at;
-        if (elapsed <= 200.0) {
-            return 0.0f;
-        }
-        float deg = std::min(static_cast<float>(elapsed - 200.0) * 1.5f, 90.0f);
-        return std::sin(deg * std::numbers::pi_v<float> / 180.0f) * 62.0f;
-    }
-    OutlinedText* name_text() const { return name.get(); }
-
     // The base/folder boards recolour their green folder texture through a shader when a
     // genre carries a custom box/back colour. Lua skins cannot express a shader, so the
     // recolor is exposed as begin/end guards wrapping the same draw_texture calls the skin
@@ -155,18 +142,6 @@ public:
         return horizontal_name_cache.get();
     }
 
-    OutlinedText* horizontal_name_large() {
-        if (!horizontal_name_large_cache) {
-            float font_size = tex.get_skin_config(SC::SONG_SELECT_BOX_NAME)->font_size;
-            if (utf8_char_count(text_name) >= 30) {
-                font_size -= static_cast<int>(10 * tex.screen_scale);
-            }
-            horizontal_name_large_cache = std::make_unique<OutlinedText>(text_name, static_cast<int>(font_size * 1.5f),
-                                                                         text_color, fore_color, false, 6);
-        }
-        return horizontal_name_large_cache.get();
-    }
-
 protected:
     std::unique_ptr<MoveAnimation> move;
 
@@ -174,9 +149,7 @@ protected:
     std::shared_ptr<Shader> shader_owner;
     bool shader_loaded = false;
 
-    std::unique_ptr<OutlinedText> name;
     std::unique_ptr<OutlinedText> horizontal_name_cache;
-    std::unique_ptr<OutlinedText> horizontal_name_large_cache;
 
     // Box state: whether the box is expanded/opened and in diff-select. The yellow-box
     // geometry and animation driving now live in Lua; the engine only tracks the state and
@@ -189,5 +162,6 @@ protected:
     float folder_texture_right_width = 0.0f;
 
     float target_position;
+    bool resting = false;
     double bar_open_started_at = 0.0;
 };

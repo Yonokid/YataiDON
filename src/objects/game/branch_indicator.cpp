@@ -24,11 +24,11 @@ namespace {
 
 BranchIndicator::BranchIndicator() {
 
-    diff_down = tex.require_animation<MoveAnimation>(BRANCH_ANIM_DIFF_DOWN);
-    diff_up = tex.require_animation<MoveAnimation>(BRANCH_ANIM_DIFF_UP);
-    diff_fade = tex.require_animation<FadeAnimation>(BRANCH_ANIM_DIFF_FADE);
-    level_fade = tex.require_animation<FadeAnimation>(BRANCH_ANIM_LEVEL_FADE);
-    level_scale = tex.require_animation<TextureResizeAnimation>(BRANCH_ANIM_LEVEL_SCALE);
+    diff_down = tex.require_animation_copy<MoveAnimation>(BRANCH_ANIM_DIFF_DOWN);
+    diff_up = tex.require_animation_copy<MoveAnimation>(BRANCH_ANIM_DIFF_UP);
+    diff_fade = tex.require_animation_copy<FadeAnimation>(BRANCH_ANIM_DIFF_FADE);
+    level_fade = tex.require_animation_copy<FadeAnimation>(BRANCH_ANIM_LEVEL_FADE);
+    level_scale = tex.require_animation_copy<TextureResizeAnimation>(BRANCH_ANIM_LEVEL_SCALE);
 
     t_expert_bg = tex.get_texture("branch/expert_bg");
     t_master_bg = tex.get_texture("branch/master_bg");

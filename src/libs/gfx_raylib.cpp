@@ -110,10 +110,6 @@ void draw_line(int x0, int y0, int x1, int y1, Color color) {
     ray::DrawLine(x0, y0, x1, y1, {color.r, color.g, color.b, color.a});
 }
 
-void draw_model(Model model, Vec3 pos, float scale, Color tint) {
-    ray::DrawModel(to<ray::Model>(model), pos, scale, {tint.r, tint.g, tint.b, tint.a});
-}
-
 void draw_text_ex(Font font, const char* text, Vec2 pos, float font_size, float spacing, Color tint) {
     ray::DrawTextEx(to<ray::Font>(font), text, pos, font_size, spacing, {tint.r, tint.g, tint.b, tint.a});
 }
@@ -242,6 +238,10 @@ Texture load_texture_from_image(Image image, bool mipmaps) {
 void unload_texture(Texture tex) {
     if (ray::IsTextureValid(tex)) {
         s_live_textures--;
+        // Quads that wait in the batch may still use it. Without a window the batch is gone already.
+        if (window) {
+            ray::rlDrawRenderBatchActive();
+        }
     }
     ray::UnloadTexture(tex);
 }

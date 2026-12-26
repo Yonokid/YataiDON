@@ -14,15 +14,15 @@ namespace {
 Judgment::Judgment(Judgments type, bool big) : type(type) {
 
     big_outer = big && type != Judgments::BAD && tex.has_animation(68) && tex.has_animation(69);
-    fade_animation_1 = tex.require_animation<FadeAnimation>(big_outer ? 69 : 27, true);
-    fade_animation_2 = tex.require_animation<FadeAnimation>(28, true);
+    fade_animation_1 = tex.require_animation_copy<FadeAnimation>(big_outer ? 69 : 27);
+    fade_animation_2 = tex.require_animation_copy<FadeAnimation>(28);
     // 77 (the hit effect's own fade) is newer than many skins' game/animation.json; without it the
     // effect fades with the text (28) as it did before
     if (tex.has_animation(77)) {
-        fade_animation_3 = dynamic_cast<FadeAnimation*>(tex.get_animation(77, true));
+        fade_animation_3 = tex.copy_animation_as<FadeAnimation>(77);
     }
-    move_animation = tex.require_animation<MoveAnimation>(29, true);
-    texture_animation = tex.require_animation<TextureChangeAnimation>(big_outer ? 68 : 30, true);
+    move_animation = tex.require_animation_copy<MoveAnimation>(29);
+    texture_animation = tex.require_animation_copy<TextureChangeAnimation>(big_outer ? 68 : 30);
 
     move_animation->start();
     fade_animation_2->start();
@@ -33,7 +33,7 @@ Judgment::Judgment(Judgments type, bool big) : type(type) {
     texture_animation->start();
 
     if (big_outer && tex.has_animation(70)) {
-        outer_scale = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(70, true));
+        outer_scale = tex.copy_animation_as<TextureResizeAnimation>(70);
         if (outer_scale) {
             outer_scale->start();
         }
@@ -42,16 +42,15 @@ Judgment::Judgment(Judgments type, bool big) : type(type) {
         const char* ray_name = type == Judgments::GOOD ? "hit_effect/outer_effect_good" : "hit_effect/outer_effect_ok";
         if (tex.has_texture(ray_name)) {
             // a skin may use these ids for animations of its own: no rings unless the types fit
-            ray_scale =
-                tex.has_animation(71) ? dynamic_cast<TextureResizeAnimation*>(tex.get_animation(71, true)) : nullptr;
-            ray_fade = tex.has_animation(72) ? dynamic_cast<FadeAnimation*>(tex.get_animation(72, true)) : nullptr;
+            ray_scale = tex.has_animation(71) ? tex.copy_animation_as<TextureResizeAnimation>(71) : nullptr;
+            ray_fade = tex.has_animation(72) ? tex.copy_animation_as<FadeAnimation>(72) : nullptr;
             if (ray_scale && ray_fade) {
                 t_ray = tex.get_texture(ray_name);
                 ray_scale->start();
                 ray_fade->start();
                 if (type == Judgments::GOOD && tex.has_animation(73)) {
-                    ray2_scale = dynamic_cast<TextureResizeAnimation*>(tex.get_animation(73, true));
-                    ray2_fade = dynamic_cast<FadeAnimation*>(tex.get_animation(74, true));
+                    ray2_scale = tex.copy_animation_as<TextureResizeAnimation>(73);
+                    ray2_fade = tex.copy_animation_as<FadeAnimation>(74);
                     if (ray2_scale && ray2_fade) {
                         ray2_scale->start();
                         ray2_fade->start();
@@ -81,9 +80,10 @@ Judgment::Judgment(Judgments type, bool big) : type(type) {
 }
 
 void Judgment::update(double current_ms) {
-    BaseAnimation* animations[] = {fade_animation_1,  fade_animation_2, fade_animation_3, move_animation,
-                                   texture_animation, outer_scale,      ray_scale,        ray_fade,
-                                   ray2_scale,        ray2_fade};
+    BaseAnimation* animations[] = {fade_animation_1.get(), fade_animation_2.get(),  fade_animation_3.get(),
+                                   move_animation.get(),   texture_animation.get(), outer_scale.get(),
+                                   ray_scale.get(),        ray_fade.get(),          ray2_scale.get(),
+                                   ray2_fade.get()};
 
     for (auto& animation : animations) {
         if (animation) {

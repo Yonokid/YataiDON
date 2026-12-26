@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <iterator>
 #include <string_view>
-#include <thread>
 
 #include "../../libs/audio/audio.h"
 #include "../../libs/file/scores.h"
@@ -11,6 +10,7 @@
 #include "../../libs/input/input.h"
 #include "../../libs/network/network.h"
 #include "../../libs/notify.h"
+#include "file_navigator/box_back.h"
 #include "song_select_script.h"
 
 void SongSelectPlayer::try_lua_selector(bool is_half, float fade_in, int pass) {
@@ -107,8 +107,7 @@ void SongSelectPlayer::push_modifiers() {
     if (code.empty()) {
         return;
     }
-    const PlayerData data = player_data;
-    std::thread([code, data] { network.push_modifiers(code, data); }).detach();
+    network.push_modifiers(code, player_data);
 }
 
 std::string SongSelectPlayer::own_start_voice() const {
@@ -283,7 +282,9 @@ SongSelectState SongSelectPlayer::select_song() {
         return SongSelectState::SONG_SELECTED;
     }
 
-    if (navigator.is_directory(item)) {
+    if (navigator.open_folder() != nullptr && dynamic_cast<BackBox*>(item) != nullptr) {
+        navigator.close_folder();
+    } else if (navigator.is_directory(item)) {
         navigator.load_current_directory(item->path);
     }
     return SongSelectState::BROWSING;

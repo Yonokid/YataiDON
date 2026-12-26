@@ -9,7 +9,7 @@
 #include "../../libs/network/network.h"
 
 ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const PlayerData* profile)
-    : player_num(player_num), has_2p(has_2p), is_2p(is_2p) {
+    : player_num(player_num), is_2p(is_2p) {
     PlayerSoundScope audio_owner(player_num);
     std::string player_id = get_player_id(player_num);
     auto pd = profile ? std::optional(*profile) : scores_manager.get_player_data(player_id);
@@ -62,7 +62,7 @@ ResultPlayer::ResultPlayer(PlayerNum player_num, bool has_2p, bool is_2p, const 
             if (!script_manager.has_lua_script(script)) {
                 return;
             }
-            auto result = lua.script_file(script_manager.get_lua_script_path(script));
+            auto result = lua.script_file(script_manager.get_lua_script_path(script), sol::script_pass_on_error);
             if (!result.valid()) {
                 sol::error err = result;
                 spdlog::error("Error loading {}.lua: {}", script, err.what());

@@ -2,13 +2,12 @@
 
 #include <stdexcept>
 
-GaugeHitEffect::GaugeHitEffect(NoteType note_type, bool is_big, bool is_2p)
-    : note_type(note_type), is_big(is_big), is_2p(is_2p) {
-    texture_change = tex.require_animation<TextureChangeAnimation>(2, true);
-    circle_fadein = tex.require_animation<FadeAnimation>(31, true);
-    resize = tex.require_animation<TextureResizeAnimation>(32, true);
-    fade_out = tex.require_animation<FadeAnimation>(33, true);
-    rotation = tex.require_animation<FadeAnimation>(34, true);
+GaugeHitEffect::GaugeHitEffect(NoteType note_type, bool is_big, bool is_2p) : is_2p(is_2p) {
+    texture_change = tex.require_animation_copy<TextureChangeAnimation>(2);
+    circle_fadein = tex.require_animation_copy<FadeAnimation>(31);
+    resize = tex.require_animation_copy<TextureResizeAnimation>(32);
+    fade_out = tex.require_animation_copy<FadeAnimation>(33);
+    rotation = tex.require_animation_copy<FadeAnimation>(34);
 
     texture_change->start();
     circle_fadein->start();

@@ -27,7 +27,6 @@ protected:
     double delay;
     double delay_saved;
     double start_ms;
-    double paused_at_ms{0.0};
     bool unlocked{true};
     bool loop;
     bool lock_input;
@@ -59,13 +58,10 @@ public:
 
     void pause();
 
-    void unpause();
-
     virtual void reset();
 
     virtual std::unique_ptr<BaseAnimation> copy() const = 0;
 
-    bool isFinished() const { return is_finished; }
     bool isStarted() const { return is_started; }
 };
 
@@ -197,6 +193,4 @@ private:
 
 public:
     std::unordered_map<int, std::unique_ptr<BaseAnimation>> parse_animations(const Value& animation_json);
-
-    std::unordered_map<int, std::unique_ptr<BaseAnimation>> parseAnimationsFromString(const std::string& json_str);
 };

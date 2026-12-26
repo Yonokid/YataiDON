@@ -1,5 +1,6 @@
 #include "md5.h"
 
+#include <bit>
 #include <cassert>
 #include <cstring>
 #include <stdexcept>
@@ -56,28 +57,22 @@ void md5(const uint8_t* data, size_t len, uint32_t (&out)[4]) {
         }
 
         uint32_t a = out[0], b = out[1], c = out[2], d = out[3];
-        for (int i = 0; i < 64; i++) {
-            uint32_t f, g;
-            if (i < 16) {
-                f = (b & c) | (~b & d);
-                g = i;
-            } else if (i < 32) {
-                f = (d & b) | (~d & c);
-                g = (5 * i + 1) % 16;
-            } else if (i < 48) {
-                f = b ^ c ^ d;
-                g = (3 * i + 5) % 16;
-            } else {
-                f = c ^ (b | ~d);
-                g = (7 * i) % 16;
+        const auto step = [&](uint32_t& to, uint32_t from, uint32_t f, uint32_t i, uint32_t g) {
+            to = from + std::rotl(to + f + MD5_K[i] + w[g % 16], MD5_SHIFT[i]);
+        };
+        const auto round = [&](uint32_t first, auto f, auto g) {
+            for (uint32_t i = first; i < first + 16; i += 4) {
+                step(a, b, f(b, c, d), i, g(i));
+                step(d, a, f(a, b, c), i + 1, g(i + 1));
+                step(c, d, f(d, a, b), i + 2, g(i + 2));
+                step(b, c, f(c, d, a), i + 3, g(i + 3));
             }
-            uint32_t tmp = d;
-            d = c;
-            c = b;
-            uint32_t x = a + f + MD5_K[i] + w[g];
-            b = b + ((x << MD5_SHIFT[i]) | (x >> (32 - MD5_SHIFT[i])));
-            a = tmp;
-        }
+        };
+        using u32 = uint32_t;
+        round(0, [](u32 x, u32 y, u32 z) { return (x & y) | (~x & z); }, [](u32 i) { return i; });
+        round(16, [](u32 x, u32 y, u32 z) { return (z & x) | (~z & y); }, [](u32 i) { return (5 * i) + 1; });
+        round(32, [](u32 x, u32 y, u32 z) { return x ^ y ^ z; }, [](u32 i) { return (3 * i) + 5; });
+        round(48, [](u32 x, u32 y, u32 z) { return y ^ (x | ~z); }, [](u32 i) { return 7 * i; });
         out[0] += a;
         out[1] += b;
         out[2] += c;

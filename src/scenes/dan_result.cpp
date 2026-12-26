@@ -254,6 +254,10 @@ void DanResultScreen::build_page2_timeline() {
 
 Screens DanResultScreen::on_screen_end(Screens next_screen) {
     reset_session();
+    chara.reset();
+    reward_chara.reset();
+    draw_seq.reset();
+    background.reset();
     return Screen::on_screen_end(next_screen);
 }
 
@@ -281,7 +285,7 @@ void DanResultScreen::handle_input(double current_ms) {
 
     const bool don = is_l_don_pressed(global_data.player_num) || is_r_don_pressed(global_data.player_num);
 
-    const bool timed_out = on_page >= WAIT_END_TIME_MS;
+    const bool timed_out = (celebrating ? current_ms - celebrate_start_ms : on_page) >= WAIT_END_TIME_MS;
     if (!don && !timed_out) {
         return;
     }
@@ -457,7 +461,9 @@ void DanResultScreen::update_sounds(double now) {
 }
 
 std::optional<Screens> DanResultScreen::update() {
-    Screen::update();
+    if (auto next = Screen::update()) {
+        return next;
+    }
     double current_ms = get_current_ms();
     allnet_indicator.update(current_ms);
 

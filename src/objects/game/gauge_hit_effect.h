@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "../../libs/gfx.h"
 #include "../../libs/gfx/color_utils.h"
 #include "../../libs/gfx/texture.h"
@@ -8,14 +10,12 @@
 
 class GaugeHitEffect {
 private:
-    NoteType note_type;
-    bool is_big;
     bool is_2p;
-    TextureChangeAnimation* texture_change;
-    FadeAnimation* circle_fadein;
-    TextureResizeAnimation* resize;
-    FadeAnimation* fade_out;
-    FadeAnimation* rotation;
+    std::unique_ptr<TextureChangeAnimation> texture_change;
+    std::unique_ptr<FadeAnimation> circle_fadein;
+    std::unique_ptr<TextureResizeAnimation> resize;
+    std::unique_ptr<FadeAnimation> fade_out;
+    std::unique_ptr<FadeAnimation> rotation;
     Color color;
     TextureObject* t_hit_effect = nullptr;
     TextureObject* t_note = nullptr;

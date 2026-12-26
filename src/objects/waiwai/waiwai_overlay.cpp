@@ -35,6 +35,9 @@ void WaiwaiOverlay::set_gauge(int point) {
 }
 
 int WaiwaiOverlay::motion() const {
+    if (!loaded()) {
+        return -1;
+    }
     sol::optional<int> value = lua_object["motion"];
     return value.value_or(-1);
 }

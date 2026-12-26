@@ -8,8 +8,6 @@
 #include "../../../libs/gfx/color_utils.h"
 #include "../../enums.h"
 
-float rgb_to_hue(int r, int g, int b);
-float calculate_hue_shift(const Color& source_rgb, const Color& target_rgb);
 Color darken_color(const Color& rgb);
 
 struct BoxColors {

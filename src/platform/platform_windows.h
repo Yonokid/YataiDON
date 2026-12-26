@@ -4,6 +4,7 @@
 #define YATAIDON_PLATFORM_WIN32_H
 
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,10 +29,7 @@ void win32_lower_thread_priority();
 // Returns false when that timer is unavailable; the caller then falls back to a normal sleep.
 bool win32_precise_sleep_us(long long us);
 
-// Checks if a key is currently down using GetAsyncKeyState.
-// scancode: SDL_Scancode (SDL_SCANCODE_A, SDL_SCANCODE_SPACE, etc.)
-// Returns true if the key is currently pressed.
-bool win32_is_key_down_native(int scancode);
+void win32_read_keys(std::span<bool> down);
 
 // Converts a filesystem::path to a string suitable for Windows APIs (CP932 for Japanese).
 std::string win32_path_to_string(const std::filesystem::path& path);

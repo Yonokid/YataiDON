@@ -62,7 +62,7 @@ void LoadingScreen::init_visuals() {
     if (tex.options[SCO::LOADING_COUNTDOWN] && script_manager.lua) {
         sol::protected_function require = (*script_manager.lua)["require"];
         auto r = require("loading/loading_countdown");
-        if (r.valid()) {
+        if (r.valid() && r.get_type() == sol::type::table) {
             sol::table module = r;
             countdown_ms = module.get_or("seconds", 0.0) * 1000.0;
         }
@@ -93,7 +93,6 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
         });
         std::atomic<int> songs_loaded = 0;
         const unsigned thread_count = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
-        std::vector<std::jthread> threads;
         std::mutex scores_mutex;
 
         std::vector<std::pair<std::string, SongCacheEntry>> fresh;
@@ -152,6 +151,7 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
                 }
 
                 try {
+                    const bool in_library = populate_library && is_library_song_file(songs[i]);
                     std::scoped_lock lock(scores_mutex);
                     const SongCacheEntry& meta = from_cache ? cached->second : stamp;
                     // a cached file's songs row was written when it was parsed
@@ -159,7 +159,7 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
                         scores_manager.add_song(meta.hashes, meta.title, meta.subtitle);
                     }
                     scores_manager.add_path_binding(songs[i], meta.hashes);
-                    if (populate_library && is_library_song_file(songs[i])) {
+                    if (in_library) {
                         get_song_library().add(songs[i], SongMetadata{meta.title, meta.subtitle, meta.titles,
                                                                       meta.subtitles, meta.levels});
                     }
@@ -175,8 +175,15 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
         };
 
         scores_manager.begin_transaction();
+        std::vector<std::jthread> threads;
         for (unsigned i = 0; i < thread_count && i < songs.size(); i++) {
-            threads.emplace_back(worker);
+            try {
+                threads.emplace_back(worker);
+            } catch (const std::system_error& e) {
+                spdlog::warn("Song scan: only {} of {} threads started: {}", i, thread_count, e.what());
+                worker();
+                break;
+            }
         }
         for (auto& t : threads) {
             t.join();

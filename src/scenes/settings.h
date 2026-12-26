@@ -37,6 +37,7 @@ private:
     };
     std::array<AccountOnEntry, 2> accounts_on_entry;
     std::optional<SettingsAssetState> assets_on_entry;
+    double capture_guard_until_ms = 0.0;
 
     TextureObject* t_background = nullptr;
     TextureObject* t_footer = nullptr;

@@ -91,6 +91,8 @@ elseif(EMSCRIPTEN)
   endif()
   # catch blocks are dead code on wasm unless compiled with -fexceptions too
   target_compile_options(${PROJECT_NAME} PRIVATE -fexceptions)
+  # A thread that finds no idle worker starts only once the main thread returns to the browser, so the page
+  # hangs when the main thread waits for it. Some loaders use one thread per CPU thread, and two can overlap.
   target_link_options(${PROJECT_NAME} PRIVATE
     -sUSE_SDL=3
     -sAUDIO_WORKLET=1
@@ -98,7 +100,7 @@ elseif(EMSCRIPTEN)
     -sFETCH=1
     -sMAX_WEBGL_VERSION=2
     -sALLOW_MEMORY_GROWTH=1
-    -sPTHREAD_POOL_SIZE=32
+    "-sPTHREAD_POOL_SIZE=Math.max(32,2*navigator.hardwareConcurrency+8)"
     -sINITIAL_MEMORY=134217728
     $<$<CONFIG:Debug>:-sASSERTIONS=1>
     -sNO_DISABLE_EXCEPTION_CATCHING

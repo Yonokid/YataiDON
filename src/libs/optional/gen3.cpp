@@ -6,6 +6,8 @@
 #include <fstream>
 #include <mutex>
 #include <spdlog/spdlog.h>
+#include <string_view>
+#include <utility>
 
 #include "../../objects/enums.h"
 
@@ -115,6 +117,21 @@ namespace gen3 {
             return "";
         }
 
+        std::string decode_xml(const std::string& text) {
+            static constexpr std::pair<std::string_view, char> CODES[] = {
+                {"&amp;", '&'}, {"&lt;", '<'}, {"&gt;", '>'}, {"&quot;", '"'}, {"&apos;", '\''}};
+            std::string out;
+            for (size_t i = 0; i < text.size();) {
+                const std::string_view rest = std::string_view(text).substr(i);
+                const auto* code =
+                    std::ranges::find_if(CODES, [&](const auto& entry) { return rest.starts_with(entry.first); });
+                const bool found = code != std::end(CODES);
+                out += found ? code->second : text[i];
+                i += found ? code->first.size() : 1;
+            }
+            return out;
+        }
+
         std::string tag_text(const std::string& xml, const char* tag, size_t pos, size_t end) {
             std::string open = std::string("<") + tag + ">";
             size_t a = xml.find(open, pos);
@@ -126,7 +143,7 @@ namespace gen3 {
             if (b == std::string::npos || b > end) {
                 return "";
             }
-            return xml.substr(a, b - a);
+            return decode_xml(xml.substr(a, b - a));
         }
 
     } // namespace

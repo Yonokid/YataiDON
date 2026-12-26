@@ -83,7 +83,6 @@ std::optional<Screens> RetryGameScreen::update() {
             global_data.config->limits.song_limit == global_data.credit.songs_played) {
             return end_or_game_over(begin_total_result());
         }
-        global_data.returned_from_result = true;
         return on_screen_end(select_screen());
     }
     return std::nullopt;

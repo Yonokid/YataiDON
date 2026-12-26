@@ -128,10 +128,8 @@ public:
     bool partner{false};
     // Drumroll specific
     std::optional<int> color;
-    float roll_intensity = 0.0f;
     // Balloon specific
     std::optional<int> count;
-    std::optional<bool> popped;
 
     Note() = default;
 
@@ -152,22 +150,6 @@ public:
         combine(std::hash<double>{}(scroll_y));
         combine(std::hash<int>{}(static_cast<int>(type)));
         return h;
-    }
-};
-
-namespace std {
-    template<>
-    struct hash<Note> {
-        size_t operator()(const Note& note) const { return note.hash(); }
-    };
-} // namespace std
-
-struct CompareNotes {
-    bool operator()(const Note& a, const Note& b) const { return a < b; }
-
-    template<typename T, typename U>
-    bool operator()(const T& a, const U& b) const {
-        return a.hit_ms < b.hit_ms;
     }
 };
 
@@ -312,7 +294,6 @@ struct ParserState {
     double index = 0;
     std::vector<int> balloons;
     size_t balloon_cursor = 0;
-    double balloon_index = 0;
     size_t branch_balloon_cursor = 0;
     std::array<std::vector<int>, 3> route_balloons; // normal, expert, master
     std::array<size_t, 3> route_cursor{};
@@ -332,7 +313,8 @@ struct ParserState {
     double start_branch_x_scroll = 1.0f;
     double start_branch_y_scroll = 0.0f;
     bool start_branch_barline = false;
-    double branch_balloon_index = 0;
+    double start_branch_judge_pos_x = 0.0f;
+    double start_branch_judge_pos_y = 0.0f;
     std::optional<Note> section_bar;
 };
 
@@ -372,7 +354,6 @@ public:
     using CommandHandler = std::function<void(const std::string&, ParserState&)>;
 
     std::tuple<NoteList, std::deque<NoteList>, std::deque<NoteList>, std::deque<NoteList>> notes_to_position(int diff);
-    std::string get_song_hash();
     std::string get_diff_hash(int difficulty);
 
 private:
@@ -390,7 +371,6 @@ private:
     static const std::regex complex_number_regex;
 
     void parse(const std::vector<std::string>& lines);
-    std::vector<std::string> read_file_lines(const std::filesystem::path& path, const std::string& encoding);
 
     static std::string to_lower(const std::string& str);
     static std::string split_after_colon(const std::string& str);
@@ -408,11 +388,7 @@ private:
     ChartRange find_chart(int diff) const;
     std::vector<std::vector<std::string>> data_to_notes(int diff);
 
-    Note* get_note_ptr(Note& variant);
     void add_tempo_point(double bpm);
-
-    void set_branch_params(std::vector<TimelineObject>& bar_list, std::string branch_params,
-                           std::optional<Note> section_bar);
 
     std::map<std::string, CommandHandler> build_command_registry();
     void register_extended_commands(std::map<std::string, CommandHandler>& registry);
@@ -445,10 +421,12 @@ private:
     Note add_note(char item, ParserState& state);
 };
 
+inline int int_within(double value, int limit = std::numeric_limits<int>::max()) {
+    return std::isnan(value) ? 0 : static_cast<int>(std::clamp<double>(value, -limit, limit));
+}
+
 double get_ms_per_measure(double bpm_val, double time_sig);
 int calculate_base_score(const NoteList& notes);
-std::string_view test_encodings(const std::filesystem::path& file_path);
-std::string strip_comments(const std::string& code);
 
 Interval get_note_interval_type(double interval_ms, double bpm, double time_sig = 4.0);
 std::vector<std::pair<int, int>> find_streams(const std::deque<Note>& modded_notes, Interval interval_type);

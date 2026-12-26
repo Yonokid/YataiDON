@@ -8,7 +8,6 @@
 #include <mutex>
 #include <optional>
 #include <spdlog/spdlog.h>
-#include <sstream>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -67,39 +66,32 @@ namespace {
                 line.pop_back();
             }
 
-            std::vector<std::string> fields;
-            std::stringstream stream(line);
-            std::string field;
-            while (std::getline(stream, field, '|')) {
-                fields.push_back(field);
+            if (line.starts_with("\xEF\xBB\xBF")) {
+                line.erase(0, 3);
             }
 
-            if (!line.empty() && line.back() == '|') {
-                fields.emplace_back("");
-            }
-
-            if (fields.size() < 3) {
+            const size_t title = line.find('|');
+            const size_t subtitle = title == std::string::npos ? title : line.find('|', title + 1);
+            if (subtitle == std::string::npos) {
                 continue;
             }
 
-            if (fields[0].starts_with("\xEF\xBB\xBF")) {
-                fields[0].erase(0, 3);
-            }
-
-            entries.push_back({std::move(fields[0]), std::move(fields[1]), std::move(fields[2])});
+            entries.push_back(
+                {line.substr(0, title), line.substr(title + 1, subtitle - title - 1), line.substr(subtitle + 1)});
         }
 
         return entries;
     }
 
-    void write_file(const fs::path& path, const Entries& entries) {
-        std::ofstream out(path, std::ios::trunc);
+    uintmax_t write_file(const fs::path& path, const Entries& entries, std::ios::openmode mode = std::ios::trunc) {
+        std::ofstream out(path, mode);
 
         for (const auto& entry : entries) {
             out << entry.hash << '|' << entry.title << '|' << entry.subtitle << '\n';
         }
 
         out.flush();
+        const auto size = static_cast<uintmax_t>(out.tellp());
 
         if (!out) {
             throw std::runtime_error("Failed to write song list");
@@ -109,6 +101,18 @@ namespace {
 
         if (!out) {
             throw std::runtime_error("Failed to close song list");
+        }
+        return size;
+    }
+
+    void overwrite_file(const fs::path& path, const Entries& entries) {
+        const uintmax_t size = write_file(path, entries, std::ios::in | std::ios::out);
+        std::error_code ec;
+        if (fs::file_size(path, ec) != size) {
+            fs::resize_file(path, size, ec);
+            if (ec) {
+                write_file(path, entries);
+            }
         }
     }
 
@@ -218,7 +222,7 @@ namespace {
                 }
 
                 // Keeping the inode preserves ACLs, extended attributes, and shared hard links.
-                write_file(destination, *job.entries);
+                overwrite_file(destination, *job.entries);
                 ++persisted_revision;
                 return;
             }

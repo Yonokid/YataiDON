@@ -99,7 +99,11 @@ bool platform_take_text_replacement() {
 }
 
 bool platform_async_text_build() {
+#ifdef __EMSCRIPTEN__
+    return false;
+#else
     return true;
+#endif
 }
 
 bool platform_file_stamp(const std::filesystem::path&, int64_t&, int64_t&) {

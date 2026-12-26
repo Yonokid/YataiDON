@@ -254,7 +254,7 @@ void unload_texture(Texture tex) {
             flush();
         }
         destroy_handle(t->handle);
-        t->cpu_rgba = {};
+        t->cpu_rgba = std::vector<uint8_t>();
     }
 }
 

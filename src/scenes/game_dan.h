@@ -37,6 +37,7 @@ public:
     void on_screen_start() override;
     Screens on_screen_end(Screens next_screen) override;
     std::optional<Screens> update() override;
+    std::optional<Screens> global_keys() override;
     void draw() override;
     Modifiers get_player_modifiers(PlayerNum pn) override;
 

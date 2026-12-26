@@ -81,10 +81,15 @@ std::filesystem::path platform_get_working_directory() {
                     // Shaders ship with the executable and must match its version.
                     bool shader = *relative.begin() == "shader";
                     if (shader || !fs::exists(target, ec)) {
-                        fs::copy_file(entry.path(), target, shader ? fs::copy_options::overwrite_existing
-                                                                  : fs::copy_options::skip_existing, ec);
+                        fs::path partial = target;
+                        partial += ".part";
+                        fs::copy_file(entry.path(), partial, fs::copy_options::overwrite_existing, ec);
+                        if (!ec) {
+                            fs::rename(partial, target, ec);
+                        }
                         if (ec) {
                             spdlog::warn("iOS: failed to copy {}: {}", entry.path().string(), ec.message());
+                            fs::remove(partial, ec);
                             ec.clear();
                         }
                     }

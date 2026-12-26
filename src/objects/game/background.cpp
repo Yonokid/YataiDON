@@ -16,7 +16,7 @@ Background::Background(PlayerNum player_num, float bpm, const std::string& scene
             return;
         }
         std::string script_path = script_manager.get_lua_script_path("background");
-        auto result = lua.script_file(script_path);
+        auto result = lua.script_file(script_path, sol::script_pass_on_error);
         if (!result.valid()) {
             sol::error err = result;
             spdlog::error("Error loading background.lua: {}", err.what());

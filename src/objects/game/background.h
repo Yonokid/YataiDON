@@ -50,7 +50,6 @@ public:
     void handle_score(PlayerNum player_num, int score);
     void handle_ending(PlayerNum player_num, const std::string& kind);
     void draw_ending(PlayerNum player_num);
-    bool wants_ending() const { return fn_handle_ending.valid() && fn_draw_ending.valid(); }
     bool wants_handle_ending() const { return fn_handle_ending.valid(); }
     // Optional: a balloon reached its end without bursting (a burst plays "balloon_pop")
     void handle_balloon_end(PlayerNum player_num);
@@ -62,5 +61,4 @@ public:
     void draw_fore();
 
     void draw_gauge(PlayerNum player_num);
-    bool wants_gauge_draw() const { return fn_draw_gauge.valid(); }
 };

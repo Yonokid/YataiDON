@@ -51,7 +51,7 @@ private:
 
 public:
     FontManager();
-    void init(const fs::path& font_path);
+    bool init(const fs::path& font_path);
     void unload();
     Font get_font(const std::string& text, int font_size);
     Font copy_font(const std::string& text, int font_size);

@@ -140,7 +140,7 @@ static std::filesystem::path path_from_arg(const std::string& arg) {
 #endif
 }
 
-Screens check_args(int argc, char* argv[]) {
+Screens check_args(int argc, char* argv[], const std::filesystem::path& start_dir) {
     if (argc == 1) {
         return Screens::LOADING;
     }
@@ -199,6 +199,9 @@ Screens check_args(int argc, char* argv[]) {
         exit_now(1);
     }
     std::error_code path_ec;
+    if (std::filesystem::exists(start_dir / path, path_ec)) {
+        path = start_dir / path;
+    }
     if (!std::filesystem::exists(path, path_ec) || path_ec) {
         std::cerr << "Error: Song file not found: " << song_path << "\n";
         exit_now(1);
@@ -545,7 +548,8 @@ static void save_screenshot(Screens screen) {
             c = '_';
         }
     }
-    fs::create_directories("Screenshots");
+    std::error_code ec;
+    fs::create_directories("Screenshots", ec);
     const std::string path = "Screenshots/" + name + ".png";
     if (export_image(image, path.c_str())) {
         spdlog::info("Screenshot saved: {}", path);
@@ -594,6 +598,7 @@ static void run_frame() {
     }
 
     apply_pending_skin_reload();
+    audio.reopen_lost_output(g_frame_ms);
 
     { // new sol metatables (see ScriptManager::refresh_method_cache)
         static double last_method_cache_ms = 0.0;
@@ -780,7 +785,10 @@ static void run_frame() {
 
 static int game_main(int argc, char* argv[]) {
     platform_configure_allocator();
+    keep_early_log();
     spdlog::info("Starting YataiDON");
+    std::error_code start_ec;
+    const std::filesystem::path start_dir = std::filesystem::current_path(start_ec);
     set_working_directory_to_executable();
     const bool had_config = std::filesystem::exists("config.toml");
     global_data.config = new Config(get_config());
@@ -788,8 +796,8 @@ static int game_main(int argc, char* argv[]) {
     global_data.needs_onboarding = !had_config || !std::filesystem::exists(gen3 ? "scores_gen3.db" : "scores.db");
 
     save_config(*global_data.config);
-    ensure_config_file(*global_data.config);
-    Screens initial_screen = check_args(argc, argv);
+    setup_logging(global_data.config->general.log_level);
+    Screens initial_screen = check_args(argc, argv, start_dir);
     if (auto replay = platform_replay_file()) {
         global_data.replay_viewer = true;
         ReplayViewerScreen::load(*replay);
@@ -807,7 +815,6 @@ static int game_main(int argc, char* argv[]) {
     set_window_flags(flags);
     set_renderer_preference(global_data.config->video.renderer.c_str());
     quiet_raylib_log();
-    setup_logging(global_data.config->general.log_level);
     platform_init_window();
     try {
         load_skin();
@@ -863,13 +870,13 @@ static int game_main(int argc, char* argv[]) {
     L.camera = compute_camera2d(tex.screen_width, tex.screen_height);
 
 #if !defined(__EMSCRIPTEN__) && !defined(YATAIDON_PLATFORM_IOS)
-    if (global_data.config->video.borderless) {
-        toggle_borderless_windowed();
-        spdlog::info("Borderless window enabled");
-    }
+    // Only one of them: with bgfx both are the same toggle, and the second would undo the first.
     if (global_data.config->video.fullscreen) {
         toggle_fullscreen();
         spdlog::info("Fullscreen enabled");
+    } else if (global_data.config->video.borderless) {
+        toggle_borderless_windowed();
+        spdlog::info("Borderless window enabled");
     }
 #endif
 

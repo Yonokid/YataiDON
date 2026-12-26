@@ -96,6 +96,7 @@ ModifierSelector::~ModifierSelector() {
 
 void ModifierSelector::load_neiro_names() {
     neiro_names = read_neiro_names();
+    keep_neiro_in_list(*player, neiro_names.size());
     neiro_names.push_back(tex.skin_text("modifier_text_muon", language));
 
     neiro_index = player->neiro_index;
@@ -103,7 +104,6 @@ void ModifierSelector::load_neiro_names() {
         neiro_index = static_cast<int>(neiro_names.size()) - 1;
     }
     neiro_index = std::clamp(neiro_index, 0, static_cast<int>(neiro_names.size()) - 1);
-    player->neiro_index = (neiro_index == std::ssize(neiro_names) - 1) ? -1 : neiro_index;
 }
 
 void ModifierSelector::step_neiro(int dir) {
@@ -209,7 +209,8 @@ std::string ModifierSelector::row_label(const std::string& n) const {
 }
 
 bool ModifierSelector::row_greyed(const std::string& name) const {
-    return name == "skip" && global_data.player_num == PlayerNum::TWO_PLAYER;
+    return name == "skip" &&
+           (global_data.current_screen == "SONG_SELECT_2P" || global_data.current_screen == "WAIWAI_SONG_SELECT");
 }
 
 std::vector<ModifierSelector::ModRow> ModifierSelector::lua_rows() {

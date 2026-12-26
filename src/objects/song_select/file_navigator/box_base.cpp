@@ -34,21 +34,7 @@ BaseBox::BaseBox(fs::path path, const BoxDef& box_def)
 
 BaseBox::~BaseBox() = default;
 
-void BaseBox::preregister_text() {
-    float font_size = tex.get_skin_config(SC::SONG_SELECT_BOX_NAME)->font_size;
-    if (utf8_char_count(text_name) >= 30) {
-        font_size -= static_cast<int>(10 * tex.screen_scale);
-    }
-    font_manager.register_text(text_name, static_cast<int>(font_size));
-}
-
 void BaseBox::load_text() {
-    float font_size = tex.get_skin_config(SC::SONG_SELECT_BOX_NAME)->font_size;
-    if (utf8_char_count(text_name) >= 30) {
-        font_size -= static_cast<int>(10 * tex.screen_scale);
-    }
-    name = make_unique<OutlinedText>(text_name, font_size, text_color, fore_color, true);
-
     if (!back_color.empty()) {
         shader_owner = load_color_shader(back_color.front());
         shader = *shader_owner;
@@ -59,9 +45,7 @@ void BaseBox::load_text() {
 }
 
 void BaseBox::unload_text() {
-    name.reset();
     horizontal_name_cache.reset();
-    horizontal_name_large_cache.reset();
     text_loaded = false;
 }
 
@@ -110,7 +94,7 @@ void BaseBox::move_box(float target_position, float duration, float delay, std::
     this->target_position = target_position;
     float delta = target_position - position;
     move_delta = delta;
-    move = std::make_unique<MoveAnimation>(duration, delta, false, false, 0, delay, std::nullopt, std::nullopt, ease);
+    *move = MoveAnimation(duration, delta, false, false, 0, delay, std::nullopt, std::nullopt, ease);
     move->start();
 }
 
@@ -130,11 +114,15 @@ void BaseBox::update(double current_time) {
         position = target_position;
         cross_pos = cross_target;
         cross_lead = 0;
-        left_bound = position;
-        right_bound = position + folder_texture_left_width + folder_texture_right_width +
-                      tex.get_skin_config(SC::SONG_SELECT_BOX_BG)->width;
+        if (!resting || left_bound != position) {
+            resting = true;
+            left_bound = position;
+            right_bound = position + folder_texture_left_width + folder_texture_right_width +
+                          tex.get_skin_config(SC::SONG_SELECT_BOX_BG)->width;
+        }
         return;
     }
+    resting = false;
     open_anim->update(current_time);
     open_fade->update(current_time);
     fade->update(current_time);

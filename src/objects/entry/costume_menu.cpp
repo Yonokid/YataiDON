@@ -60,6 +60,7 @@ void CostumeMenu::load_costume_icons(const std::string& subdir, const std::strin
         unload_texture(icon);
     }
     costume_icons.clear();
+    costume_icon_paths.clear();
     costume_ids.clear();
     costume_names.clear();
     costume_icon_index = 0;
@@ -87,14 +88,11 @@ void CostumeMenu::load_costume_icons(const std::string& subdir, const std::strin
         if (!allowed.all && !ids.contains(id)) {
             continue;
         }
-        Texture t = load_texture(path.string().c_str());
-        if (t.id == 0 || t.width <= 0 || t.height <= 0) {
-            spdlog::warn("CostumeMenu: failed to load icon {}", path.string());
-            continue;
-        }
         costume_ids.push_back(id);
-        costume_icons.push_back(t);
+        costume_icon_paths.push_back(path);
     }
+    costume_icons.resize(costume_ids.size());
+    load_visible_icons();
 
     fs::path names_path = resolve_skin_path("Models/costume_names.json");
     if (fs::exists(names_path)) {
@@ -111,6 +109,31 @@ void CostumeMenu::load_costume_icons(const std::string& subdir, const std::strin
         } catch (const std::exception& ex) {
             spdlog::warn("CostumeMenu: failed to parse {}: {}", names_path.string(), ex.what());
         }
+    }
+}
+
+void CostumeMenu::load_visible_icons() {
+    for (int i = 0; i < std::min<int>(VISIBLE_ICONS, std::ssize(costume_icons)); i++) {
+        const int n = static_cast<int>(costume_icons.size());
+        const int idx = ((costume_icon_index - VISIBLE_ICONS / 2 + i) % n + n) % n;
+        Texture& icon = costume_icons[idx];
+        if (icon.id != 0) {
+            continue;
+        }
+        icon = load_texture(costume_icon_paths[idx].string().c_str());
+        if (icon.id != 0 && icon.width > 0 && icon.height > 0) {
+            continue;
+        }
+        spdlog::warn("CostumeMenu: failed to load icon {}", costume_icon_paths[idx].string());
+        costume_icons.erase(costume_icons.begin() + idx);
+        costume_icon_paths.erase(costume_icon_paths.begin() + idx);
+        costume_ids.erase(costume_ids.begin() + idx);
+        for (int* cursor : {&costume_icon_index, &icon_prev_index}) {
+            if (idx < *cursor) {
+                --*cursor;
+            }
+        }
+        i = -1;
     }
 }
 
@@ -256,9 +279,6 @@ std::string CostumeMenu::get_costume_name() const {
     if (!costume_select_mode && preset_cos_id) {
         return std::to_string(*preset_cos_id);
     }
-    if (pick_stage == CostumePickStage::BODY && picked_head_id >= 0 && costume_ids.empty()) {
-        return std::to_string(picked_head_id);
-    }
     if (costume_ids.empty()) {
         return "";
     }
@@ -281,6 +301,7 @@ void CostumeMenu::handle_input() {
                 costume_icon_index = (costume_icon_index + 1) % n;
                 audio.play_player_sound("kat", player_num, VolumePreset::HITSOUND);
             }
+            load_visible_icons();
             if (menu_confirm_pressed(player_num)) {
                 if (pick_stage == CostumePickStage::HEAD) {
                     picked_head_id = costume_ids[costume_icon_index];
@@ -381,9 +402,9 @@ void CostumeMenu::draw() {
             icon_scroll_dir * ITEM_W *
             (1.0f - std::clamp(static_cast<float>((now_ms - icon_scroll_start) / ICON_SCROLL_MS), 0.0f, 1.0f));
         base_x += glide;
-        int slots = std::min(5, n);
+        int slots = std::min(VISIBLE_ICONS, n);
         for (int i = 0; i < slots; i++) {
-            int idx = ((costume_icon_index - 2 + i) % n + n) % n;
+            int idx = ((costume_icon_index - VISIBLE_ICONS / 2 + i) % n + n) % n;
             auto& icon = costume_icons[idx];
             float scale = std::min(ITEM_W / icon.width, ITEM_W / icon.height);
             float dw = icon.width * scale, dh = icon.height * scale;

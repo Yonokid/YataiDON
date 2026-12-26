@@ -4,7 +4,6 @@
 
 #include "../libs/file/script.h"
 #include "../libs/input/input.h"
-#include "../libs/network/network.h"
 #include "total_result.h"
 
 void ResultScreen::on_screen_start() {
@@ -50,6 +49,10 @@ Screens ResultScreen::on_screen_end(Screens next_screen) {
     if (next_screen != Screens::RETRY_GAME && next_screen != Screens::WAIWAI_RETRY_GAME) {
         reset_session();
     }
+    players.clear();
+    background.reset();
+    fade_in.reset();
+    retry_message.reset();
     return Screen::on_screen_end(next_screen);
 }
 
@@ -158,22 +161,16 @@ void ResultScreen::update_input_and_timeout(double current_ms) {
 }
 
 Screens ResultScreen::credit_end_screen() {
-    if (credit_next) {
-        return *credit_next;
+    if (!credit_next) {
+        credit_next = begin_total_result();
     }
-    credit_next = begin_total_result();
-    const Screens next = *credit_next;
-    if (!(network.kinotake_pending() || network.kinotake_tally().any()) ||
-        !script_manager.has_lua_script("kinotake_result")) {
-        return next;
-    }
-    global_data.campaign.kinotake_next = static_cast<int>(next);
-    credit_next = Screens::KINOTAKE_RESULT;
     return *credit_next;
 }
 
 std::optional<Screens> ResultScreen::update() {
-    Screen::update();
+    if (auto next = Screen::update()) {
+        return next;
+    }
     double current_time = get_current_ms();
     allnet_indicator.update(current_time);
     if (fade_in.has_value()) {
@@ -201,7 +198,6 @@ std::optional<Screens> ResultScreen::update() {
             if (quitting || credit_next.has_value()) {
                 return on_screen_end(credit_end_screen());
             }
-            global_data.returned_from_result = true;
             return on_screen_end(select_screen());
         }
     }

@@ -3,7 +3,7 @@
 #include <spdlog/spdlog.h>
 
 LaneHitEffect::LaneHitEffect(DrumType type, Judgments judgment) : type(type), judgment(judgment) {
-    fade = tex.require_animation<FadeAnimation>(0, true);
+    fade = tex.require_animation_copy<FadeAnimation>(0);
     fade->start();
     t_effect = tex.get_texture("lane/lane_hit_effect");
 }

@@ -134,6 +134,15 @@ namespace {
             write_str("\n");
         }
 
+        // From here on locks and memory are needed. If the crash came while one of those locks was held, this never
+        // ends; the alarm then closes the game.
+        signal(SIGALRM, SIG_DFL);
+        sigset_t alarm_signal;
+        sigemptyset(&alarm_signal);
+        sigaddset(&alarm_signal, SIGALRM);
+        pthread_sigmask(SIG_UNBLOCK, &alarm_signal, nullptr);
+        alarm(20);
+
         char thread[32] = "?";
         pthread_getname_np(pthread_self(), thread, sizeof(thread));
         if (has_fault_address(sig)) {

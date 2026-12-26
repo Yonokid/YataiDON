@@ -34,7 +34,6 @@
 #endif
 
 // Only Windows has a platform-specific keyboard helper that input.cpp still calls
-// directly: win32_is_key_down_native (native key state).
 #include "../../platform/platform_windows.h"
 #include "../gfx/camera_utils.h"
 #include "../gfx/sdl_compat.h"
@@ -111,12 +110,10 @@ static void refresh_sdl_joysticks() {
 }
 
 // Not exposed in input.h: every access must go through check_key_pressed/
-// check_key_released/clear_input_buffers below, which hold input_mutex --
-// keeping these file-local prevents external code from touching the
-// containers without the lock.
+// clear_input_buffers below, which hold input_mutex -- keeping this
+// file-local prevents external code from touching it without the lock.
 static std::mutex input_mutex;
 static std::unordered_multimap<int, float> pressed_keys;
-static std::unordered_multiset<int> released_keys;
 
 static const int TOUCH_L_KAT = 40001;
 static const int TOUCH_R_KAT = 40002;
@@ -216,10 +213,14 @@ public:
 static ControllerSlots controller_slots;     // input thread only
 static std::atomic<int> slotted_gamepads{0}; // controller_slots.count(), for the game thread
 
+static bool is_retry_game(std::string_view screen) {
+    return screen == "RETRY_GAME" || screen == "WAIWAI_RETRY_GAME";
+}
+
 static bool is_gameplay_screen(std::string_view screen) {
     return screen == "GAME" || screen == "GAME_2P" || screen == "WAIWAI_GAME" || screen == "GAME_DAN" ||
            screen == "GAME_PRACTICE" || screen == "AI_GAME" || screen == "BATTLE_GAME" || screen == "INPUT_TEST" ||
-           screen == "INPUT_CALI" || screen == "TUTORIAL";
+           screen == "INPUT_CALI" || screen == "TUTORIAL" || is_retry_game(screen);
 }
 
 // With two pads in 2P, pad 1 plays P1 and pad 2 plays P2 even when their bindings overlap.
@@ -343,14 +344,31 @@ static bool keys_held(const std::vector<int>& keys, const std::vector<int>& pad,
     return false;
 }
 
+static bool menu_layout_held(MenuAction action, PlayerNum player) {
+    const int first_slot = player == PlayerNum::P2 ? 1 : 0;
+    const int end_slot = player == PlayerNum::ALL ? 4 : first_slot + 1;
+    for (int slot = first_slot; slot < end_slot; ++slot) {
+        for (int button = 1; button <= 18; ++button) {
+            if (menu_action(button) == action && previous_gamepad_states[slot][button]) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool is_kat_held(bool left, PlayerNum player_num) {
     const auto& c = *global_data.config;
     bool p1 = player_num == PlayerNum::P1 || player_num == PlayerNum::ALL;
     bool p2 = player_num == PlayerNum::P2 || player_num == PlayerNum::ALL;
-    return (p1 && keys_held(left ? c.keys_1p.left_kat : c.keys_1p.right_kat,
-                            left ? c.gamepad_1p.left_kat : c.gamepad_1p.right_kat, PlayerNum::P1)) ||
-           (p2 && keys_held(left ? c.keys_2p.left_kat : c.keys_2p.right_kat,
-                            left ? c.gamepad_2p.left_kat : c.gamepad_2p.right_kat, PlayerNum::P2));
+    const auto kat = left ? &DrumBindings::left_kat : &DrumBindings::right_kat;
+    if (uses_menu_layout()) {
+        return ((p1 || p2) && menu_layout_held(left ? MenuAction::Left : MenuAction::Right, player_num)) ||
+               (p1 && keys_held(c.keys_1p.*kat, {}, PlayerNum::P1)) ||
+               (p2 && keys_held(c.keys_2p.*kat, {}, PlayerNum::P2));
+    }
+    return (p1 && keys_held(c.keys_1p.*kat, c.gamepad_1p.*kat, PlayerNum::P1)) ||
+           (p2 && keys_held(c.keys_2p.*kat, c.gamepad_2p.*kat, PlayerNum::P2));
 }
 
 struct DrumInput {
@@ -367,12 +385,19 @@ static constexpr DrumInput drum_inputs[] = {
 };
 
 static bool drum_input_pressed(const DrumInput& input, PlayerNum player_num, float* strength) {
+    if (input.menu_action == MenuAction::Confirm && is_retry_game(global_data.current_screen) &&
+        global_data.config->keys.gamepad_menu_layout && menu_layout_pressed(input.menu_action, player_num, strength)) {
+        return true;
+    }
+
     if (player_num == PlayerNum::ALL && separate_players()) {
         return drum_input_pressed(input, PlayerNum::P1, strength) || drum_input_pressed(input, PlayerNum::P2, strength);
     }
 
     if (uses_menu_layout()) {
-        return menu_layout_pressed(input.menu_action, player_num, strength);
+        const bool has_touch = player_num == PlayerNum::P1 || player_num == PlayerNum::ALL;
+        return menu_layout_pressed(input.menu_action, player_num, strength) ||
+               (has_touch && check_key_pressed(input.touch_key, strength));
     }
 
     if (player_num != PlayerNum::P1 && player_num != PlayerNum::P2 && player_num != PlayerNum::ALL) {
@@ -493,16 +518,12 @@ static void press_touch(SDL_FingerID id, int vkey) {
 }
 
 static void release_touch(SDL_FingerID id) {
-    auto it = touch_id_to_vkey.find(id);
-    if (it != touch_id_to_vkey.end()) {
-        released_keys.insert(it->second);
-        touch_id_to_vkey.erase(it);
-    }
+    touch_id_to_vkey.erase(id);
     touch_drum_pressed.store(!touch_id_to_vkey.empty(), std::memory_order_relaxed);
 }
 
 void push_second_screen_touch(bool down, int id, float x, float y, int w, int h) {
-    if (is_input_locked()) {
+    if (down && is_input_locked()) {
         return;
     }
     const SDL_FingerID key = (SDL_FingerID{1} << 63) | static_cast<uint32_t>(id); // apart from SDL's finger ids
@@ -516,65 +537,16 @@ void push_second_screen_touch(bool down, int id, float x, float y, int w, int h)
 
 static bool touch_watch_registered = false;
 
-static int char_to_raylib_key(unsigned char c) {
-    if (c >= 'a' && c <= 'z') {
-        return c - 32;
-    }
-    if (c >= 32 && c <= 96) {
-        return c;
-    }
-    return 0;
-}
-
-#if defined(__linux__) && !defined(__ANDROID__)
-static bool handle_linux_text_input(SDL_Event* event) {
-    if (is_input_locked()) {
-        return false;
-    }
-    if (event->type != SDL_EVENT_TEXT_INPUT || !event->text.text) {
-        return false;
-    }
-
-    const auto* key_state = SDL_GetKeyboardState(nullptr);
-    std::scoped_lock lock(input_mutex);
-    for (const char* p = event->text.text; *p; p++) {
-        unsigned char c = static_cast<unsigned char>(*p);
-        int key = char_to_raylib_key(c);
-        if (!key) {
-            continue;
-        }
-        SDL_Keycode keycode = (c >= 'A' && c <= 'Z') ? (c + 32) : c;
-        SDL_Keymod mod = SDL_KMOD_NONE;
-        SDL_Scancode sc = SDL_GetScancodeFromKey(keycode, &mod);
-        if (sc != SDL_SCANCODE_UNKNOWN && key_state && key_state[sc]) {
-            continue;
-        }
-        pressed_keys.emplace(key, 1.0f);
-        released_keys.insert(key);
-    }
-    return true;
-}
-#endif
-
 static YD_EventFilterRet SDLCALL touch_event_watch(void* /*userdata*/, SDL_Event* event) {
-    if (is_input_locked()) {
+    const bool lift = event->type == SDL_EVENT_FINGER_UP || event->type == SDL_EVENT_FINGER_CANCELED;
+    const bool locked = is_input_locked();
+    if (locked && !lift) {
         return true;
     }
-
-#if defined(__linux__) && !defined(__ANDROID__)
-    if (handle_linux_text_input(event)) {
-        return true;
-    }
-#endif
 
     if (event->type == SDL_EVENT_KEY_DOWN && yd_key_scancode(*event) == SDL_SCANCODE_AC_BACK) {
         std::scoped_lock lock(input_mutex);
         pressed_keys.emplace(SDL_SCANCODE_ESCAPE, 1.0f);
-        return false;
-    }
-    if (event->type == SDL_EVENT_KEY_UP && yd_key_scancode(*event) == SDL_SCANCODE_AC_BACK) {
-        std::scoped_lock lock(input_mutex);
-        released_keys.insert(SDL_SCANCODE_ESCAPE);
         return false;
     }
 
@@ -590,7 +562,6 @@ static YD_EventFilterRet SDLCALL touch_event_watch(void* /*userdata*/, SDL_Event
                                                    fx < hit->x + hit->width && fy >= hit->y &&
                                                    fy < hit->y + hit->height) {
                 pressed_keys.emplace(global_data.config->keys.back_key, 1.0f);
-                released_keys.insert(global_data.config->keys.back_key);
                 text_edit_back_tapped.store(true, std::memory_order_relaxed);
                 return true;
             }
@@ -608,7 +579,6 @@ static YD_EventFilterRet SDLCALL touch_event_watch(void* /*userdata*/, SDL_Event
                                                                : TOUCH_L_DON;
             std::scoped_lock lock(input_mutex);
             pressed_keys.emplace(vkey, 1.0f);
-            released_keys.insert(vkey);
             return true;
         }
         if (!touch_drum_accepts() || drum_on_second_screen.load(std::memory_order_relaxed)) {
@@ -627,12 +597,16 @@ static YD_EventFilterRet SDLCALL touch_event_watch(void* /*userdata*/, SDL_Event
         if (touch_pointer && touch_pointer_id == yd_finger_id(*event)) {
             touch_pointer->pos = {event->tfinger.x, event->tfinger.y};
         }
-    } else if (event->type == SDL_EVENT_FINGER_UP || event->type == SDL_EVENT_FINGER_CANCELED) {
+    } else if (lift) {
         std::scoped_lock lock(input_mutex);
         release_touch(yd_finger_id(*event));
         if (touch_pointer && touch_pointer_id == yd_finger_id(*event)) {
-            touch_pointer->pos = {event->tfinger.x, event->tfinger.y};
-            touch_pointer->down = false;
+            if (locked) {
+                touch_pointer.reset();
+            } else {
+                touch_pointer->pos = {event->tfinger.x, event->tfinger.y};
+                touch_pointer->down = false;
+            }
             touch_pointer_id.reset();
         }
     }
@@ -713,7 +687,6 @@ void press_touch_drum(Vec2 world) {
     const int vkey = world.x < third ? TOUCH_L_KAT : world.x >= 2.0f * third ? TOUCH_R_KAT : TOUCH_L_DON;
     std::scoped_lock lock(input_mutex);
     pressed_keys.emplace(vkey, 1.0f);
-    released_keys.insert(vkey);
 }
 
 void poll_touch_drum_taps() {
@@ -773,8 +746,8 @@ void draw_touch_drum(Camera2D camera) {
     const auto sw = static_cast<float>(get_render_width());
     const auto sh = static_cast<float>(get_render_height());
     if (auto bg = global_tex.textures.find("overlay/touch_bg"); bg != global_tex.textures.end()) {
-        const auto bw = static_cast<float>(bg->second->width);
-        const auto bh = static_cast<float>(bg->second->height);
+        const auto bw = static_cast<float>(bg->second->x2[0]);
+        const auto bh = static_cast<float>(bg->second->y2[0]);
         begin_mode_2d({{sw * 0.5f, sh * 0.5f}, {bw * 0.5f, bh * 0.5f}, 0.0f, std::max(sw / bw, sh / bh)});
         global_tex.draw_texture(bg->second.get());
     }
@@ -792,7 +765,6 @@ void poll_touch_once() {
     }
 }
 
-// Scan all keyboard keys once and push press/release events.
 // Used by the polling thread on desktop and called directly per-frame on web.
 void poll_keyboard_once() {
     // A modal on-screen keyboard (a console dialog) owns the keys while it is up.
@@ -805,37 +777,24 @@ void poll_keyboard_once() {
         return;
     }
     thread_local std::vector<int> local_pressed;
-    thread_local std::vector<int> local_released;
     local_pressed.clear();
-    local_released.clear();
 
 #ifdef _WIN32
-    for (int key = 0; key < SDL_SCANCODE_COUNT; key++) {
-        bool current_state = win32_is_key_down_native(key);
-        bool previous_state = previous_key_states[key];
-        if (current_state && !previous_state) {
-            local_pressed.push_back(key);
-        }
-        if (!current_state && previous_state) {
-            local_released.push_back(key);
-        }
-        previous_key_states[key] = current_state;
-    }
+    const int num_keys = SDL_SCANCODE_COUNT;
+    std::array<bool, SDL_SCANCODE_COUNT> kb_state;
+    win32_read_keys(kb_state);
 #else
     int num_keys = 0;
     const auto* kb_state = SDL_GetKeyboardState(&num_keys);
+#endif
     for (int key = 0; key < std::min(num_keys, static_cast<int>(SDL_SCANCODE_COUNT)); key++) {
         bool current_state = kb_state[key];
         bool previous_state = previous_key_states[key];
         if (current_state && !previous_state) {
             local_pressed.push_back(key);
         }
-        if (!current_state && previous_state) {
-            local_released.push_back(key);
-        }
         previous_key_states[key] = current_state;
     }
-#endif
 
     refresh_sdl_joysticks();
 
@@ -883,10 +842,6 @@ void poll_keyboard_once() {
                 local_pressed.push_back(key);
                 local_pressed.push_back(pad_slot_key(gamepad, btn));
             }
-            if (!state[btn] && previous_state) {
-                local_released.push_back(key);
-                local_released.push_back(pad_slot_key(gamepad, btn));
-            }
             previous_gamepad_states[gamepad][btn] = state[btn];
         }
     }
@@ -903,9 +858,6 @@ void poll_keyboard_once() {
             bool prev = sdl_prev_button[state_key];
             if (cur && !prev) {
                 local_pressed.push_back(vkey);
-            }
-            if (!cur && prev) {
-                local_released.push_back(vkey);
             }
             sdl_prev_button[state_key] = cur;
         }
@@ -924,14 +876,8 @@ void poll_keyboard_once() {
             if (cur_pos && !prev_pos) {
                 local_pressed.push_back(key_pos);
             }
-            if (!cur_pos && prev_pos) {
-                local_released.push_back(key_pos);
-            }
             if (cur_neg && !prev_neg) {
                 local_pressed.push_back(key_neg);
-            }
-            if (!cur_neg && prev_neg) {
-                local_released.push_back(key_neg);
             }
             sdl_prev_axis[state_key] = value;
         }
@@ -941,8 +887,6 @@ void poll_keyboard_once() {
     // than once. One physical edge must not register twice.
     std::ranges::sort(local_pressed);
     local_pressed.erase(std::ranges::unique(local_pressed).begin(), local_pressed.end());
-    std::ranges::sort(local_released);
-    local_released.erase(std::ranges::unique(local_released).begin(), local_released.end());
 
     // Remember the newest controller press separately from pressed_keys so
     // the keybind screen can read it: the pressed_keys entry is consumed by
@@ -956,14 +900,10 @@ void poll_keyboard_once() {
 
     if (!local_pressed.empty()) {
         last_input_ms.store(get_current_ms(), std::memory_order_relaxed);
-    }
-
-    if (!local_pressed.empty() || !local_released.empty()) {
         std::scoped_lock lock(input_mutex);
         for (int key : local_pressed) {
             pressed_keys.emplace(key, 1.0f);
         }
-        released_keys.insert(local_released.begin(), local_released.end());
     }
 }
 
@@ -1263,20 +1203,9 @@ bool check_key_pressed(int key, float* strength) {
     return false;
 }
 
-bool check_key_released(int key) {
-    std::scoped_lock lock(input_mutex);
-    auto it = released_keys.find(key);
-    if (it != released_keys.end()) {
-        released_keys.erase(it);
-        return true;
-    }
-    return false;
-}
-
 void clear_input_buffers() {
     std::scoped_lock lock(input_mutex);
     pressed_keys.clear();
-    released_keys.clear();
 }
 
 // Caller must join input_polling_thread (which owns refresh_sdl_joysticks())
