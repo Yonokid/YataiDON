@@ -70,6 +70,7 @@ void shutdown_sdl_joysticks();
 void set_keyboard_visible(bool visible, const std::string& initial_text = {});
 
 bool is_text_input_key(int key);
+void reserve_keys();
 
 // Enable/disable touch drum
 void set_touch_drum_enabled(bool enabled);

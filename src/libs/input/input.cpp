@@ -1303,9 +1303,19 @@ void shutdown_sdl_joysticks() {
 }
 
 static bool keyboard_editing = false;
+static bool text_field_polled = false;
+static double keys_reserved_until_ms = 0.0;
+
+void reserve_keys() {
+    // The input thread may report the captured key a little after the option has read it.
+    keys_reserved_until_ms = get_current_ms() + 100.0;
+}
 
 bool is_text_input_key(int key) {
-    if (!keyboard_editing) {
+    if (get_current_ms() < keys_reserved_until_ms) {
+        return true;
+    }
+    if (!keyboard_editing && !text_field_polled) {
         return false;
     }
 
@@ -1361,6 +1371,7 @@ void sync_text_input() {
         }
     }
 #endif
+    text_field_polled = text_input_wanted;
     text_input_wanted = false;
 }
 

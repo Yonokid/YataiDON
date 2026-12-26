@@ -578,10 +578,11 @@ static void run_frame() {
 
     apply_queued_window_resize();
 
-    if (check_key_pressed(global_data.config->keys.fullscreen_key)) {
+    const auto hotkey_pressed = [](int key) { return check_key_pressed(key) && !is_text_input_key(key); };
+    if (hotkey_pressed(global_data.config->keys.fullscreen_key)) {
         toggle_fullscreen();
         spdlog::info("Toggled fullscreen");
-    } else if (check_key_pressed(global_data.config->keys.borderless_key)) {
+    } else if (hotkey_pressed(global_data.config->keys.borderless_key)) {
         toggle_borderless_windowed();
         spdlog::info("Toggled borderless windowed mode");
     }

@@ -716,6 +716,7 @@ void KeybindOptionBox::confirm() {
 void KeybindOptionBox::update(double current_time) {
     flicker_fade->update(current_time);
     if (is_highlighted) {
+        reserve_keys();
         int key = key_pressed_next();
         if (key > 0) {
             value = {key};
