@@ -244,6 +244,12 @@ Screens check_args(int argc, char* argv[]) {
     const auto player_index = static_cast<int>(PlayerNum::P1);
     global_data.session_data[player_index].selected_song = std::move(path);
     global_data.session_data[player_index].selected_difficulty = selected_difficulty;
+    try {
+        global_data.session_data[player_index].song_hash = tja.get_diff_hash(selected_difficulty);
+    } catch (const std::exception& e) {
+        std::cerr << "Error: Failed to parse song file: " << e.what() << "\n";
+        exit_now(1);
+    }
     if (auto_play) {
         global_data.force_auto_play = true;
     }
