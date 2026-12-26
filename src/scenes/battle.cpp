@@ -346,7 +346,7 @@ void BattleGameScreen::update_battle() {
         skill_lands_ms.reset();
         deal(attack * BATTLE_SKILL_ATTACKS, true);
     }
-    if (!ended && clock.position() >= players[0]->end_time) {
+    if (!ended && !skill_lands_ms && clock.position() >= players[0]->end_time + Timing::BAD_EASY) {
         ended = true;
         battle.song = {true,   stage,          difficulty,
                        boss,   battle.boss_hp, battle.boss_hp_max,
