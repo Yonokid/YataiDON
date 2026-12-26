@@ -748,9 +748,8 @@ void GameScreen::do_skip() {
         skip_text.reset();
     }
     spdlog::info("skipped at {} ms", clock.position());
-    if (song_music) {
-        audio.stop_sound(*song_music);
-    }
+    stop_song_audio();
+    song_started = true;
     if (movie.has_value()) {
         movie->stop();
     }
