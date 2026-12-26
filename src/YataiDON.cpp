@@ -39,6 +39,7 @@
 #include "libs/notify.h"
 #include "objects/global/debug_menu.h"
 #include "objects/global/fps_counter.h"
+#include "objects/global/practice_timer.h"
 #include "objects/global/toast.h"
 #include "objects/song_select/file_navigator/navigator.h"
 #include "scenes/ai_battle.h"
@@ -394,6 +395,7 @@ void reload_current_screen_scripts() {
     g_loop->screens.clear();
     g_loop->toast.reset();
     navigator.reset_for_skin_reload();
+    PracticeTimer::end_session();
     script_manager.shutdown();
     script_manager.init(fs::path("Skins") / global_data.config->paths.skin / "Scripts");
     populate_screens(g_loop->screens);
