@@ -174,10 +174,7 @@ void SongLibrary::add(const fs::path& path, const SongMetadata& metadata) {
         return;
     }
 
-    auto [it, added] = building->song_files.try_emplace({metadata.title, metadata.subtitle}, path);
-    if (!added && path < it->second) {
-        it->second = path;
-    }
+    building->song_files.emplace(metadata.title, metadata.subtitle, path);
     building->song_search_text[path.string()] = search_fold(text);
     building->song_levels[path.string()] = metadata.levels;
 }
@@ -189,8 +186,11 @@ size_t SongIndex::song_file_count() const {
 std::optional<fs::path> SongIndex::find_exact_title(const std::string& title, const std::string& subtitle) const {
     const std::string text = title + '|' + subtitle;
     for (size_t bar = text.find('|'); bar != std::string::npos; bar = text.find('|', bar + 1)) {
-        if (auto it = song_files.find({text.substr(0, bar), text.substr(bar + 1)}); it != song_files.end()) {
-            return it->second;
+        const std::string left = text.substr(0, bar);
+        const std::string right = text.substr(bar + 1);
+        auto it = song_files.lower_bound({left, right, fs::path()});
+        if (it != song_files.end() && std::get<0>(*it) == left && std::get<1>(*it) == right) {
+            return std::get<2>(*it);
         }
     }
     return std::nullopt;
@@ -203,13 +203,13 @@ std::vector<fs::path> SongIndex::search(const std::string& query, const std::ato
 
     const std::string folded = search_fold(query);
     std::vector<fs::path> hits;
-    for (const auto& [key, path] : song_files) {
+    for (const auto& [title, subtitle, path] : song_files) {
         if (cancel && cancel->load()) {
             break;
         }
 
         auto it = song_search_text.find(path.string());
-        const std::string& text = it != song_search_text.end() ? it->second : search_fold(key.first);
+        const std::string& text = it != song_search_text.end() ? it->second : search_fold(title);
         if (text.contains(folded)) {
             hits.push_back(path);
         }
@@ -240,7 +240,7 @@ std::vector<fs::path> SongIndex::filter_difficulty(int course, int level, const 
 std::vector<fs::path> SongIndex::songs_by_title(const std::atomic<bool>* cancel) const {
     std::vector<fs::path> paths;
     paths.reserve(song_files.size());
-    for (const auto& [key, path] : song_files) {
+    for (const auto& [title, subtitle, path] : song_files) {
         if (cancel && cancel->load()) {
             break;
         }
@@ -299,9 +299,9 @@ void SongIndex::build_title_index() {
     title_only_index.clear();
     normalized_titles.clear();
     normalized_titles.reserve(song_files.size());
-    for (auto& [key, path] : song_files) {
-        std::string t = normalize_title(key.first);
-        title_subtitle_index.emplace(t + '\x1f' + normalize_title(key.second), path);
+    for (const auto& [title, subtitle, path] : song_files) {
+        std::string t = normalize_title(title);
+        title_subtitle_index.emplace(t + '\x1f' + normalize_title(subtitle), path);
         title_only_index.emplace(t, path);
         normalized_titles.emplace_back(std::move(t), path);
     }
@@ -329,7 +329,7 @@ std::optional<fs::path> SongIndex::find_song_by_title(const std::string& title, 
         if (indexed_title.contains(norm_title) || norm_title.contains(indexed_title)) {
 
             // Safety: Don't match tiny fragments like "a" or "the", on either side
-            if (std::min(norm_title.length(), indexed_title.length()) < 3 && indexed_title != norm_title) {
+            if (std::min(norm_title.length(), indexed_title.length()) < 4 && indexed_title != norm_title) {
                 continue;
             }
 

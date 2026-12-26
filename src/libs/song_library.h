@@ -7,7 +7,9 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -42,7 +44,7 @@ public:
 private:
     friend class SongLibrary;
     void build_title_index();
-    std::map<std::pair<std::string, std::string>, std::filesystem::path> song_files;
+    std::set<std::tuple<std::string, std::string, std::filesystem::path>> song_files;
     std::unordered_map<std::string, std::string> song_search_text;
     std::map<std::string, std::array<int, 5>> song_levels;
     std::unordered_map<std::string, std::filesystem::path> title_subtitle_index;
