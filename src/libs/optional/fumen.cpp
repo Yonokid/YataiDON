@@ -1,6 +1,7 @@
 #include "fumen.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <fstream>
 
@@ -202,7 +203,7 @@ static void swap_note(FumenNoteBase& n) {
     swap32(&n.type, 3);
     swap16(&n.initial_score_value);
     swap16(&n.score_diff_times4);
-    swap32(&n.unknown2, 1);
+    n.unknown2 = std::rotl(bswap32(n.unknown2), 16);
     swap32(&n.length, 1);
 }
 
