@@ -896,8 +896,18 @@ std::optional<Screens> EntryScreen::handle_input() {
         }
     } else if (state == EntryState::SELECT_COSTUME) {
         for (auto& player : players) {
-            if (player) {
+            if (!player) {
+                continue;
+            }
+            if (player->costume_menu) {
                 player->handle_input();
+                continue;
+            }
+            // The boards are not drawn now: drop the kats, a don opens this player's own costume menu
+            menu_left_pressed(player->player_num);
+            menu_right_pressed(player->player_num);
+            if (menu_confirm_pressed(player->player_num) && box_manager->is_costume_box()) {
+                player->confirm();
             }
         }
     } else if (state == EntryState::SELECT_MODE) {
