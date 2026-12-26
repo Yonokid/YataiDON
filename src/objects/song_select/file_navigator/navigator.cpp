@@ -736,15 +736,19 @@ void Navigator::flush_pending_boxes() {
         return;
     }
 
+    constexpr double APPLY_MS = 4.0;
+    const double started_ms = get_current_ms();
     size_t budget = synchronous_load ? std::numeric_limits<size_t>::max() : 16;
-
-    auto terminal = load_results.apply(budget, score_revision, [&](PreparedEntry entry) {
-        try {
-            apply_entry(std::move(entry), inline_state.has_value());
-        } catch (const std::exception& e) {
-            spdlog::warn("Skipping prepared entry: {}", e.what());
-        }
-    });
+    std::optional<LoadResult> terminal;
+    do {
+        terminal = load_results.apply(budget, score_revision, [&](PreparedEntry entry) {
+            try {
+                apply_entry(std::move(entry), inline_state.has_value());
+            } catch (const std::exception& e) {
+                spdlog::warn("Skipping prepared entry: {}", e.what());
+            }
+        });
+    } while (!terminal && !load_results.empty() && get_current_ms() - started_ms < APPLY_MS);
 
     if (terminal) {
         if (terminal->status == LoadResult::Status::FAILED) {

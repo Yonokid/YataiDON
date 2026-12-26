@@ -127,6 +127,7 @@ class NavigationResults {
 public:
     void reset(uint64_t id);
     void append(std::deque<LoadResult> results);
+    bool empty() const { return pending.empty(); }
 
     std::optional<LoadResult> apply(size_t budget, uint64_t score_revision,
                                     const std::function<void(PreparedEntry)>& apply_entry);
