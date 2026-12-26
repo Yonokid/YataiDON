@@ -67,6 +67,7 @@ void EntryScreen::on_screen_start() {
         global_data.credit.songs_played = 0;
         global_data.credit.songs[0] = global_data.credit.songs[1] = 0;
         network.reset_don_points();
+        global_data.battle_skills.clear();
         global_data.first_login_player = PlayerNum::P1;
     }
 

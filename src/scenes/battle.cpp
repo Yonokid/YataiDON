@@ -37,8 +37,18 @@ static BattleStatus load_battle_status() {
     battle.moves = status.answered ? status.moves : 1;
     battle.hacchake = status.orb_rewards > 0;
     battle.orbs = status.orb_cost > 0;
-    if (status.answered && global_data.battle_skills.empty()) {
-        global_data.battle_skills = status.skills;
+    auto& slots = global_data.battle_skills;
+    if (status.answered && slots.empty()) {
+        slots = status.skills;
+    }
+    if (slots.size() != BATTLE_SKILL_SLOTS) {
+        slots = {BATTLE_MOVE_UNLOCKS[0], BATTLE_MOVE_NONE, BATTLE_MOVE_NONE};
+    }
+    const std::vector<int> items = battle_slot_items(battle.moves, battle.hacchake);
+    for (int& move : slots) {
+        if (!std::ranges::contains(items, move)) {
+            move = BATTLE_MOVE_NONE;
+        }
     }
     return status;
 }
