@@ -152,7 +152,10 @@ void SongSelectScreen::select_song(SongBox* song) {
 }
 
 void SongSelectScreen::start_song_download(const fs::path& song) {
-    song_download = std::async(std::launch::async, online_songs::fetch_song, song);
+    song_download = std::async(std::launch::async, [song] {
+        std::error_code ec;
+        return online_songs::fetch_song(song) && fs::exists(song, ec);
+    });
 }
 
 bool SongSelectScreen::song_download_pending() const {
@@ -160,8 +163,8 @@ bool SongSelectScreen::song_download_pending() const {
 }
 
 std::optional<Screens> SongSelectScreen::on_download_failed() {
-    spdlog::error("Song download failed, not starting");
-    notify("Song download failed");
+    spdlog::error("Song download failed or chart missing, not starting");
+    notify("Song could not be loaded");
     game_transition.reset();
     navigator.exit_diff_select();
     state = SongSelectState::BROWSING;
