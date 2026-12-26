@@ -1230,12 +1230,12 @@ void Player::on_drumroll_hit(DrumType drum_type, double current_ms) {
 
 void Player::on_balloon_start() {
     balloon_idle = true; // should not set animation DON_BALLOON_NOBEAT here
-    balloon_popped = false;
 }
 
 void Player::on_balloon_hit(const Note& balloon, double current_ms, bool popped) {
-    if (!balloon_counter.has_value()) {
+    if (!balloon_counter.has_value() || balloon_counter->has_popped()) {
         balloon_counter = BalloonCounter(balloon.count.value(), is_2p);
+        balloon_popped = false;
     }
     if (balloon_idle) {
         balloon_idle = false;
@@ -1346,10 +1346,6 @@ void Player::balloon_counter_manager(double current_ms) {
     if (balloon_counter.has_value()) {
         balloon_counter->update(current_ms, curr_balloon_count);
         if (balloon_counter->is_finished()) {
-            if (score_method == ScoreMethod::GEN3) {
-                score += 5000;
-                score_counter.add_popup(5000);
-            }
             balloon_counter.reset();
         }
         if (!balloon_popped && balloon_counter.has_value() && balloon_counter->has_popped()) {

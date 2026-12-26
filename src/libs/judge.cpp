@@ -582,6 +582,10 @@ void JudgeCore::check_balloon(double current_ms, DrumType drum_type, const Note&
     const bool popped = curr_balloon_count == balloon.count.value();
     on_balloon_hit(balloon, current_ms, popped);
     if (popped) {
+        if (gen3) {
+            score += 5000;
+            on_score_popup(5000, false);
+        }
         is_balloon = false;
         note_correct(balloon, current_ms);
         curr_balloon_count = 0;
