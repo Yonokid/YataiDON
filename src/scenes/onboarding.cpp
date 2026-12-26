@@ -192,6 +192,7 @@ bool OnboardingScreen::apply() {
             cfg.paths.skin = before;
             cfg.network.online_play = before_online;
             cfg.general.language = before_language;
+            global_data.skinless = skinless_start = true;
             error = "Could not load the skin. Try again.";
             return false;
         }
