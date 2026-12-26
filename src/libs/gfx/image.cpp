@@ -18,6 +18,7 @@
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_BMP
+#define STBI_WINDOWS_UTF8
 #include <stb_image.h>
 
 #define STB_IMAGE_WRITE_STATIC
@@ -42,7 +43,7 @@ std::vector<unsigned char> load_file_bytes(const char* path) {
     if (platform_read_file(path, data)) {
         return data;
     }
-    FILE* f = std::fopen(path, "rb");
+    FILE* f = stbi__fopen(path, "rb");
     if (!f) {
         spdlog::warn("FILEIO: [{}] Failed to open file", path);
         return data;

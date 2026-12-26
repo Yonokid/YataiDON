@@ -25,6 +25,7 @@
 #include "../../platform/platform.h"
 #include "../../platform/platform_windows.h"
 #include "../asset_cache.h"
+#include "../encoding.h"
 #include "../gfx.h"
 
 namespace {
@@ -245,7 +246,7 @@ void set_working_directory_to_executable() {
 static bool resolve_safe_extract_path(const fs::path& base_dir, const fs::path& canonical_base_dir,
                                       const std::string& entry_name, fs::path& out_file) {
     const fs::path base = base_dir.lexically_normal();
-    out_file = (base / entry_name).lexically_normal();
+    out_file = (base / utf8_from_utf8_or_sjis(entry_name)).lexically_normal();
     const fs::path rel = out_file.lexically_relative(base);
     if (rel.empty() || *rel.begin() == "..") {
         return false;
