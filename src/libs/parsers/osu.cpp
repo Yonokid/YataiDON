@@ -334,6 +334,7 @@ OsuParser::OsuParser(const fs::path& path) : file_path(path) {
 
     // One course entry (difficulty 0 = Easy slot, used for all osu songs)
     metadata.course_data[0] = CourseData{};
+    metadata.course_data[0].is_nameless = true;
 }
 
 NoteList& OsuParser::get_notes() {

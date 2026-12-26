@@ -166,6 +166,7 @@ protected:
     bool gen3;
     int judgeable_note_count = 0;
     int gauge_stars = 10;
+    int gauge_difficulty = 3;
     double chart_end_ms = 0; // last judgeable note, branches included
     std::optional<GaugeCore> judge_gauge;
 

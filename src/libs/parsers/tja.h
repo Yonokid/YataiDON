@@ -257,6 +257,7 @@ struct CourseData {
     double scorediff = 0;
     bool is_branching = false;
     bool papamama = false;
+    bool is_nameless = false; // osu, single fumen file: stored as course 0, judged as Oni
 };
 
 struct TJAMetadata {

@@ -339,6 +339,8 @@ private:
 
     void handle_timeline(double ms_from_start);
 
+    void play_replay_hits(double ms_from_start, double current_ms);
+
     void autoplay_manager(double ms_from_start, double current_ms, std::optional<Background>& background);
 
     float get_position_x(const Note& note, double current_ms);

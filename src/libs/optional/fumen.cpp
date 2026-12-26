@@ -241,6 +241,7 @@ FumenParser::FumenParser(const fs::path& path, int start_delay)
     if (!entry) {
         metadata.title["en"] = path.stem().string();
         metadata.course_data[0] = CourseData{};
+        metadata.course_data[0].is_nameless = true;
         return;
     }
 

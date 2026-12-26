@@ -419,6 +419,9 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
     PlayerSoundScope audio_owner(player_num);
     bg_hook = background.has_value() ? &background.value() : nullptr;
 
+    if (replay_active && !modifiers.auto_play) {
+        play_replay_hits(ms_from_start, current_ms);
+    }
     begin_frame(std::min(ms_from_start, live_through_ms));
     draw_note_manager(ms_from_start);
     combo_display.update(current_ms, combo);
@@ -563,7 +566,7 @@ void Player::update(double ms_from_start, double current_ms, std::optional<Backg
         ending_anim->update(current_ms);
     }
 
-    end_frame(ms_from_start);
+    end_frame(std::min(ms_from_start, live_through_ms));
     if (!tempo_map.points.empty()) {
         chara->set_beat(tempo_map.beat_at(ms_from_start));
     }
@@ -796,7 +799,7 @@ void Player::reset_chart() {
     std::ranges::sort(this->timeline, {}, &TimelineObject::start_time);
 
     last_subdivision = -1;
-    gauge = Gauge(judgeable_note_count, difficulty, gauge_stars, player_num);
+    gauge = Gauge(judgeable_note_count, gauge_difficulty, gauge_stars, player_num);
 }
 
 std::optional<Note> Player::get_first_note() {
@@ -1427,6 +1430,24 @@ void Player::allow_papamama() {
     }
 }
 
+void Player::play_replay_hits(double ms_from_start, double current_ms) {
+    draw_note_manager(ms_from_start);
+    while (replay_cursor < replay_log.size() && replay_log[replay_cursor].first <= ms_from_start) {
+        const double frame_ms = replay_log[replay_cursor].first;
+        begin_frame(frame_ms);
+        for (; replay_cursor < replay_log.size() && replay_log[replay_cursor].first == frame_ms; ++replay_cursor) {
+            const InputLogType type = replay_log[replay_cursor].second;
+            const DrumType drum_type = drum_of(type);
+            const Side side = (type == InputLogType::DON_L || type == InputLogType::KAT_L) ? Side::LEFT : Side::RIGHT;
+            spawn_hit_effects(drum_type, side);
+            audio.play_player_sound(drum_type == DrumType::DON ? don_hitsound : kat_hitsound, player_num,
+                                    VolumePreset::HITSOUND);
+            check_note(frame_ms, drum_type, current_ms);
+        }
+        end_frame(frame_ms);
+    }
+}
+
 void Player::handle_input(double ms_from_start, double current_ms, std::optional<Background>& background) {
     PlayerSoundScope audio_owner(player_num);
     if (modifiers.auto_play) {
@@ -1434,17 +1455,6 @@ void Player::handle_input(double ms_from_start, double current_ms, std::optional
     }
 
     if (replay_active) {
-        while (replay_cursor < replay_log.size() && replay_log[replay_cursor].first <= ms_from_start) {
-            auto [log_ms, log_type] = replay_log[replay_cursor];
-            DrumType drum_type =
-                (log_type == InputLogType::DON_L || log_type == InputLogType::DON_R) ? DrumType::DON : DrumType::KAT;
-            Side side = (log_type == InputLogType::DON_L || log_type == InputLogType::KAT_L) ? Side::LEFT : Side::RIGHT;
-            spawn_hit_effects(drum_type, side);
-            audio.play_player_sound(drum_type == DrumType::DON ? don_hitsound : kat_hitsound, player_num,
-                                    VolumePreset::HITSOUND);
-            check_note(log_ms, drum_type, current_ms);
-            ++replay_cursor;
-        }
         return;
     }
 

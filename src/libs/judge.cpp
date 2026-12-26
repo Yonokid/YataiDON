@@ -252,9 +252,13 @@ void JudgeCore::load_chart(const NoteList& notes, std::deque<NoteList> branch_m_
     }
 
     int stars = course_data.empty() ? 10 : static_cast<int>(course_data[difficulty].level);
+    gauge_difficulty = difficulty;
     if (stars == 0) {
-        difficulty = 3;
+        gauge_difficulty = 3;
         stars = 10;
+        if (course_data[difficulty].is_nameless) {
+            difficulty = 3;
+        }
     }
     int gauge_total_notes = 0;
     for (const Note& note : total_notes.notes) {
@@ -264,7 +268,7 @@ void JudgeCore::load_chart(const NoteList& notes, std::deque<NoteList> branch_m_
     }
     judgeable_note_count = gauge_total_notes;
     gauge_stars = stars;
-    judge_gauge.emplace(gauge_total_notes, difficulty, stars);
+    judge_gauge.emplace(gauge_total_notes, gauge_difficulty, stars);
 
     base_score = 0;
     score_init = 0;
