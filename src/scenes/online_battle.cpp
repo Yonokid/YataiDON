@@ -353,6 +353,7 @@ void OnlineSongSelectScreen::on_screen_start() {
 void OnlineSongSelectScreen::search() {
     online = {};
     fetching_song = false;
+    download_stop.request_stop();
     restart_select_timer(get_current_ms()); // every search gets the full countdown
     search_timed_out = false;
     choosing_since_ms = -1.0;

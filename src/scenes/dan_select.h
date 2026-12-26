@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <sol/sol.hpp>
+#include <stop_token>
 #include <string>
 
 #include "../libs/screen.h"
@@ -21,6 +22,7 @@
 class DanSelectScreen : public Screen {
 public:
     DanSelectScreen() : Screen("dan_select") {}
+    ~DanSelectScreen() override { download_stop.request_stop(); }
 
     void on_screen_start() override;
     Screens on_screen_end(Screens next_screen) override;
@@ -75,6 +77,7 @@ private:
 
     std::optional<Screens> tick_timer(double current_ms);
     std::optional<Screens> start_dan_transition();
+    std::stop_source download_stop;
     std::future<bool> dan_download;
     void start_dan_download();
     void open_confirm(double current_ms);

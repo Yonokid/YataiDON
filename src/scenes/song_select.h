@@ -36,6 +36,7 @@ protected:
     Statistics cached_stats;
     std::stop_source stats_stop;
     std::future<Statistics> stats_future;
+    std::stop_source download_stop;
     std::future<bool> song_download;
 
     Shader shader;
@@ -132,7 +133,10 @@ public:
 
     explicit SongSelectScreen(const std::string& name) : Screen(name) {}
 
-    ~SongSelectScreen() override { stats_stop.request_stop(); }
+    ~SongSelectScreen() override {
+        stats_stop.request_stop();
+        download_stop.request_stop();
+    }
 
     std::span<const std::string> skipped_texture_subsets() const override { return other_mode_folders(); }
     std::span<const std::string> skipped_sound_subsets() const override { return other_mode_folders(); }

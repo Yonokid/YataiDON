@@ -21,7 +21,7 @@ namespace online_songs {
 
     std::optional<std::array<std::string, 5>> chart_hashes(const std::filesystem::path& chart);
 
-    bool fetch_song(const std::filesystem::path& chart);
+    bool fetch_song(const std::filesystem::path& chart, const std::stop_token& stop);
 
     struct Progress {
         std::atomic<size_t> done{0};

@@ -165,10 +165,11 @@ void DanSelectScreen::start_dan_download() {
             songs.push_back(song.song_path);
         }
     }
-    dan_download = std::async(std::launch::async, [songs = std::move(songs)] {
+    download_stop = std::stop_source{};
+    dan_download = std::async(std::launch::async, [songs = std::move(songs), stop = download_stop.get_token()] {
         bool complete = true;
         for (const fs::path& song : songs) {
-            complete &= online_songs::fetch_song(song);
+            complete &= online_songs::fetch_song(song, stop);
         }
         return complete;
     });
@@ -207,6 +208,7 @@ std::optional<Screens> DanSelectScreen::start_dan_transition() {
 }
 
 Screens DanSelectScreen::on_screen_end(Screens next_screen) {
+    download_stop.request_stop();
     dan_navigator.abort_init();
     scene.reset();
     DanBox* current = dan_navigator.get_current();

@@ -153,7 +153,7 @@ namespace online_songs {
             auto worker = [&] {
                 for (size_t i = next++; i < jobs.size() && !stop.stop_requested(); i = next++) {
                     const auto& [rel, blob] = jobs[i];
-                    if (download(m.files_url + url_encode(rel), m.dir / utf8_path(rel))) {
+                    if (download(m.files_url + url_encode(rel), m.dir / utf8_path(rel), stop)) {
                         std::scoped_lock lock(result_mutex);
                         m.local[rel] = blob;
                     } else {
@@ -316,8 +316,11 @@ namespace online_songs {
         return it != m->hashes.end() ? std::optional(it->second) : std::nullopt;
     }
 
-    bool fetch_song(const fs::path& chart) {
+    bool fetch_song(const fs::path& chart, const std::stop_token& stop) {
         std::scoped_lock lock(state().mutex);
+        if (stop.stop_requested()) {
+            return false;
+        }
         auto [m, chart_rel] = find_chart(chart);
         if (!m) {
             return true;
@@ -336,7 +339,7 @@ namespace online_songs {
         }
         spdlog::info("Online songs: downloading {} file(s) for {}", jobs.size(), chart.string());
         notify("Downloading song");
-        return fetch_files(*m, jobs, [] {});
+        return fetch_files(*m, jobs, [] {}, stop) && !stop.stop_requested();
     }
 
     std::string title(const fs::path& mirror) {
