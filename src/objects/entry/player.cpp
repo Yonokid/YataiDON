@@ -113,6 +113,11 @@ void EntryPlayer::open_costume_menu() {
     const bool bonus = !collabo_bonus_seen && std::ranges::find(campaigns, "mario") != campaigns.end();
     collabo_bonus_seen = collabo_bonus_seen || bonus;
     costume_menu.emplace(player_num, bonus);
+    if (bonus) {
+        for (const int cos : MARIO_COSTUMES) {
+            network.unlock_campaign_costume(get_player_id(player_num), cos);
+        }
+    }
     audio.play_player_sound("mode_costume", player_num, VolumePreset::VOICE);
     chara->set_anim(AnimIndex::DON_ENTRY1P_COSCH_IN);
     preset_seq_applied = 0;

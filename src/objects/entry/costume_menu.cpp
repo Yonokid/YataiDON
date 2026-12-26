@@ -140,6 +140,10 @@ void CostumeMenu::load_visible_icons() {
 const OwnedCosmetics& CostumeMenu::owned() {
     if (!owned_cosmetics) {
         owned_cosmetics = network.fetch_owned_cosmetics(get_player_id(player_num));
+        // the unlock is still queued when this is read
+        if (collabo_bonus && owned_cosmetics->account) {
+            owned_cosmetics->costume.insert(MARIO_COSTUMES.begin(), MARIO_COSTUMES.end());
+        }
     }
     return *owned_cosmetics;
 }

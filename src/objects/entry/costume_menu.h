@@ -16,6 +16,8 @@ enum class CostumePickStage {
     BODY
 };
 
+inline constexpr std::array MARIO_COSTUMES = {81, 82};
+
 class CostumeMenu : public LuaScript {
 public:
     PlayerNum player_num;
