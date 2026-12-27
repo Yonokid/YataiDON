@@ -1521,6 +1521,7 @@ void Player::draw_bar(double current_ms, float y, const Note& bar) {
 }
 
 void Player::draw_drumroll(double current_ms, float y, const Note& head, int current_eighth, bool moji_pass) {
+    const double y_ms = current_ms; // #SUDDEN only holds a note still horizontally
     if (head.sudden_appear_ms.has_value() && head.sudden_moving_ms.has_value()) {
         double appear_ms = head.hit_ms - head.sudden_appear_ms.value();
         double moving_start_ms = head.hit_ms - head.sudden_moving_ms.value();
@@ -1544,10 +1545,10 @@ void Player::draw_drumroll(double current_ms, float y, const Note& head, int cur
     float length = end_position - start_position;
     const auto color_channel = static_cast<unsigned char>(head.color.value());
     Color color = Color{255, color_channel, color_channel, 255};
-    float y_pos = y + tex.get_skin_config(SC::GAME_NOTES)->y + get_position_y(head, current_ms) + judge_y;
+    float y_pos = y + tex.get_skin_config(SC::GAME_NOTES)->y + get_position_y(head, y_ms) + judge_y;
     start_position += judge_x;
     end_position += judge_x;
-    float moji_y = y + tex.get_skin_config(SC::GAME_MOJI)->y + get_position_y(head, current_ms) + judge_y;
+    float moji_y = y + tex.get_skin_config(SC::GAME_MOJI)->y + get_position_y(head, y_ms) + judge_y;
     if (moji_pass) {
         tex.draw_texture(t_moji_drumroll_mid, {.x = start_position, .y = moji_y, .x2 = length});
         tex.draw_texture(t_moji, {.frame = head.moji, .x = start_position - (t_moji->width / 2.0f), .y = moji_y});
@@ -1574,6 +1575,7 @@ void Player::draw_drumroll(double current_ms, float y, const Note& head, int cur
 
 void Player::draw_balloon(double current_ms, float y, const Note& head, int current_eighth, bool moji_pass) {
     float offset = tex.get_skin_config(SC::GAME_BALLOON_OFFSET)->x;
+    const double y_ms = current_ms;
     if (head.sudden_appear_ms.has_value() && head.sudden_moving_ms.has_value()) {
         double appear_ms = head.hit_ms - head.sudden_appear_ms.value();
         double moving_start_ms = head.hit_ms - head.sudden_moving_ms.value();
@@ -1594,8 +1596,8 @@ void Player::draw_balloon(double current_ms, float y, const Note& head, int curr
     auto& tail = *it;
     float end_position = get_position_x(tail, current_ms);
     float pause_position = JudgePos::X + judge_x;
-    float y_pos = y + tex.get_skin_config(SC::GAME_NOTES)->y + get_position_y(head, current_ms) + judge_y;
-    float moji_y = y + tex.get_skin_config(SC::GAME_MOJI)->y + get_position_y(head, current_ms) + judge_y;
+    float y_pos = y + tex.get_skin_config(SC::GAME_NOTES)->y + get_position_y(head, y_ms) + judge_y;
+    float moji_y = y + tex.get_skin_config(SC::GAME_MOJI)->y + get_position_y(head, y_ms) + judge_y;
     start_position += judge_x;
     end_position += judge_x;
     float position;
@@ -1762,9 +1764,8 @@ void Player::draw_notes(double current_ms, float y) {
         return note.type == NoteType::TAIL;
     };
 
-    // nullopt = note not visible yet (sudden command); otherwise screen position
     auto note_position = [&](const Note& note) -> std::optional<std::pair<float, float>> {
-        float x_position, y_position;
+        float x_position;
         if (note.sudden_appear_ms.has_value() && note.sudden_moving_ms.has_value()) {
             double appear_ms = note.hit_ms - note.sudden_appear_ms.value();
             double moving_start_ms = note.hit_ms - note.sudden_moving_ms.value();
@@ -1776,11 +1777,10 @@ void Player::draw_notes(double current_ms, float y) {
             double effective_ms = (current_ms < moving_start_ms) ? moving_start_ms : current_ms;
 
             x_position = get_position_x(note, effective_ms);
-            y_position = get_position_y(note, effective_ms);
         } else {
             x_position = get_position_x(note, current_ms);
-            y_position = get_position_y(note, current_ms);
         }
+        const float y_position = get_position_y(note, current_ms);
         return std::make_pair(x_position + judge_x, y_position + judge_y + y);
     };
 

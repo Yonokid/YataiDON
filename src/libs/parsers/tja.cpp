@@ -1355,14 +1355,14 @@ void TJAParser::handle_SUDDEN(const std::string& value, ParserState& state) {
     if (parts.size() >= 2) {
         double appear_duration, moving_duration;
         try {
-            appear_duration = std::stof(parts[0]);
-            moving_duration = std::stof(parts[1]);
+            appear_duration = std::stod(parts[0]);
+            moving_duration = std::stod(parts[1]);
         } catch (const std::exception&) {
             spdlog::warn("Invalid #SUDDEN values in {}", file_path.string());
             return;
         }
-        state.sudden_appear = appear_duration * 1000;
-        state.sudden_moving = moving_duration * 1000;
+        state.sudden_appear = std::trunc(appear_duration * 1000);
+        state.sudden_moving = std::trunc(moving_duration * 1000);
 
         if (state.sudden_appear == 0) {
             state.sudden_appear = std::numeric_limits<float>::infinity();

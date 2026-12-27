@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <limits>
 #include <ranges>
 #include <spdlog/spdlog.h>
 #include <sstream>
@@ -22,31 +21,23 @@ void compute_load_time(Note& note, ScrollType scroll_type, const TempoMap& tempo
     }
     float normal_travel_ms = (travel_distance + note_half_w) / base_pixels_per_ms;
 
-    if (!note.sudden_appear_ms.has_value() || !note.sudden_moving_ms.has_value() ||
-        note.sudden_appear_ms.value() == std::numeric_limits<float>::infinity()) {
-        if (scroll_type != ScrollType::NMSCROLL) {
-            double px_per_beat = (horizontal ? note.scroll_x : std::abs(note.scroll_y)) * travel_distance / 4;
-            double left = horizontal ? -(Lane::JUDGE_X + note_half_w) : -(travel_distance + note_half_w);
-            double right = travel_distance + note_half_w;
-            double beat = tempo_map.beat_at(note.hit_ms);
-            double lo = beat - right / px_per_beat, hi = beat - left / px_per_beat;
-            auto [first, last] = tempo_map.ms_within(std::min(lo, hi), std::max(lo, hi));
-            note.load_ms = std::min(first, note.hit_ms);
-            note.unload_ms = std::max(last, note.hit_ms);
-            return;
-        }
+    if (scroll_type != ScrollType::NMSCROLL) {
+        double px_per_beat = (horizontal ? note.scroll_x : std::abs(note.scroll_y)) * travel_distance / 4;
+        double left = horizontal ? -(Lane::JUDGE_X + note_half_w) : -(travel_distance + note_half_w);
+        double right = travel_distance + note_half_w;
+        double beat = tempo_map.beat_at(note.hit_ms);
+        double lo = beat - right / px_per_beat, hi = beat - left / px_per_beat;
+        auto [first, last] = tempo_map.ms_within(std::min(lo, hi), std::max(lo, hi));
+        note.load_ms = std::min(first, note.hit_ms);
+        note.unload_ms = std::max(last, note.hit_ms);
+    } else {
         note.load_ms = note.hit_ms - normal_travel_ms;
         note.unload_ms = note.hit_ms + normal_travel_ms;
-        return;
     }
-    note.load_ms = note.hit_ms - note.sudden_appear_ms.value();
-    float movement_duration = note.sudden_moving_ms.value();
-    if (movement_duration <= 0) {
-        movement_duration = normal_travel_ms;
+
+    if (note.sudden_appear_ms.has_value() && std::isfinite(note.sudden_appear_ms.value())) {
+        note.load_ms = note.hit_ms - note.sudden_appear_ms.value();
     }
-    float sudden_pixels_per_ms = travel_distance / movement_duration;
-    float unload_offset = travel_distance / sudden_pixels_per_ms;
-    note.unload_ms = note.hit_ms + unload_offset;
 }
 
 bool note_unplayable(const Note& note, ScrollType scroll_type, std::optional<double> audio_end_ms) {
