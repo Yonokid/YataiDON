@@ -616,7 +616,10 @@ void GameScreen::resync_song(double current_ms) {
     double audio_ms = audio.get_sound_time_played(*song_music) * 1000.0f;
     double audio_ms_adjusted = audio_ms + audio_start_ms();
 
-    clock.synchronize(current_ms, audio_ms_adjusted, [] { return get_monitor_refresh_rate(); });
+    clock.synchronize(current_ms, audio_ms_adjusted, [] {
+        const bool synced = global_data.config->video.vsync || platform_always_vsynced();
+        return synced ? get_monitor_refresh_rate() : 0;
+    });
 }
 
 void GameScreen::init_skip() {

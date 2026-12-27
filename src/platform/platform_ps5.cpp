@@ -27,6 +27,10 @@ bool platform_present_paces_frames() {
     return false;
 }
 
+bool platform_always_vsynced() {
+    return true;
+}
+
 TextureUploadBudget platform_texture_upload_budget() {
     return {SIZE_MAX, 32u << 20, false};
 }

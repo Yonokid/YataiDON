@@ -119,9 +119,7 @@ if(YATAIDON_GFX_BACKEND STREQUAL "raylib")
     target_include_directories(raylib PUBLIC "${CMAKE_SOURCE_DIR}/platform/ios/compat")
     target_link_libraries(raylib PUBLIC "-framework OpenGLES")
   endif()
-  # A ring of vertex buffers: with raylib's single set the driver has to wait for the GPU at each flush.
-  # 32 sets of 1024 quads take 5.5 MB; a larger batch is split.
-  target_compile_definitions(raylib PRIVATE RL_DEFAULT_BATCH_BUFFERS=32 RL_DEFAULT_BATCH_BUFFER_ELEMENTS=1024)
+  target_compile_definitions(raylib PRIVATE RL_DEFAULT_BATCH_BUFFERS=64 RL_DEFAULT_BATCH_BUFFER_ELEMENTS=1024)
 else()
   FetchContent_Declare(
     raylib

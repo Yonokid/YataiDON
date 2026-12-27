@@ -921,7 +921,9 @@ static int game_main(int argc, char* argv[]) {
 #endif
     skin_updater.shutdown();
     game_updater.shutdown();
+#ifndef YATAIDON_INPUT_THREAD
     shutdown_sdl_joysticks();
+#endif
     delete g_loop;
     g_loop = nullptr;
     get_song_library_loader().stop();

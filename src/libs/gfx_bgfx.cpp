@@ -47,6 +47,15 @@ namespace {
     std::string renderer_preference = "auto";
     uint32_t reset_flags = BGFX_RESET_NONE;
 
+    uint8_t max_frame_latency() {
+#if defined(__APPLE__) && !defined(YATAIDON_PLATFORM_IOS)
+        if (reset_flags & BGFX_RESET_VSYNC) {
+            return 2;
+        }
+#endif
+        return 0; // bgfx's default
+    }
+
     // frame / pass state
     bool frame_open = false;
     bgfx::ViewId next_view = 0;
@@ -222,6 +231,7 @@ namespace {
         native_handles(sc.nwh, sc.ndt, type);
         sc.width = static_cast<uint32_t>(w);
         sc.height = static_cast<uint32_t>(h);
+        sc.maxFrameLatency = max_frame_latency();
         bgfx::reset(reset_flags, &sc);
     }
 
@@ -425,6 +435,7 @@ void init_window(int width, int height, const char* title) {
     init.swapChain.height = static_cast<uint32_t>(h);
     reset_flags = (window_flags & window_flag::VSYNC) ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
     init.reset = reset_flags;
+    init.swapChain.maxFrameLatency = max_frame_latency();
     init.callback = &callback;
     parse_shot_env();
     bool started = false;

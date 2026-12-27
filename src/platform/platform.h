@@ -57,6 +57,9 @@ int platform_apply_target_fps(int fps);
 
 bool platform_present_paces_frames();
 
+// True where frames follow the display even with video.vsync off.
+bool platform_always_vsynced();
+
 // Texture uploads are split into chunk_bytes pieces and flushed to the GPU once flush_bytes are
 // queued. flush_after_draws also flushes after the frame has draws, dropping that frame.
 struct TextureUploadBudget {

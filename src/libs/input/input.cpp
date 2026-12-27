@@ -1175,6 +1175,7 @@ void input_polling_thread() {
         poll_keyboard_once();
         std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
+    shutdown_sdl_joysticks();
 }
 
 bool check_key_pressed(int key, float* strength) {
@@ -1209,9 +1210,6 @@ void clear_input_buffers() {
     pressed_keys.clear();
 }
 
-// Caller must join input_polling_thread (which owns refresh_sdl_joysticks())
-// before calling this -- sdl_joysticks is unsynchronized, so concurrent
-// access here would race on the map and use-after-free a closed joystick.
 void shutdown_sdl_joysticks() {
     for (auto& [id, joy] : sdl_joysticks) {
         SDL_CloseJoystick(joy);

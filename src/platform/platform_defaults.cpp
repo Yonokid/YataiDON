@@ -50,6 +50,14 @@ bool platform_present_paces_frames() {
     return false;
 }
 
+bool platform_always_vsynced() {
+#if defined(PLATFORM_ANDROID) || defined(__EMSCRIPTEN__)
+    return true;
+#else
+    return false;
+#endif
+}
+
 TextureUploadBudget platform_texture_upload_budget() {
     return {SIZE_MAX, 32u << 20, false};
 }
@@ -137,7 +145,7 @@ void platform_config_defaults(Config& config) {
 #ifdef PLATFORM_ANDROID
     config.audio.buffer_size = 256;
 #endif
-#ifdef YATAIDON_PLATFORM_IOS
+#ifdef __APPLE__
     config.video.vsync = true;
 #endif
 }
