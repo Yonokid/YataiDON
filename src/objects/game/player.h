@@ -217,9 +217,10 @@ public:
     void draw_offset_bar() const;
     void draw_shared_kusudama() {
         if (kusudama_counter.has_value() && kusudama_partner != nullptr) {
-            kusudama_counter->draw();
+            draw_kusudama();
         }
     }
+    void draw_kusudama();
     void draw_lane_cover(float y);
 
 protected:
@@ -261,7 +262,9 @@ private:
     bool balloon_idle = false;
     bool chara_at_balloon() const;
     bool kusu_anim = false;
-    void end_kusu_anim();
+    bool beside_kusudama = false;
+    void end_kusu_anim(AnimIndex anim = AnimIndex::DON_KUSU1P_FAILURE);
+    std::optional<std::array<float, 3>> kusudama_chara_pos();
     AnimIndex rest_anim() const;
     void on_miss();
     Side autoplay_hit_side{Side::LEFT};

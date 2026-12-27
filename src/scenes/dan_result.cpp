@@ -531,7 +531,7 @@ void DanResultScreen::draw() {
     draw_seq->draw(s);
 
     auto [cx, cy] = tex.chara_xy("dan_result", "result");
-    float cscale = 1.0f;
+    float cscale = tex.chara_scale("dan_result", "result");
     draw_seq->chara_pos(cx, cy, cscale);
     // on the celebration drum the character stands above the overlay art
     if (chara && !celebrating) {

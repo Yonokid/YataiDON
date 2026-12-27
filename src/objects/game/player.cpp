@@ -1244,6 +1244,7 @@ void Player::on_balloon_hit(const Note& balloon, double current_ms, bool popped)
         chara->set_anim(AnimIndex::DON_BALLOON_LOOP);
     }
     last_balloon_hit_ms = current_ms;
+    beside_kusudama = false;
     if (bg_hook) {
         bg_hook->handle_balloon(PlayerNum(is_2p + 1), balloon.count.value() - curr_balloon_count);
     }
@@ -1266,6 +1267,15 @@ void Player::on_kusudama_hit(JudgeCore* owner_judge, int total, double current_m
     }
     if (!owner->kusudama_counter.has_value()) {
         owner->kusudama_counter = KusudamaCounter(total);
+        beside_kusudama = false;
+        if (kusudama_partner) {
+            kusudama_partner->beside_kusudama = false;
+        }
+    }
+    beside_kusudama = true;
+    if (Player* p = kusudama_partner;
+        p && p->is_balloon && !p->other_notes.empty() && p->other_notes.front().type == NoteType::KUSUDAMA) {
+        p->beside_kusudama = true;
     }
     if (bg_hook) {
         bg_hook->handle_kusudama(PlayerNum(is_2p + 1));
@@ -1280,18 +1290,44 @@ void Player::on_kusudama_hit(JudgeCore* owner_judge, int total, double current_m
     }
     if (popped) {
         audio.play_player_sound("kusudama_pop", PlayerNum::ALL, VolumePreset::HITSOUND);
-        owner->end_kusu_anim();
+        owner->end_kusu_anim(kusudama_chara_pos() ? AnimIndex::DON_KUSU1P_SUCCESS01 : AnimIndex::DON_KUSU1P_FAILURE);
     }
 }
 
-void Player::end_kusu_anim() {
+void Player::end_kusu_anim(AnimIndex anim) {
     for (Player* p : {this, kusudama_partner}) {
         if (p && p->kusu_anim) {
             p->kusu_anim = false;
             p->chara->set_anim(p->rest_anim());
-            p->chara->set_anim(AnimIndex::DON_KUSU1P_FAILURE);
+            p->chara->set_anim(anim);
         }
     }
+}
+
+std::optional<std::array<float, 3>> Player::kusudama_chara_pos() {
+    if (!beside_kusudama || stage_chara) {
+        return std::nullopt;
+    }
+    for (Player* p : {this, kusudama_partner}) {
+        if (p && p->kusudama_counter.has_value()) {
+            return p->kusudama_counter->chara_pos(is_2p);
+        }
+    }
+    return std::nullopt;
+}
+
+void Player::draw_kusudama() {
+    kusudama_counter->draw_back();
+    for (Player* p : {this, kusudama_partner}) {
+        if (!p) {
+            continue;
+        }
+        if (const auto pos = p->kusudama_chara_pos()) {
+            p->chara->set_mirror(p->is_2p);
+            p->chara->draw((*pos)[0], (*pos)[1], (*pos)[2]);
+        }
+    }
+    kusudama_counter->draw();
 }
 
 void Player::on_branch_merged(BranchDifficulty chosen, const std::deque<Note>& notes, const NoteList& section) {
@@ -1941,13 +1977,14 @@ bool Player::chara_at_balloon() const {
 }
 
 void Player::draw_lane_cover(float y) {
-    if (!stage_chara && !chara_at_balloon()) {
+    if (!stage_chara && !chara_at_balloon() && !kusudama_chara_pos()) {
+        chara->set_mirror(false); // the kusudama turns the 2P character around
         if (is_2p) {
             auto [cx, cy] = tex.chara_xy("game_p2");
-            chara->draw(cx, y + cy, 1.0f);
+            chara->draw(cx, y + cy, tex.chara_scale("game_p2"));
         } else {
             auto [cx, cy] = tex.chara_xy("game_p1");
-            chara->draw(cx, y + cy, 1.0f);
+            chara->draw(cx, y + cy, tex.chara_scale("game_p1"));
         }
     }
     tex.draw_texture(lane_cover_tex_id, {.y = y});
@@ -2078,7 +2115,7 @@ void Player::draw_overlays(float y) {
             nameplate.draw(nx, y + ny);
         }
     }
-    if (chara_at_balloon()) {
+    if (chara_at_balloon() && !kusudama_chara_pos()) {
         float rig_2p_y = 0.0f;
         if (is_2p) {
             if (const SkinInfo* p2 = tex.get_skin_config(SC::GAME_BALLOON_COUNTER_2P_OFFSET)) {
@@ -2090,7 +2127,7 @@ void Player::draw_overlays(float y) {
             const Chara3DConfig& cfg = tex.chara_3d_config;
             chara->set_rotation(cfg.rot_x, cfg.rot_y, cfg.rot_z);
         }
-        chara->draw(cx, y + cy + rig_2p_y, 1.0f);
+        chara->draw(cx, y + cy + rig_2p_y, tex.chara_scale("game_balloon"));
     }
 
     if (drumroll_counter.has_value()) {
@@ -2103,7 +2140,7 @@ void Player::draw_overlays(float y) {
         papamama_popup->draw();
     }
     if (kusudama_counter.has_value() && kusudama_partner == nullptr) { // shared ones: GameScreen::draw_players
-        kusudama_counter->draw();
+        draw_kusudama();
     }
     // Practice mode draws the lyric itself, after the large drums, so it is not hidden.
     if (!practice_lyric) {

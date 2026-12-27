@@ -75,6 +75,7 @@ struct Chara3DConfig {
     float rot_y = 27.5f;
     float rot_z = 0.0f;
     float game_puchi_scale = 1.0f; // puchi size and offset in the game lanes
+    float ai_stage_scale = 0.5f;   // both characters on the AI battle stage
 };
 
 struct TextureObject : std::enable_shared_from_this<TextureObject> {
@@ -198,10 +199,16 @@ public:
     std::unordered_map<SCO, bool> options;
     Chara3DConfig chara_3d_config;
     std::map<std::string, std::pair<float, float>> chara_positions;
+    std::map<std::string, float> chara_scales;
     std::map<std::string, std::pair<float, float>> nameplate_positions;
 
     std::pair<float, float> chara_xy(const std::string& name, const std::string& fallback = "") const {
         return lookup_xy(chara_positions, name, fallback);
+    }
+
+    float chara_scale(const std::string& name, const std::string& fallback = "") const {
+        auto it = chara_scales.find(chara_positions.contains(name) ? name : fallback);
+        return it == chara_scales.end() ? 1.0f : it->second;
     }
 
     std::pair<float, float> nameplate_xy(const std::string& name, const std::string& fallback = "") const {

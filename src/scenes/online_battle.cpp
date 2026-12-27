@@ -706,10 +706,11 @@ void OnlineSongSelectScreen::select_song(SongBox* song) {
 void OnlineSongSelectScreen::draw_overlays() {
     if (opponent_chara) {
         const bool p1 = global_data.player_num == PlayerNum::P1;
-        auto [nx, ny] = tex.nameplate_xy(p1 ? "song_select_2p" : "song_select_1p");
+        const char* seat = p1 ? "song_select_2p" : "song_select_1p";
+        auto [nx, ny] = tex.nameplate_xy(seat);
         opponent_nameplate->draw(nx, ny);
-        auto [cx, cy] = tex.chara_xy(p1 ? "song_select_2p" : "song_select_1p");
-        opponent_chara->draw(cx, cy);
+        auto [cx, cy] = tex.chara_xy(seat);
+        opponent_chara->draw(cx, cy, tex.chara_scale(seat));
     }
     SongSelectScreen::draw_overlays();
     network_msg.draw();

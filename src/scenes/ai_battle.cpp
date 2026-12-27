@@ -127,9 +127,9 @@ void AISongSelectScreen::select_song(SongBox* song) {
 
 void AISongSelectScreen::draw_overlays() {
     if (ai_chara) {
-        auto [chara_x, chara_y] =
-            tex.chara_xy(global_data.player_num == PlayerNum::P1 ? "song_select_2p" : "song_select_1p");
-        ai_chara->draw(chara_x, chara_y);
+        const char* seat = global_data.player_num == PlayerNum::P1 ? "song_select_2p" : "song_select_1p";
+        auto [chara_x, chara_y] = tex.chara_xy(seat);
+        ai_chara->draw(chara_x, chara_y, tex.chara_scale(seat));
     }
     picker.draw(get_current_ms(), picker.hovered_course(state, *player),
                 dynamic_cast<SongBox*>(navigator.get_current_item()), static_cast<int>(global_data.player_num),

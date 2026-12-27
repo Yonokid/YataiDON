@@ -296,7 +296,7 @@ void ResultPlayer::draw() {
     call(fn_draw, "ResultPlayer:draw");
     auto [cx, cy] = tex.chara_xy("result");
     cy += static_cast<int>(is_2p) * tex.screen_height / 2;
-    float cs = 1.0f;
+    float cs = tex.chara_scale("result");
     if (fn_chara_pos.valid()) {
         auto pos_opt = call_r<sol::table>(fn_chara_pos, "ResultPlayer:chara_pos", cx, cy);
         if (pos_opt) {

@@ -861,12 +861,12 @@ void SongSelectPlayer::draw(SongSelectState state, bool is_half, float diff_fade
         auto [nx, ny] = tex.nameplate_xy("song_select_1p");
         nameplate.draw(nx, ny);
         auto [cx, cy] = tex.chara_xy("song_select_1p");
-        chara->draw(cx, cy + (offset * 0.6f), 1.0f);
+        chara->draw(cx, cy + (offset * 0.6f), tex.chara_scale("song_select_1p"));
     } else {
         auto [nx, ny] = tex.nameplate_xy("song_select_2p");
         nameplate.draw(nx, ny);
         auto [cx, cy] = tex.chara_xy("song_select_2p");
-        chara->draw(cx, cy + (offset * 0.6f), 1.0f);
+        chara->draw(cx, cy + (offset * 0.6f), tex.chara_scale("song_select_2p"));
     }
 
     bool panel_by_lua = false;

@@ -1306,7 +1306,8 @@ void EntryScreen::draw_background() {
 void EntryScreen::draw_side_select(float fade) {
     lua_entry->draw_side_select();
 
-    chara->draw(tex.chara_xy("entry").first, tex.chara_xy("entry").second);
+    auto [cx, cy] = tex.chara_xy("entry");
+    chara->draw(cx, cy, tex.chara_scale("entry"));
     lua_entry->draw_side_select_buttons(side);
     auto [nx, ny] = tex.nameplate_xy("entry");
     nameplate.draw(nx, ny, fade);

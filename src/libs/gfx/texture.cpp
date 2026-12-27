@@ -150,6 +150,7 @@ void TextureWrapper::init(const fs::path& skin_path) {
     options.clear();
     chara_3d_config = Chara3DConfig{};
     chara_positions.clear();
+    chara_scales.clear();
     nameplate_positions.clear();
 
     auto skin_config_file = read_json_file(graphics_path / "skin_config.json");
@@ -168,7 +169,7 @@ void TextureWrapper::init(const fs::path& skin_path) {
     }
 
     // "nameplate": an [x, y] per place the nameplate is drawn, same scaling.
-    // "chara_3d": the model's scale and rotation, plus a [x, y] per place it is drawn ("entry",
+    // "chara_3d": the model's scale and rotation, plus a [x, y, scale = 1] per place it is drawn ("entry",
     // "song_select_1p", ...). Positions are scaled like the other skin_config values.
     auto load_chara = [this](const Value& cfg, float scale) {
         if (cfg.HasMember("nameplate") && cfg["nameplate"].IsObject()) {
@@ -196,6 +197,7 @@ void TextureWrapper::init(const fs::path& skin_path) {
                     {"rot_y", &Chara3DConfig::rot_y},
                     {"rot_z", &Chara3DConfig::rot_z},
                     {"game_puchi_scale", &Chara3DConfig::game_puchi_scale},
+                    {"ai_stage_scale", &Chara3DConfig::ai_stage_scale},
                 };
 
                 const auto field = std::ranges::find(fields, name, &CharaField::name);
@@ -204,6 +206,7 @@ void TextureWrapper::init(const fs::path& skin_path) {
                 }
             } else if (m.value.IsArray() && m.value.Size() >= 2 && m.value[0].IsNumber() && m.value[1].IsNumber()) {
                 chara_positions[name] = {m.value[0].GetFloat() * scale, m.value[1].GetFloat() * scale};
+                chara_scales[name] = m.value.Size() >= 3 && m.value[2].IsNumber() ? m.value[2].GetFloat() : 1.0f;
             }
         }
     };

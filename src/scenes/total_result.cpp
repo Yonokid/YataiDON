@@ -126,7 +126,8 @@ void TotalResultScreen::draw() {
             for (int i = 0; i < 2; i++) {
                 auto [nx, ny] = tex.nameplate_xy(i == 1 ? "total_result_2p" : "total_result");
                 if (charas[i]) {
-                    charas[i]->draw(cx + (i == 1 ? 610.0f * tex.screen_scale : 0.0f), cy); // panels are 610 apart
+                    charas[i]->draw(cx + (i == 1 ? 610.0f * tex.screen_scale : 0.0f), cy, // panels are 610 apart
+                                    tex.chara_scale("total_result"));
                 }
                 if (nameplates[i]) {
                     nameplates[i]->draw(nx, ny, fade);

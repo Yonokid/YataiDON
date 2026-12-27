@@ -244,12 +244,11 @@ void SectionBattleGame::draw() {
     static constexpr float CHARA_Y = 147.0f;
     static constexpr float HUMAN_CHARA_GAP = 101.0f;
     static constexpr float OPPONENT_CHARA_GAP = 50.0f;
-    static constexpr float CHARA_SCALE = 0.5f;
     const float front = overlay->border_x(territory);
     human()->move_stage_chara((front - HUMAN_CHARA_GAP) * tex.screen_scale, CHARA_Y * tex.screen_scale);
     opponent()->move_stage_chara((front + OPPONENT_CHARA_GAP) * tex.screen_scale, CHARA_Y * tex.screen_scale);
-    human()->draw_stage_chara(CHARA_SCALE);
-    opponent()->draw_stage_chara(CHARA_SCALE);
+    human()->draw_stage_chara(tex.chara_3d_config.ai_stage_scale);
+    opponent()->draw_stage_chara(tex.chara_3d_config.ai_stage_scale);
     overlay->draw_clash(ms, territory, opponent_angry());
 
     const int shown_section = std::min(current_section, section_count - 1);
