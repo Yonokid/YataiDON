@@ -131,6 +131,10 @@ bool platform_present_paces_frames() {
     return true;
 }
 
+bool platform_always_vsynced() {
+    return true;
+}
+
 TextureUploadBudget platform_texture_upload_budget() {
     return {4u << 20, 16u << 20, true};
 }
