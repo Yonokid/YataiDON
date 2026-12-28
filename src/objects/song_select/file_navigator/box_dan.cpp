@@ -100,7 +100,7 @@ void DanBox::load_text() {
         } else {
             SongParser sp(entry.song_path);
             title_str = localized_text(sp.metadata.title, lang, LocalizedTextFallback::ENGLISH);
-            sub_str = localized_text(sp.metadata.subtitle, lang, LocalizedTextFallback::NONE);
+            sub_str = localized_text(sp.metadata.subtitle, lang, LocalizedTextFallback::ENGLISH_OR_FIRST);
         }
         const bool masked = entry.hidden && song_idx >= revealed;
         song_masked.push_back(masked);

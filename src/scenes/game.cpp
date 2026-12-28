@@ -152,7 +152,7 @@ void GameScreen::set_session_song_info(PlayerNum player_num) {
     const std::string& lang = global_data.config->general.language;
 
     session.song_title = localized_text(metadata.title, lang, LocalizedTextFallback::ENGLISH_OR_FIRST);
-    session.song_subtitle = localized_text(metadata.subtitle, lang, LocalizedTextFallback::NONE);
+    session.song_subtitle = localized_text(metadata.subtitle, lang, LocalizedTextFallback::ENGLISH_OR_FIRST);
     session.song_subtitle_full_display = metadata.subtitle_full_display;
     const auto course = metadata.course_data.find(session.selected_difficulty);
     session.song_level = course != metadata.course_data.end() ? static_cast<int>(course->second.level) : 0;

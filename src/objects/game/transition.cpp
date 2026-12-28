@@ -3,11 +3,13 @@
 #include <algorithm>
 
 Transition::Transition(const std::string& title, const std::string& subtitle, bool is_second) : is_second(is_second) {
-
-    this->title = std::make_unique<OutlinedText>(title, global_tex.get_skin_config(SC::TRANSITION_TITLE)->font_size,
-                                                 Color::WHITE, Color::BLACK, false, 5);
-    this->subtitle = std::make_unique<OutlinedText>(
-        subtitle, global_tex.get_skin_config(SC::TRANSITION_SUBTITLE)->font_size, Color::WHITE, Color::BLACK, false, 5);
+    auto make_line = [](const std::string& str, const SkinInfo* cfg) {
+        const float outline = cfg->outline >= 0 ? cfg->outline : 5.0f;
+        return std::make_unique<OutlinedText>(str, cfg->font_size, outline > 0 ? Color::WHITE : Color::BLACK,
+                                              Color::BLACK, false, outline);
+    };
+    this->title = make_line(title, global_tex.get_skin_config(SC::TRANSITION_TITLE));
+    this->subtitle = make_line(subtitle, global_tex.get_skin_config(SC::TRANSITION_SUBTITLE));
 
     t_rainbow_text_bg = global_tex.get_texture("rainbow_transition/text_bg");
 

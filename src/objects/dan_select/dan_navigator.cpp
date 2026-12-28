@@ -246,7 +246,7 @@ std::optional<DanSongEntry> DanNavigator::load_song_entry(const rapidjson::Value
         if (titles_out && global_data.config) {
             const std::string& lang = global_data.config->general.language;
             titles_out->first = localized_text(meta->title, lang, LocalizedTextFallback::ENGLISH);
-            titles_out->second = localized_text(meta->subtitle, lang, LocalizedTextFallback::NONE);
+            titles_out->second = localized_text(meta->subtitle, lang, LocalizedTextFallback::ENGLISH_OR_FIRST);
         }
 
         std::string genre_label;

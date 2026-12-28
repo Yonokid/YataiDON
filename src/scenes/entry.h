@@ -125,9 +125,17 @@ private:
     bool register_answered_ = false;
     void finish_login(RemoteLogin remote);
     void finish_slot(int slot, const PlayerData& pd);
-    bool login_pending() const { return pending_login_.valid(); }
+    bool login_pending() const { return pending_login_.valid() || after_msg_; }
     void join_with_card(const std::string& card_hex);
-    void card_login_failed();
+    void card_login_failed(const std::string& msg);
+
+    // Result popup of a login: shown for a while, then `after_msg_` carries on with the entry
+    static constexpr double LOGIN_OK_MS = 2000;
+    static constexpr double LOGIN_ERROR_MS = 3000;
+    double msg_until_ms_ = 0;
+    std::function<void()> after_msg_;
+    void show_login_msg(const std::string& label, double duration_ms);
+    bool login_msg_shown() const { return get_current_ms() < msg_until_ms_; }
 
     std::unique_ptr<NameEntry> name_entry_;
     EntryState name_prev_state_ = EntryState::SELECT_SIDE;

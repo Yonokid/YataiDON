@@ -45,6 +45,8 @@ void EntryScreen::on_screen_start() {
     card_retry_ms_.clear();
     local_login_ = false;
     login_ready_ = false;
+    msg_until_ms_ = 0;
+    after_msg_ = nullptr;
     joining_seat_.reset();
     name_pending_ = -1;
     name_entry_.reset();
@@ -325,7 +327,7 @@ void EntryScreen::finish_login(RemoteLogin remote) {
     after_login_ = nullptr;
     if (!remote.ok) {
         spdlog::warn("Card login failed: the server did not register the card");
-        card_login_failed();
+        card_login_failed("error_reading_ng");
         return;
     }
 
@@ -421,6 +423,21 @@ void EntryScreen::finish_login(RemoteLogin remote) {
         if (remote.user) {
             scores_manager.apply_remote_dans(remote.user->dan_clears, code);
         }
+    }
+
+    if (network_msg.available && (remote.card || !remote.user)) {
+        if (remote.user) {
+            show_login_msg("clear_reading_ok", LOGIN_OK_MS);
+        } else {
+            show_login_msg("error_userdata", LOGIN_ERROR_MS);
+        }
+        then = [this, then = std::move(then)] {
+            if (login_msg_shown()) {
+                after_msg_ = then;
+            } else if (then) {
+                then();
+            }
+        };
     }
 
     const bool fresh = remote.card || !remote.replaced_code.empty() || is_placeholder_code(code);
@@ -528,13 +545,22 @@ void EntryScreen::join_with_card(const std::string& card_hex) {
     login_card_ = card_hex;
     if (!login_slot(card_hex, [this] { on_card_login(); })) {
         spdlog::warn("Card login failed: the server cannot be reached");
-        card_login_failed();
+        card_login_failed("error_disconnect");
     }
 }
 
-void EntryScreen::card_login_failed() {
+void EntryScreen::card_login_failed(const std::string& msg) {
     audio.play_sound("card_error", VolumePreset::SOUND);
-    card_retry_ms_[login_card_] = get_current_ms() + 3000;
+    card_retry_ms_[login_card_] = get_current_ms() + LOGIN_ERROR_MS;
+    show_login_msg(msg, LOGIN_ERROR_MS);
+}
+
+void EntryScreen::show_login_msg(const std::string& label, double duration_ms) {
+    if (!network_msg.available) {
+        return;
+    }
+    network_msg.show(label);
+    msg_until_ms_ = get_current_ms() + duration_ms;
 }
 
 void EntryScreen::on_card_login() {
@@ -610,7 +636,9 @@ Screens EntryScreen::on_screen_end(Screens next_screen) {
         static std::vector<std::future<RemoteLogin>> abandoned;
         abandoned.push_back(std::move(pending_login_));
         after_login_ = nullptr;
+        after_msg_ = nullptr;
     }
+    network_msg.hide();
 
     // Clean up card reader
 #ifdef CARD_READER_ENABLED
@@ -768,7 +796,7 @@ void EntryScreen::handle_touch() {
 }
 
 std::optional<Screens> EntryScreen::handle_input() {
-    if (login_pending() || network.probing()) {
+    if (login_pending() || login_msg_shown() || network.probing()) {
         take_touch_pointer();
         return std::nullopt;
     }
@@ -951,7 +979,7 @@ std::optional<Screens> EntryScreen::update() {
     }
     double current_time = get_current_ms();
 
-    if (login_pending() && pending_login_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    if (pending_login_.valid() && pending_login_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         finish_login(pending_login_.get());
     }
 
@@ -987,25 +1015,26 @@ std::optional<Screens> EntryScreen::update() {
         const bool accepts_card =
             !login_ready_ && !login_pending() && !network.probing() && state != EntryState::SELECT_COSTUME &&
             state != EntryState::NAME_ENTRY && state != EntryState::CAMPAIGN && state != EntryState::BNCOIN &&
-            state != EntryState::PRACTICE_HELP && state != EntryState::ENTRY_INFO && state != EntryState::ACCESS_CODE &&
-            !(seat_joined(PlayerNum::P1) && seat_joined(PlayerNum::P2));
+            state != EntryState::PRACTICE_HELP && state != EntryState::ENTRY_INFO && state != EntryState::ACCESS_CODE;
         card_reader_->set_accepting_cards(accepts_card);
 
-        if (auto event = card_reader_->take_event(); accepts_card && event) {
+        if (auto event = card_reader_->take_event(); accepts_card && event && !login_msg_shown()) {
             const auto& card_id = event->card.card_id;
             if (const auto it = card_retry_ms_.find(card_id);
                 it != card_retry_ms_.end() && current_time >= it->second) {
                 card_retry_ms_.erase(it);
                 std::erase(used_cards_, card_id);
             }
-            if (!std::ranges::contains(used_cards_, card_id)) {
+            const bool used = std::ranges::contains(used_cards_, card_id);
+            if (used || (seat_joined(PlayerNum::P1) && seat_joined(PlayerNum::P2))) {
+                audio.play_sound("card_error", VolumePreset::SOUND);
+                show_login_msg(used ? "error_cannot_assign" : "error_assign_limit", LOGIN_ERROR_MS);
+            } else {
                 used_cards_.push_back(card_id);
                 card_reader_->set_accepting_cards(false);
                 card_reader_->set_led_color(0, 255, 0);
                 audio.play_sound("card_read", VolumePreset::SOUND);
                 join_with_card(card_id);
-            } else {
-                audio.play_sound("card_error", VolumePreset::SOUND);
             }
         }
     }
@@ -1016,10 +1045,13 @@ std::optional<Screens> EntryScreen::update() {
                   kinotake_indicator.refresh();
     kinotake_indicator.update(current_time);
     network_msg.update(current_time);
-    if (login_pending() || network.probing()) {
+    if (pending_login_.valid() || network.probing()) {
         network_msg.show("clear_reading");
-    } else {
+    } else if (!login_msg_shown()) {
         network_msg.hide();
+        if (after_msg_) {
+            std::exchange(after_msg_, nullptr)();
+        }
     }
     entry_overlay.update(current_time);
     lua_entry->update(current_time);
