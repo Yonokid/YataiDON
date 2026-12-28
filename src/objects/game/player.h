@@ -3,6 +3,7 @@
 #include <array>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -74,6 +75,12 @@ public:
     bool linked(const Note& note) const {
         return note.partner && kusudama_partner && kusudama_partner->partner_times.contains(std::llround(note.hit_ms));
     }
+
+    // Priority-based animation system
+    enum class AnimState {
+        DEFAULT,  // Priority 1: DON_MISS, DON_MISS6, DON_NORMAL, DON_SABI
+        ON_DEMAND // Priority 2-3: Combo, gauge, balloon, etc.
+    };
 
     struct SynchroArt {
         TextureObject* glow;
@@ -230,6 +237,22 @@ protected:
     bool show_lane_name = true;         // auto icon / nameplate
     bool show_lane_badges = true;       // player icon (1P/2P) / modifier badges
     bool ai_lane = false;               // use_ai_lane
+
+    struct AnimationEntry {
+        AnimIndex index;
+        AnimState state;
+        int priority; // higher = more important
+    };
+
+    std::optional<AnimationEntry> default_state_anim;
+    std::optional<AnimationEntry> on_demand_state_anim;
+
+    // Apply animation with proper state management (use instead of chara->set_anim directly)
+    // State and priority are looked up from ANIM_PRIORITY_TABLE in player.cpp
+    void apply_anim(AnimIndex idx);
+    void update_resolved_animation();
+    void on_demand_anim_finished();
+    static std::pair<AnimState, int> lookup_anim_priority(AnimIndex idx);
 
 private:
     bool skipped_run = false;
