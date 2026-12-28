@@ -2197,6 +2197,9 @@ void Player::draw_overlays(float y) {
     if (show_lane_badges) {
         draw_modifiers(y);
     }
+    if (!hide_score_counter) {
+        score_counter.draw_best(y);
+    }
     if (judge_counter.has_value()) {
         judge_counter->draw();
     }

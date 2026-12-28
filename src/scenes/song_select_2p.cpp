@@ -7,6 +7,8 @@ void SongSelect2PScreen::on_screen_start() {
     SongSelectScreen::on_screen_start();
     player_2 = std::make_unique<SongSelectPlayer>(PlayerNum::P2);
     player_2->script = script.get();
+    player->partner = player_2.get();
+    player_2->partner = player.get();
 
     for (auto* p : {player.get(), player_2.get()}) {
         p->solo = false;

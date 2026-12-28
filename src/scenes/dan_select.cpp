@@ -9,6 +9,7 @@
 #include "../libs/input/input.h"
 #include "../libs/network/online_songs.h"
 #include "../libs/notify.h"
+#include "../objects/song_select/player.h"
 #include "../objects/song_select/song_select_script.h"
 
 static constexpr double DAN_INTRO_MS = 80.0 * 1000.0 / 60.0;
@@ -48,7 +49,7 @@ void DanSelectScreen::on_screen_start() {
             chara->set_don_colors(chara_default_color_1(global_data.player_num),
                                   chara_default_color_2(global_data.player_num), {249, 240, 225, 255});
         }
-        chara->set_anim(AnimIndex::DON_NORMAL);
+        start_song_select_idle(*chara);
         nameplate = Nameplate(pd ? pd->username : "", pd ? pd->title : "", global_data.player_num, pd ? pd->dan : -1,
                               pd ? pd->gold : false, pd ? pd->rainbow : false, pd ? pd->title_bg : 0);
     }
@@ -152,6 +153,7 @@ std::optional<Screens> DanSelectScreen::tick_timer(double current_ms) {
 }
 
 void DanSelectScreen::start_dan_download() {
+    chara->set_anim(AnimIndex::DON_SELECT1P_OUT);
     std::vector<fs::path> songs;
     if (const DanBox* current = dan_navigator.get_current()) {
         for (const auto& song : current->songs) {
@@ -172,6 +174,8 @@ void DanSelectScreen::open_confirm(double current_ms) {
     audio.play_sound("confirm_box", VolumePreset::SOUND);
     audio.play_sound("dan_confirm", VolumePreset::VOICE);
     confirm_fade->start();
+    chara->set_anim(AnimIndex::DON_BALLOON_LOOP);
+    chara->set_anim(AnimIndex::DON_FULL_COMBO);
     state = SongSelectState::SONG_SELECTED;
     confirm_index = CONFIRM_NO;
     no_locked = false;
@@ -342,6 +346,7 @@ std::optional<Screens> DanSelectScreen::handle_input_selected() {
         return std::nullopt;
     }
     audio.play_sound("cancel", VolumePreset::SOUND);
+    start_song_select_idle(*chara);
     state = SongSelectState::BROWSING;
     return std::nullopt;
 }
@@ -376,6 +381,7 @@ std::optional<Screens> DanSelectScreen::update() {
         }
         spdlog::error("Dan: song download failed, not starting");
         notify("Song download failed");
+        start_song_select_idle(*chara);
         state = SongSelectState::BROWSING;
         select_timer = std::make_unique<Timer>(100, current_ms, [this] { timer_fired = true; });
         return std::nullopt;

@@ -9,12 +9,24 @@
 
 // rolled on song select, used by the game; the match tally is read by the section result board
 static double ai_condition = 0.95;
+static constexpr int AI_BEST_TIER = 4;
+static constexpr double AI_CHEER_WAIT_MS = 2500.0;
+static constexpr double AI_CHEER_MS = 1000.0;
 static AIMatchResult ai_match;
 
 void AISongSelectScreen::play_call_voice() {
     audio.stop_sound("voice_enter");
     const bool kadai = status.answered && status.rank == AI_ASSIGNED_RANK;
     audio.play_sound(kadai ? "ai_select_vo_kadai" : "ai_select_vo_call", VolumePreset::VOICE);
+}
+
+void AISongSelectScreen::start_ai_idle() {
+    start_song_select_idle(*ai_chara);
+    static constexpr std::array MOODS = {AnimIndex::DON_RESULT_PERCIOUS_LOOP, AnimIndex::DON_RESULT_FAILURE_LOOP,
+                                         AnimIndex::DON_RESULT_CLEAR_LOOP, AnimIndex::DON_BALLOON_LOOP,
+                                         AnimIndex::DON_SELECT_LOOP};
+    ai_chara->set_anim(MOODS[ai_condition_tier(ai_condition)]);
+    ai_cheer_ms = get_current_ms() + AI_CHEER_WAIT_MS;
 }
 
 std::span<const std::string> AISongSelectScreen::other_mode_folders() const {
@@ -32,8 +44,8 @@ void AISongSelectScreen::on_screen_start() {
     PlayerData ai_data;
     ai_data.chara_cos_index = AI_COSTUME;
     ai_chara = make_chara_from_player_data(&ai_data, global_data.player_num == PlayerNum::P1);
-    ai_chara->set_anim(AnimIndex::DON_SELECT_LOOP);
     ai_condition = ai_roll_condition();
+    start_ai_idle();
     picker.reset();
     picker.support_menu()->set_status(status);
     if (wants_intro) {
@@ -63,7 +75,13 @@ std::optional<Screens> AISongSelectScreen::update() {
     if (!intro) {
         auto next = SongSelectScreen::update();
         if (ai_chara) {
-            ai_chara->update(get_current_ms());
+            const double now = get_current_ms();
+            if (ai_condition_tier(ai_condition) == AI_BEST_TIER && !player->difficulty_decided() &&
+                now >= ai_cheer_ms) {
+                ai_chara->set_anim(AnimIndex::DON_FULL_COMBO);
+                ai_cheer_ms = now + AI_CHEER_MS + AI_CHEER_WAIT_MS;
+            }
+            ai_chara->update(now);
         }
         return next;
     }
@@ -111,6 +129,7 @@ void AISongSelectScreen::handle_input_selecting() {
 
 std::optional<Screens> AISongSelectScreen::on_download_failed() {
     picker.reset();
+    start_ai_idle();
     return SongSelectScreen::on_download_failed();
 }
 
@@ -119,6 +138,8 @@ void AISongSelectScreen::select_song(SongBox* song) {
         return;
     }
     SongSelectScreen::select_song(song);
+    player->play_motion(AnimIndex::DON_BALLOON_LOOP);
+    ai_chara->set_anim(AnimIndex::DON_BALLOON_LOOP);
     const auto human = static_cast<int>(global_data.player_num);
     global_data.session_data[human].subdiff = picker.subdiff();
     global_data.session_data[human].ai_assigned = song->collection == AI_ASSIGNED_COLLECTION;

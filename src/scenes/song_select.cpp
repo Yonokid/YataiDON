@@ -305,6 +305,14 @@ void SongSelectScreen::handle_input_selecting() {
     player->handle_input_selecting();
 }
 
+void SongSelectScreen::play_sort_motion() {
+    for (SongSelectPlayer* p : {player.get(), second_player()}) {
+        if (p && diff_sort_selector->controlled_by(p->player_num)) {
+            p->play_motion(AnimIndex::DON_FULL_COMBO, false);
+        }
+    }
+}
+
 void SongSelectScreen::handle_input_diff_sorting() {
     if (!diff_sort_selector) {
         return;
@@ -316,6 +324,9 @@ void SongSelectScreen::handle_input_diff_sorting() {
         }
     }
     if (result) {
+        if (result->first != -1) {
+            play_sort_motion();
+        }
         diff_sort_selector.reset();
         state = SongSelectState::BROWSING;
         if (result->first == -1) {
@@ -335,6 +346,7 @@ void SongSelectScreen::apply_sort_window_result() {
     if (!r) {
         return;
     }
+    play_sort_motion();
     diff_sort_selector.reset();
     state = SongSelectState::BROWSING;
     last_diff_sort = {(*r)[0], (*r)[1]};

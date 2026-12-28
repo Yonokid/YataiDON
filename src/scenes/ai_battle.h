@@ -22,7 +22,10 @@ class AISongSelectScreen : public SongSelectScreen {
     AIBattleStatus status;
     bool wants_intro = false;
 
+    double ai_cheer_ms = 0.0;
+
     void play_call_voice();
+    void start_ai_idle();
 
 protected:
     std::span<const std::string> other_mode_folders() const override;

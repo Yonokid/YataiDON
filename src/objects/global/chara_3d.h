@@ -224,6 +224,7 @@ private:
     float bpm = 100;
     double beat = -std::numeric_limits<double>::infinity();
     bool beat_advanced = false;
+    bool natural_speed = false;
     bool mirror = false;
     double last_frame_ms = 0;
 
@@ -305,6 +306,7 @@ public:
     void set_tint(Color color, float amount);
     void set_bpm(float bpm);
     void set_beat(double chart_beat);
+    void set_natural_speed(bool value) { natural_speed = value; }
     void set_anim(AnimIndex idx);
     void set_return_anim(AnimIndex idx) { prev_anim_idx = idx; }
     void set_rotation(float x, float y, float z);

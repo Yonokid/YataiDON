@@ -7,7 +7,7 @@
 // ScoreCounter (game/score_counter.lua) owns the animations and the drawing.
 class ScoreCounter : public LuaScript {
 private:
-    sol::protected_function fn_update, fn_add_popup, fn_draw, fn_set_best;
+    sol::protected_function fn_update, fn_add_popup, fn_draw, fn_set_best, fn_draw_best;
 
 public:
     ScoreCounter(bool is_2p, PlayerNum player_num) {
@@ -18,6 +18,7 @@ public:
         fn_add_popup = lua_object["add_popup"];
         fn_draw = lua_object["draw"];
         fn_set_best = lua_object["set_best"];
+        fn_draw_best = lua_object["draw_best"];
     }
 
     // `limited`: skip the popup if too many are already showing
@@ -30,4 +31,10 @@ public:
         }
     }
     void draw(float y) { call(fn_draw, "ScoreCounter:draw", y); }
+    // the best score popup, above the lane's badges
+    void draw_best(float y) {
+        if (fn_draw_best.valid()) {
+            call(fn_draw_best, "ScoreCounter:draw_best", y);
+        }
+    }
 };

@@ -1101,7 +1101,7 @@ void Chara3D::update(double current_ms) {
         if (bpm > 0.0f && kf > 0 && !holding) {
             double ms_per_beat = 60000.0 / bpm;
             const int base = base_anim(anim_index);
-            const bool beat_synced = base < EXTRA_START || kf <= 2;
+            const bool beat_synced = (base < EXTRA_START && !natural_speed) || kf <= 2;
             if (!beat_synced) {
                 ms_per_beat = (kf - 1) * 1000.0 / 60.0;
             } else if (base == static_cast<int>(AnimIndex::DON_NORMAL)) {
@@ -1110,14 +1110,10 @@ void Chara3D::update(double current_ms) {
                 ms_per_beat *= 2;
             } else if (base == static_cast<int>(AnimIndex::DON_SABI)) {
                 ms_per_beat *= 8;
-            }
-            if (base == static_cast<int>(AnimIndex::DON_ENTRY_LOOP)) {
+            } else if (base == static_cast<int>(AnimIndex::DON_ENTRY_LOOP) ||
+                       base == static_cast<int>(AnimIndex::DON_SELECT_LOOP)) {
                 ms_per_beat /= 1.20;
-            }
-            if (base == static_cast<int>(AnimIndex::DON_SELECT_LOOP)) {
-                ms_per_beat /= 1.20;
-            }
-            if (base == static_cast<int>(AnimIndex::DON_BALLOON_LOOP)) {
+            } else if (base == static_cast<int>(AnimIndex::DON_BALLOON_LOOP)) {
                 ms_per_beat /= 2;
             }
             const int loop_frames = kf - 1;

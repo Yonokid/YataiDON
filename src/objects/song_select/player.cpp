@@ -48,8 +48,7 @@ SongSelectPlayer::SongSelectPlayer(PlayerNum player_num) : player_num(player_num
         chara->set_don_colors(chara_default_color_1(player_num), chara_default_color_2(player_num),
                               {249, 240, 225, 255});
     }
-    chara->set_anim(AnimIndex::DON_SELECT_LOOP);
-    chara->set_anim(AnimIndex::DON_SELECT1P_GIN);
+    start_song_select_idle(*chara);
 
     diff_selector_move_1 = tex.require_animation<MoveAnimation>(26, true);
     diff_selector_move_2 = tex.require_animation<MoveAnimation>(27, true);
@@ -212,7 +211,30 @@ void SongSelectPlayer::init_diff_cursor() {
     }
 }
 
+void start_song_select_idle(Chara3D& chara) {
+    chara.set_natural_speed(true);
+    chara.set_anim(AnimIndex::DON_RESULT_CLEAR_LOOP);
+}
+
+void SongSelectPlayer::play_motion(AnimIndex anim, bool both) {
+    chara->set_anim(anim);
+    if (both && partner) {
+        partner->chara->set_anim(anim);
+    }
+}
+
+void SongSelectPlayer::play_course_motion() {
+    if (partner && !partner->voice_played) {
+        chara->set_anim(AnimIndex::DON_ENTRY1P_SELECT_LOOP);
+    } else {
+        play_motion(AnimIndex::DON_SELECT1P_OUT);
+    }
+}
+
 void SongSelectPlayer::reset_selection() {
+    if (voice_played) {
+        start_song_select_idle(*chara);
+    }
     is_ready = false;
     selected_song = false;
     voice_played = false;
@@ -279,6 +301,7 @@ SongSelectState SongSelectPlayer::select_song() {
         init_diff_cursor();
         selected_diff_bounce->start();
         selected_diff_fadein->start();
+        play_motion(AnimIndex::DON_FULL_COMBO);
         return SongSelectState::SONG_SELECTED;
     }
 
@@ -286,6 +309,9 @@ SongSelectState SongSelectPlayer::select_song() {
         navigator.close_folder();
     } else if (navigator.is_directory(item)) {
         navigator.load_current_directory(item->path);
+    }
+    if (!navigator.diff_sort_ready()) {
+        play_motion(AnimIndex::DON_FULL_COMBO);
     }
     return SongSelectState::BROWSING;
 }
@@ -324,6 +350,7 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
     if (shared_key(SDL_SCANCODE_LCTRL) || (l_kat && current_ms <= last_moved + 50)) {
         audio.play_player_sound("skip", player_num, VolumePreset::SOUND);
         navigator.skip_left();
+        play_motion(AnimIndex::DON_COMBO);
         last_moved = current_ms;
         navigated = true;
     } else if (l_kat || wheel > 0) {
@@ -336,6 +363,7 @@ SongSelectState SongSelectPlayer::handle_input_browsing(double current_ms) {
     if (shared_key(SDL_SCANCODE_RCTRL) || (r_kat && current_ms <= last_moved + 50)) {
         audio.play_player_sound("skip", player_num, VolumePreset::SOUND);
         navigator.skip_right();
+        play_motion(AnimIndex::DON_COMBO);
         last_moved = current_ms;
         navigated = true;
     } else if (r_kat || wheel < 0) {
@@ -595,7 +623,7 @@ void SongSelectPlayer::confirm_on_timeout() {
     audio.play_player_sound("don", player_num, VolumePreset::HITSOUND);
     voice_played = true;
     start_background_diffs();
-    chara->set_anim(AnimIndex::DON_SELECT1P_OUT);
+    play_course_motion();
     if (shared_start_voice.empty()) {
         audio.play_player_sound(own_start_voice(), player_num, VolumePreset::VOICE);
     }
@@ -701,7 +729,7 @@ SongSelectState SongSelectPlayer::handle_input_selecting() {
             } else if (selected_difficulty >= Difficulty::EASY) {
                 voice_played = true;
                 start_background_diffs();
-                chara->set_anim(AnimIndex::DON_SELECT1P_OUT);
+                play_course_motion();
                 if (shared_start_voice.empty()) {
                     audio.play_player_sound(own_start_voice(), player_num, VolumePreset::VOICE);
                 }

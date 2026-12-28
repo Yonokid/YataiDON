@@ -406,7 +406,7 @@ void OnlineSongSelectScreen::show_opponent() {
     opponent_chara = make_chara_from_player_data(&pd, global_data.player_num == PlayerNum::P1);
     opponent_chara->set_don_colors(pd.chara_color_1, pd.chara_color_2, pd.chara_color_3);
     opponent_chara->apply_face(pd.chara_face_index);
-    opponent_chara->set_anim(AnimIndex::DON_SELECT_LOOP);
+    start_song_select_idle(*opponent_chara);
 }
 
 Screens OnlineSongSelectScreen::on_screen_end(Screens next_screen) {

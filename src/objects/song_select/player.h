@@ -54,6 +54,7 @@ public:
     Nameplate nameplate;
 
     SongSelectScript* script = nullptr;
+    SongSelectPlayer* partner = nullptr; // the other seat on the 2P screen
 
     bool option_panel_by_lua = false;
 
@@ -79,6 +80,7 @@ public:
     void confirm_on_timeout();
     bool close_panels_on_timeout();
     void save_open_panels();
+    void play_motion(AnimIndex anim, bool both = true);
     void lock_back();
     bool back_locked = false;
     std::optional<Difficulty> difficulty_at(Vec2 world);
@@ -101,5 +103,8 @@ private:
     void navigate_difficulty_right();
     void apply_ura_mode();
     void start_background_diffs();
+    void play_course_motion();
     void push_modifiers();
 };
+
+void start_song_select_idle(Chara3D& chara);
