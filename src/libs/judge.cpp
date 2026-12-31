@@ -186,6 +186,10 @@ std::deque<Note>* JudgeCore::queue_for(NoteType type) {
         return &kat_notes;
     }
 
+    if (type == NoteType::BOMB) {
+        return &bomb_notes;
+    }
+
     return type == NoteType::BARLINE ? nullptr : &other_notes;
 }
 
@@ -195,6 +199,7 @@ void JudgeCore::load_chart(const NoteList& notes, std::deque<NoteList> branch_m_
     don_notes.clear();
     kat_notes.clear();
     other_notes.clear();
+    bomb_notes.clear();
     chart_end_ms = 0;
     for (const Note& note : notes.notes) {
         if (note_unplayable(note, notes.scroll_type, audio_end_ms)) {
@@ -386,6 +391,7 @@ void JudgeCore::seek_judge(double resume_time) {
     filter(don_notes);
     filter(kat_notes);
     filter(other_notes);
+    filter(bomb_notes);
 }
 
 void JudgeCore::merge_branch_section(const NoteList& branch_section, double current_ms) {
@@ -483,6 +489,11 @@ void JudgeCore::play_note_manager(double current_ms) {
             branch_note_count++;
             on_judgment(missed, Judgments::BAD, std::nullopt);
         }
+    }
+
+    const double bomb_window = (difficulty <= 1) ? Timing::OK_EASY : Timing::OK;
+    while (!bomb_notes.empty() && bomb_notes.front().hit_ms + bomb_window < current_ms) {
+        bomb_notes.pop_front();
     }
 
     if (other_notes.empty()) {
@@ -623,8 +634,34 @@ void JudgeCore::check_kusudama(double current_ms, DrumType drum_type, const Note
     }
 }
 
+// A bomb goes off on either drum, unless a note of the input's colour is at least as close
+bool JudgeCore::check_bomb(double ms_from_start, DrumType drum_type, double window_ms) {
+    if (modifiers.auto_play || bomb_notes.empty()) {
+        return false;
+    }
+    auto distance = [ms_from_start](const Note& note) { return std::abs(note.hit_ms - ms_from_start); };
+    const auto closest = std::ranges::min_element(bomb_notes, {}, distance);
+    const double bomb_distance = distance(*closest);
+    const auto& lane = (drum_type == DrumType::DON) ? don_notes : kat_notes;
+    if (bomb_distance > window_ms ||
+        std::ranges::any_of(lane, [&](const Note& note) { return distance(note) <= bomb_distance; })) {
+        return false;
+    }
+
+    const Note& bomb = *closest;
+    combo = 0;
+    bad_count++;
+    note_judgments[bomb.index] = Judgments::BAD;
+    if (judge_gauge.has_value()) {
+        judge_gauge->add_bad();
+    }
+    on_judgment(bomb, Judgments::BAD, drum_type);
+    bomb_notes.erase(closest);
+    return true;
+}
+
 void JudgeCore::check_note(double ms_from_start, DrumType drum_type, double current_ms) {
-    if (don_notes.empty() && kat_notes.empty() && other_notes.empty()) {
+    if (don_notes.empty() && kat_notes.empty() && other_notes.empty() && bomb_notes.empty()) {
         return;
     }
 
@@ -678,6 +715,10 @@ void JudgeCore::check_note(double ms_from_start, DrumType drum_type, double curr
         if (balloon.type == NoteType::KUSUDAMA) {
             check_kusudama(current_ms, drum_type, balloon);
         }
+        return;
+    }
+
+    if (check_bomb(ms_from_start, drum_type, ok_window_ms)) {
         return;
     }
 

@@ -16,6 +16,7 @@ void PracticeGameScreen::init_practice_textures() {
         std::string name = "notes/" + std::to_string(t);
         t_notes[t] = tex.has_texture(name) ? tex.get_texture(name) : nullptr;
     }
+    t_notes[static_cast<int>(NoteType::BOMB)] = tex.has_texture("notes/bomb") ? tex.get_texture("notes/bomb") : nullptr;
     t_notes_0 = tex.get_texture("notes/0");
     t_notes_8 = tex.get_texture("notes/8");
     t_notes_9 = tex.get_texture("notes/9");
@@ -1053,6 +1054,9 @@ void PracticeGameScreen::draw_notes_scrobble(double current_ms) const {
                 tex.draw_texture(note_tex, {.center = true,
                                             .x = x - t_notes_9->width / 2.0f,
                                             .y = tex.get_skin_config(SC::GAME_NOTES)->y + y});
+            }
+            if (note.type == NoteType::BOMB) {
+                continue;
             }
             float moji_x = x - t_moji->width / 2.0f;
             tex.draw_texture(t_moji, {.color = moji_judgment_color(note.index),

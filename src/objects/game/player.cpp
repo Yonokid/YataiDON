@@ -37,6 +37,8 @@ Player::Player(std::optional<SongParser>& parser_ref, PlayerNum player_num_param
         std::string name = "notes/" + std::to_string(t);
         note_tex_ids[t] = tex.has_texture(name) ? tex.get_texture(name) : nullptr;
     }
+    note_tex_ids[static_cast<int>(NoteType::BOMB)] =
+        tex.has_texture("notes/bomb") ? tex.get_texture("notes/bomb") : nullptr;
 
     init_branch_indicator();
 
@@ -354,6 +356,7 @@ void Player::reload_for_dan(std::optional<SongParser>& new_parser, int new_diffi
     don_notes.clear();
     kat_notes.clear();
     other_notes.clear();
+    bomb_notes.clear();
     draw_note_list.clear();
     draw_note_buffer.clear();
     branch_m.clear();
@@ -1223,6 +1226,9 @@ void Player::on_judgment(const Note& note, Judgments judgment, std::optional<Dru
     const bool big = note.type == NoteType::DON_L || note.type == NoteType::KAT_L;
     if (judgment == Judgments::BAD) {
         on_miss();
+        if (note.type == NoteType::BOMB) {
+            audio.play_player_sound("bomb", player_num, VolumePreset::HITSOUND);
+        }
         if (hit_drum.has_value()) {
             draw_judge_list.emplace_back(Judgments::BAD, big);
             auto it = std::ranges::lower_bound(draw_note_buffer, note.index, {}, &Note::index);
@@ -1522,6 +1528,7 @@ void Player::cut_to_end(double now, int prev_good, int prev_ok, int prev_bad) {
     don_notes.clear();
     kat_notes.clear();
     other_notes.clear();
+    bomb_notes.clear();
     barlines.clear();
     branch_m.clear();
     branch_e.clear();
@@ -1980,7 +1987,7 @@ void Player::draw_notes(double current_ms, float y) {
             draw_drumroll(current_ms, y, note, current_eighth, true);
         } else if (note.type == NoteType::BALLOON_HEAD) {
             draw_balloon(current_ms, y, note, current_eighth, true);
-        } else {
+        } else if (note.type != NoteType::BOMB) {
             tex.draw_texture(t_moji, {.frame = note.moji,
                                       .x = pos->first - (t_moji->width / 2.0f),
                                       .y = tex.get_skin_config(SC::GAME_MOJI)->y + pos->second});
@@ -2265,6 +2272,7 @@ void Player::seek_to(double resume_time) {
     don_notes.clear();
     kat_notes.clear();
     other_notes.clear();
+    bomb_notes.clear();
     draw_note_list.clear();
     draw_note_buffer.clear();
     barlines.clear();

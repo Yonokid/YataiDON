@@ -315,7 +315,7 @@ private:
 
     TextureObject* lane_cover_tex_id = nullptr;
     TextureObject* lane_icon_tex_id = nullptr;
-    TextureObject* note_tex_ids[10] = {};
+    TextureObject* note_tex_ids[11] = {};
 
     void init_player_textures();
     void init_branch_indicator();

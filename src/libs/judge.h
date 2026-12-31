@@ -147,6 +147,7 @@ protected:
     void check_drumroll(double current_ms, DrumType drum_type);
     void check_balloon(double current_ms, DrumType drum_type, const Note& balloon);
     void check_kusudama(double current_ms, DrumType drum_type, const Note& balloon);
+    bool check_bomb(double ms_from_start, DrumType drum_type, double window_ms);
     void evaluate_branch(double current_ms);
     std::deque<Note>* queue_for(NoteType type);
     void merge_branch_section(const NoteList& branch_section, double current_ms);
@@ -190,6 +191,7 @@ protected:
     std::deque<Note> don_notes;
     std::deque<Note> kat_notes;
     std::deque<Note> other_notes;
+    std::deque<Note> bomb_notes;
 
     std::deque<NoteList> branch_m;
     std::deque<NoteList> branch_e;

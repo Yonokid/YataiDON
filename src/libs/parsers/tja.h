@@ -46,7 +46,8 @@ enum class NoteType : int {
     ROLL_HEAD_L = 6,
     BALLOON_HEAD = 7,
     TAIL = 8,
-    KUSUDAMA = 9
+    KUSUDAMA = 9,
+    BOMB = 10
 };
 
 enum class ScrollType : int {

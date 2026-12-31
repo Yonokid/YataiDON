@@ -153,7 +153,7 @@ private:
     // load_screen_textures() has run, instead of calling tex.get_texture() every frame.
     void init_practice_textures();
 
-    TextureObject* t_notes[10] = {};
+    TextureObject* t_notes[11] = {};
     TextureObject* t_notes_0 = nullptr;
     TextureObject* t_notes_8 = nullptr;
     TextureObject* t_notes_9 = nullptr;

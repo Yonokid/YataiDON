@@ -531,7 +531,7 @@ TJAParser::notes_to_position(int diff) {
             // Process each note character
             for (char item : part) {
                 // Skip empty notes (0) and non-digits
-                if (item == '0' || (!std::isdigit(static_cast<unsigned char>(item)) && item != 'A' && item != 'B')) {
+                if (item == '0' || (!std::isdigit(static_cast<unsigned char>(item)) && (item < 'A' || item > 'C'))) {
                     if (item != '0' && !unknown_notes.contains(item)) {
                         unknown_notes += item;
                         spdlog::warn("Unrecognized note '{}' in {}", item, file_path.string());
@@ -1407,7 +1407,10 @@ Note TJAParser::add_note(char item, ParserState& state) {
     note.hit_ms = this->current_ms;
     note.display = !state.doron;
     note.partner = item == 'A' || item == 'B';
-    note.type = item == 'A' ? NoteType::DON_L : item == 'B' ? NoteType::KAT_L : NoteType(item - '0');
+    note.type = item == 'A'   ? NoteType::DON_L
+                : item == 'B' ? NoteType::KAT_L
+                : item == 'C' ? NoteType::BOMB
+                              : NoteType(item - '0');
     note.index = state.index;
     note.bpm = state.bpm;
     note.scroll_x = state.scroll_x_modifier;
@@ -1620,7 +1623,8 @@ std::vector<std::pair<int, int>> find_streams(const std::deque<Note>& modded_not
 
     while (i < modded_notes.size() - 1) {
         if (modded_notes[i].type == NoteType::ROLL_HEAD || modded_notes[i].type == NoteType::ROLL_HEAD_L ||
-            modded_notes[i].type == NoteType::BALLOON_HEAD || modded_notes[i].type == NoteType::KUSUDAMA) {
+            modded_notes[i].type == NoteType::BALLOON_HEAD || modded_notes[i].type == NoteType::KUSUDAMA ||
+            modded_notes[i].type == NoteType::BOMB) {
             i++;
             continue;
         }
@@ -1630,7 +1634,8 @@ std::vector<std::pair<int, int>> find_streams(const std::deque<Note>& modded_not
 
         while (i < modded_notes.size() - 1) {
             if (modded_notes[i + 1].type == NoteType::ROLL_HEAD || modded_notes[i + 1].type == NoteType::ROLL_HEAD_L ||
-                modded_notes[i + 1].type == NoteType::BALLOON_HEAD || modded_notes[i + 1].type == NoteType::KUSUDAMA) {
+                modded_notes[i + 1].type == NoteType::BALLOON_HEAD || modded_notes[i + 1].type == NoteType::KUSUDAMA ||
+                modded_notes[i + 1].type == NoteType::BOMB) {
                 break;
             }
 
@@ -1762,7 +1767,8 @@ namespace {
         SupportGroup current;
         std::optional<size_t> prev;
         for (size_t i = 0; i < notes.size(); ++i) {
-            if (notes[i].type == NoteType::BARLINE || notes[i].type == NoteType::TAIL) {
+            if (notes[i].type == NoteType::BARLINE || notes[i].type == NoteType::TAIL ||
+                notes[i].type == NoteType::BOMB) {
                 continue;
             }
             if (prev) {
