@@ -8,7 +8,7 @@ ANDROID_DIR="$SCRIPT_DIR/platform/android"
 ADB="${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}/platform-tools/adb"
 APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
 PACKAGE="com.yataidon.app"
-ACTIVITY="com.yataidon.app.YataiDONActivity"
+ACTIVITY="com.yataidon.app.SplashActivity"
 
 # --- Build ---
 echo "==> Building APK..."

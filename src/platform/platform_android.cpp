@@ -3,6 +3,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
+#include <cstdlib>
 #include <fstream>
 #include <jni.h>
 #include <mutex>
@@ -18,7 +19,8 @@ extern "C" {
 #include "platform_mobile.h"
 
 std::filesystem::path platform_get_working_directory() {
-    std::filesystem::path dir("/sdcard/YataiDON");
+    const char* data_dir = std::getenv("YATAIDON_DATA_DIR"); // set by YataiDONActivity
+    std::filesystem::path dir(data_dir ? data_dir : "/sdcard/YataiDON");
     std::error_code ec;
     std::filesystem::create_directories(dir / "Skins", ec);
     if (!std::filesystem::exists(dir / "Skins" / ".nomedia", ec)) {

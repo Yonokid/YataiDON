@@ -677,8 +677,8 @@ bool Updater::update_skin(const std::filesystem::path& skin_dir, const std::stri
 // for the installed file's hash.
 void Updater::update_game() {
     const fs::path marker = "update_apk.sha256";
-    const fs::path apk = "/sdcard/YataiDON/update.apk";
-    const fs::path part = "/sdcard/YataiDON/update.apk.part";
+    const fs::path apk = fs::absolute("update.apk");
+    const fs::path part = fs::absolute("update.apk.part");
 
     PooledSession session;
     const cpr::Response response = get_url(*session, UPDATE_CHANNEL "checksums-android.sha256", 5000, 5000, stop_);

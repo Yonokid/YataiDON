@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <!-- Matches the hardcoded /sdcard/YataiDON cwd from set_working_directory_to_executable(). -->
+    <!-- The folders SplashActivity.dataDir() can return. -->
     <external-path name="yataidon" path="YataiDON/"/>
+    <external-files-path name="app" path="."/>
+    <files-path name="internal" path="."/>
 </paths>

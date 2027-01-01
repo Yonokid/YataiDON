@@ -1,15 +1,20 @@
 package com.yataidon.app;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.File;
@@ -20,7 +25,7 @@ import java.io.OutputStream;
 
 // Real launcher entry point (see AndroidManifest.xml). Extracts the bundled
 // Songs (skins are downloaded by the onboarding screen) (android/app/build.gradle's copyGameDataAssets task, mirroring
-// the iOS GameData bundle -- see cmake/ios_assets.cmake) to /sdcard/YataiDON
+// the iOS GameData bundle -- see cmake/ios_assets.cmake) to dataDir()
 // on a background thread, then starts YataiDONActivity/SDL_main.
 //
 // This has to be a separate plain Activity, not part of YataiDONActivity's
@@ -30,37 +35,76 @@ import java.io.OutputStream;
 // background thread here keeps onCreate() itself fast, so the normal
 // activity lifecycle isn't affected while extraction runs behind it.
 public class SplashActivity extends Activity {
-    // Matches the hardcoded cwd in set_working_directory_to_executable() (src/libs/file/filesystem.cpp).
-    private static final String GAME_DATA_DIR = "/sdcard/YataiDON";
+    private static final String SHARED_DIR = "/sdcard/YataiDON";
+    private static final String USE_APP_DIR = "use_app_dir";
 
-    private TextView message;
     private boolean started;
+
+    // Needs no permission. GameDataProvider shows it in the system Files app.
+    static File appDir(Context context) {
+        File dir = context.getExternalFilesDir(null);
+        return dir != null ? dir : context.getFilesDir();
+    }
+
+    static File dataDir(Context context) {
+        return Environment.isExternalStorageManager() ? new File(SHARED_DIR) : appDir(context);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        message = new TextView(this);
-        message.setBackgroundColor(Color.BLACK);
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(Gravity.CENTER);
+        layout.setBackgroundColor(Color.BLACK);
+        setContentView(layout);
+        if (canStart()) return;
+
+        TextView message = new TextView(this);
         message.setTextColor(Color.WHITE);
         message.setGravity(Gravity.CENTER);
-        setContentView(message);
+        message.setText("Where should YataiDON keep its songs, skins, scores and settings?\n\n"
+                + "App folder: no permission needed. Open it from the Files app. Uninstalling YataiDON deletes it.\n"
+                + SHARED_DIR + ": needs access to all files. Uninstalling YataiDON keeps it.\n");
+        layout.addView(message);
+        addButton(layout, "Use the app folder", () -> {
+            prefs().edit().putBoolean(USE_APP_DIR, true).apply();
+            start();
+        });
+        addButton(layout, "Use " + SHARED_DIR, this::requestStorageAccess);
+    }
 
-        if (!Environment.isExternalStorageManager()) {
-            message.setText("YataiDON keeps its songs, scores and settings in " + GAME_DATA_DIR
-                    + ".\nTap here to allow access to all files.");
-            message.setOnClickListener(v -> requestStorageAccess());
-            requestStorageAccess();
-        }
+    private void addButton(LinearLayout layout, String label, Runnable action) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setOnClickListener(v -> action.run());
+        layout.addView(button, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences("storage", MODE_PRIVATE);
+    }
+
+    private boolean canStart() {
+        return Environment.isExternalStorageManager() || prefs().getBoolean(USE_APP_DIR, false);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (started || !Environment.isExternalStorageManager()) return;
+        if (canStart()) start();
+    }
+
+    private void start() {
+        if (started) return;
         started = true;
-        message.setText("");
+        setContentView(new LinearLayout(this));
         new Thread(() -> {
-            extractGameData();
+            extractAssetDir(getAssets(), "Songs", new File(dataDir(this), "Songs"));
+            getContentResolver().notifyChange(
+                    DocumentsContract.buildRootsUri(getPackageName() + ".documents"), null);
             runOnUiThread(this::launchGame);
         }, "GameDataExtract").start();
     }
@@ -73,11 +117,6 @@ public class SplashActivity extends Activity {
     private void launchGame() {
         startActivity(new Intent(this, YataiDONActivity.class));
         finish();
-    }
-
-    private void extractGameData() {
-        AssetManager assets = getAssets();
-        extractAssetDir(assets, "Songs", new File(GAME_DATA_DIR, "Songs"));
     }
 
     // Skips files that already exist so later app updates don't clobber

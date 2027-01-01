@@ -6,6 +6,8 @@ import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.util.Log;
 import android.view.Display;
 import android.view.MotionEvent;
@@ -23,7 +25,7 @@ import java.io.File;
 import org.libsdl.app.SDLActivity;
 
 // SplashActivity (the actual launcher entry point) extracts bundled Skins/Songs
-// to /sdcard/YataiDON before starting this activity, so they're on disk before
+// to SplashActivity.dataDir() before starting this activity, so they're on disk before
 // SDL_main() ever looks for them.
 public class YataiDONActivity extends SDLActivity {
 
@@ -39,6 +41,12 @@ public class YataiDONActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        try {
+            // Read by platform_get_working_directory().
+            Os.setenv("YATAIDON_DATA_DIR", SplashActivity.dataDir(this).getPath(), true);
+        } catch (ErrnoException e) {
+            throw new RuntimeException(e);
+        }
         super.onCreate(savedInstanceState);
         hideSystemUI();
         if (mBrokenLibraries) return;
