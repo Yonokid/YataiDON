@@ -7,8 +7,8 @@
 
 static constexpr int LEVEL_SELECT_SECONDS = 10;
 
-static constexpr std::array<int, 4> FIRST_LEVEL = {1, 2, 6, 10};
-static constexpr std::array<int, 4> LEVEL_COUNT = {1, 4, 4, 4};
+static constexpr std::array<int, 5> FIRST_LEVEL = {1, 2, 6, 10, 10};
+static constexpr std::array<int, 5> LEVEL_COUNT = {1, 4, 4, 4, 4};
 
 void SubdiffPicker::reset() {
     menu.emplace();
