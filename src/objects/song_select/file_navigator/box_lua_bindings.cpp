@@ -97,6 +97,15 @@ namespace {
         return t;
     }
 
+    sol::table color_table(const Color& c) {
+        sol::table t = script_manager.lua->create_table(0, 4);
+        t["r"] = c.r;
+        t["g"] = c.g;
+        t["b"] = c.b;
+        t["a"] = c.a;
+        return t;
+    }
+
 } // namespace
 
 void register_song_select_lua_bindings(sol::state& lua) {
@@ -111,14 +120,12 @@ void register_song_select_lua_bindings(sol::state& lua) {
         "lua_kind", &BaseBox::lua_kind, "text_name", &BaseBox::text_name, "path",
         [](BaseBox& self) { return self.path.string(); }, "is_new", &BaseBox::is_new, "genre_frame",
         [](BaseBox& self) { return genre_to_ref_frame(self.genre_index); }, "fore_color",
+        [](BaseBox& self) { return color_table(self.fore_color); }, "back_color",
         [](BaseBox& self) -> sol::object {
-            sol::table t = script_manager.lua->create_table(0, 4);
-            const Color& c = self.fore_color;
-            t["r"] = c.r;
-            t["g"] = c.g;
-            t["b"] = c.b;
-            t["a"] = c.a;
-            return t;
+            if (self.back_color.empty()) {
+                return sol::lua_nil;
+            }
+            return color_table(self.back_color.front());
         },
         "name", &BaseBox::horizontal_name, "collection", &BaseBox::collection, "collab", &BaseBox::collab,
         "genre_index", [](BaseBox& self) { return static_cast<int>(self.genre_index); }, "texture_index",
