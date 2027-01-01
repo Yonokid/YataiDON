@@ -107,6 +107,10 @@ private:
     std::vector<Button> modal_buttons;
     std::optional<Vec2> drag_last;
 
+    bool pad_used = false; // show the gamepad highlight and hint
+    Action pad_focus = Action::OPEN;
+    std::optional<int> modal_focus;
+
     float s() const { return tex.screen_height / 720.0f; }
     float row_height() const { return 36.0f * s(); }
     Rect list_rect() const;
@@ -146,8 +150,14 @@ private:
     void update_box_form();
     void update_modal();
     void handle_keys();
+    int page_rows() const;
+    int focused_button() const;
+    int focused_modal_button() const;
+    void handle_pad(int button);
+    void handle_pad_modal(int button);
+    const char* pad_hint() const;
     void draw_text(const std::string& text, float x, float y, float size, Color color) const;
-    void draw_buttons(const std::vector<Button>& buttons) const;
+    void draw_buttons(const std::vector<Button>& buttons, int focus = -1) const;
     void draw_box_form() const;
     std::string wrap_confirm(const std::string& text) const;
     void draw_modal() const;

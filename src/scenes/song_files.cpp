@@ -311,6 +311,31 @@ namespace {
     bool ctrl_down() {
         return key_down(SDL_SCANCODE_LCTRL) || key_down(SDL_SCANCODE_RCTRL);
     }
+
+    enum PadButton {
+        PAD_NONE = 0,
+        PAD_UP = 1,
+        PAD_RIGHT = 2,
+        PAD_DOWN = 3,
+        PAD_LEFT = 4,
+        PAD_EAST = 6,
+        PAD_SOUTH = 7,
+        PAD_L1 = 9,
+        PAD_R1 = 11,
+        PAD_START = 15,
+        PAD_TOUCHPAD = 18,
+    };
+
+    // Drains every buffered press, so an unused button cannot fire later in a dialog.
+    int take_pad_button() {
+        int pressed = PAD_NONE;
+        for (int button = PAD_UP; button <= PAD_TOUCHPAD; button++) {
+            if (check_key_pressed(10000 + button)) {
+                pressed = button;
+            }
+        }
+        return pressed == PAD_TOUCHPAD ? PAD_EAST : pressed;
+    }
 } // namespace
 
 void SongFilesScreen::on_screen_start() {
@@ -320,6 +345,9 @@ void SongFilesScreen::on_screen_start() {
     clip.reset();
     changed = roots_changed = exit_requested = false;
     drag_last.reset();
+    pad_used = false;
+    pad_focus = Action::OPEN;
+    modal_focus.reset();
     cursor = 0;
     scroll = 0.0f;
     info("");
@@ -957,6 +985,7 @@ void SongFilesScreen::finish_modal(bool ok) {
     }
     const Modal closed = modal;
     modal = Modal::NONE;
+    modal_focus.reset();
     if (closed == Modal::RENAME || closed == Modal::BOX) {
         set_keyboard_visible(false);
     }
@@ -1032,6 +1061,7 @@ void SongFilesScreen::start_download_all() {
 }
 
 void SongFilesScreen::tap(Vec2 world) {
+    pad_used = false;
     if (modal != Modal::NONE) {
         for (const Button& b : modal_buttons) {
             if (!hit(b.rect, world)) {
@@ -1106,7 +1136,8 @@ void SongFilesScreen::update_job_input() {
         const Font font = font_manager.get_font("Cancel", static_cast<int>(size));
         const float width = measure_text_ex(font, "Cancel", size, 1.0f).x + 28.0f * s();
         toolbar.push_back({"Cancel", Action::CANCEL_JOB, {20.0f * s(), 64.0f * s(), width, 40.0f * s()}});
-        if (check_key_pressed(global_data.config->keys.back_key) || key_pressed(SDL_SCANCODE_ESCAPE)) {
+        if (take_pad_button() == PAD_EAST || check_key_pressed(global_data.config->keys.back_key) ||
+            key_pressed(SDL_SCANCODE_ESCAPE)) {
             run(Action::CANCEL_JOB);
         }
         if (mouse_pressed(SDL_BUTTON_LEFT)) {
@@ -1191,7 +1222,7 @@ void SongFilesScreen::update_box_form() {
 
 void SongFilesScreen::handle_keys() {
     const bool ctrl = ctrl_down();
-    const int page = std::max(1, static_cast<int>(list_rect().height / row_height()) - 1);
+    const int page = page_rows();
     const bool back = check_key_pressed(global_data.config->keys.back_key);
     if (back || key_pressed(SDL_SCANCODE_BACKSPACE)) {
         const bool leave = view == View::ROOTS || ((view == View::PICK || view == View::ADD) && back);
@@ -1233,6 +1264,123 @@ void SongFilesScreen::handle_keys() {
     }
 }
 
+int SongFilesScreen::page_rows() const {
+    return std::max(1, static_cast<int>(list_rect().height / row_height()) - 1);
+}
+
+// The toolbar button the gamepad confirms, -1 when none applies.
+int SongFilesScreen::focused_button() const {
+    for (const Action action : {pad_focus, Action::OPEN, Action::ADD_HERE}) {
+        const auto found = std::ranges::find(toolbar, action, &Button::action);
+        if (found != toolbar.end()) {
+            return static_cast<int>(found - toolbar.begin());
+        }
+    }
+    return -1;
+}
+
+int SongFilesScreen::focused_modal_button() const {
+    return modal_focus.value_or(modal == Modal::CONFIRM ? 1 : 0);
+}
+
+void SongFilesScreen::handle_pad(int button) {
+    const int focus = focused_button();
+    const int count = static_cast<int>(toolbar.size());
+    switch (button) {
+    case PAD_UP:
+    case PAD_DOWN:
+        pad_focus = Action::OPEN;
+        move_cursor(cursor + (button == PAD_UP ? -1 : 1));
+        break;
+    case PAD_L1:
+    case PAD_R1:
+        pad_focus = Action::OPEN;
+        move_cursor(cursor + (button == PAD_L1 ? -page_rows() : page_rows()));
+        break;
+    case PAD_LEFT:
+        pad_focus = toolbar[focus <= 0 ? count - 1 : focus - 1].action;
+        break;
+    case PAD_RIGHT:
+        pad_focus = toolbar[(focus + 1) % count].action;
+        break;
+    case PAD_SOUTH:
+        if (focus >= 0) {
+            const View before = view;
+            run(toolbar[focus].action);
+            if (view != before) {
+                pad_focus = Action::OPEN; // Done and Cancel share Exit's action
+            }
+        }
+        break;
+    case PAD_EAST:
+        pad_focus = Action::OPEN;
+        run(view == View::ROOTS ? Action::EXIT : Action::UP);
+        break;
+    default:
+        break;
+    }
+}
+
+void SongFilesScreen::handle_pad_modal(int button) {
+    if (modal != Modal::BOX) {
+        if (button == PAD_LEFT || button == PAD_RIGHT) {
+            modal_focus = button == PAD_LEFT ? 0 : 1;
+        } else if (button == PAD_SOUTH) {
+            finish_modal(focused_modal_button() == 0);
+        } else if (button == PAD_EAST) {
+            finish_modal(false);
+        }
+        return;
+    }
+    const FieldKind kind = kBoxFields[kFormRows[box_row].field].kind;
+    const int languages = static_cast<int>(kLanguages.size());
+    switch (button) {
+    case PAD_UP:
+    case PAD_DOWN:
+        set_keyboard_visible(false);
+        box_select(box_row + (button == PAD_UP ? -1 : 1));
+        break;
+    case PAD_LEFT:
+    case PAD_RIGHT:
+        cycle_choice(button == PAD_LEFT ? -1 : 1);
+        break;
+    case PAD_L1:
+    case PAD_R1:
+        set_language((box_language + (button == PAD_L1 ? languages - 1 : 1)) % languages);
+        break;
+    case PAD_SOUTH:
+        if (kind == FieldKind::GENRE || kind == FieldKind::COLLECTION) {
+            cycle_choice(1);
+        } else {
+            set_keyboard_visible(true, box_value(box_row));
+        }
+        break;
+    case PAD_START:
+        finish_modal(true);
+        break;
+    case PAD_EAST:
+        if (language_open) {
+            language_open = false;
+        } else {
+            finish_modal(false);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+const char* SongFilesScreen::pad_hint() const {
+    switch (modal) {
+    case Modal::NONE:
+        return "D-pad: select row / button    L / R: page    Confirm: press button    Back: up";
+    case Modal::BOX:
+        return "D-pad: row / choice    L / R: language    Confirm: edit    Start: save    Back: cancel";
+    default:
+        return "D-pad: select button    Confirm: press button    Back: cancel";
+    }
+}
+
 std::optional<Screens> SongFilesScreen::update() {
     if (auto result = Screen::update()) {
         return result;
@@ -1254,9 +1402,16 @@ std::optional<Screens> SongFilesScreen::update() {
     }
 
     layout_toolbar();
+    const int pad = take_pad_button();
+    pad_used = pad_used || pad != PAD_NONE;
     if (modal != Modal::NONE) {
         layout_modal();
-        update_modal();
+        handle_pad_modal(pad);
+        if (modal != Modal::NONE) {
+            update_modal();
+        }
+    } else if (pad != PAD_NONE) {
+        handle_pad(pad);
     } else {
         handle_keys();
     }
@@ -1300,11 +1455,12 @@ void SongFilesScreen::draw_text(const std::string& text, float x, float y, float
     draw_text_ex(font, text.c_str(), Vec2{x, y}, size, 1.0f, color);
 }
 
-void SongFilesScreen::draw_buttons(const std::vector<Button>& buttons) const {
+void SongFilesScreen::draw_buttons(const std::vector<Button>& buttons, int focus) const {
     const float size = 22.0f * s();
-    for (const Button& b : buttons) {
+    for (int i = 0; i < std::ssize(buttons); i++) {
+        const Button& b = buttons[i];
         draw_rectangle(b.rect, kButton);
-        draw_rectangle_lines_ex(b.rect, 2.0f * s(), Color::GRAY);
+        draw_rectangle_lines_ex(b.rect, 2.0f * s(), i == focus ? Color::YELLOW : Color::GRAY);
         const Font font = font_manager.get_font(b.label, static_cast<int>(size));
         const Vec2 dim = measure_text_ex(font, b.label.c_str(), size, 1.0f);
         draw_text_ex(font, b.label.c_str(),
@@ -1416,7 +1572,7 @@ void SongFilesScreen::draw_modal() const {
         draw_rectangle(field, kBackground);
         draw_text(input + "_", field.x + 10.0f * s(), field.y + 9.0f * s(), size, Color::WHITE);
     }
-    draw_buttons(modal_buttons);
+    draw_buttons(modal_buttons, pad_used ? focused_modal_button() : -1);
 }
 
 void SongFilesScreen::draw() {
@@ -1427,7 +1583,7 @@ void SongFilesScreen::draw() {
                                 : view == View::ADD  ? "Add songs: " + to_utf8(cwd)
                                                      : to_utf8(cwd);
     draw_text(heading, 20.0f * s(), 18.0f * s(), 28.0f * s(), Color::WHITE);
-    draw_buttons(toolbar);
+    draw_buttons(toolbar, pad_used && modal == Modal::NONE && !job.valid() ? focused_button() : -1);
 
     const Rect area = list_rect();
     draw_rectangle(area, kPanel);
@@ -1474,7 +1630,7 @@ void SongFilesScreen::draw() {
     if (modal != Modal::NONE) {
         draw_modal();
     }
-    std::string footer = status;
+    std::string footer = status.empty() && pad_used ? pad_hint() : status;
     if (job.valid()) {
         footer = job_label;
         if (job_progress && job_progress->total > 0) {
