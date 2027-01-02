@@ -76,7 +76,7 @@ target_include_directories(YataiDON PRIVATE
   "${vendor}/spdlog/include" "${vendor}/sol2/include"
   "${vendor}/raylib/src/external")
 target_include_directories(YataiDON SYSTEM PRIVATE "${vendor}/tomlplusplus/include")
-yataidon_enable_network(YataiDON)
+yataidon_switch_enable_network(YataiDON)
 target_compile_definitions(YataiDON PRIVATE YATAIDON_USE_SDL2 SDL_MAIN_HANDLED
   YATAIDON_GFX_BGFX=1 YATAIDON_PLATFORM_SWITCH2 YATAIDON_SNDFILE_PCM_ONLY
   $<$<CONFIG:Debug>:SOL_ALL_SAFETIES_ON=1>)

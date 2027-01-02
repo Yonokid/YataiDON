@@ -119,12 +119,15 @@ def main():
         strftime_l wcscoll_l wcsxfrm_l btowc_l wctob_l iswctype_l mbrlen_l mbrtowc_l
         mbsrtowcs_l mbsnrtowcs_l wcrtomb_l wcsnrtombs_l mbtowc_l ___mb_cur_max_l
         ___runetype_l ___tolower_l ___toupper_l __runes_for_locale catopen catgets catclose
-        backtrace backtrace_symbols_fd __cxa_thread_atexit_impl localeconv arc4random
-        arc4random_buf arc4random_uniform gmtime_r statvfs fstatvfs futimens clock_nanosleep
-        getaddrinfo freeaddrinfo if_nameindex if_freenameindex nl_langinfo nl_langinfo_l
+        backtrace backtrace_symbols_fd __cxa_thread_atexit_impl localeconv
+        arc4random_uniform gmtime_r statvfs fstatvfs futimens clock_nanosleep
+        if_nameindex if_freenameindex nl_langinfo nl_langinfo_l
         getpwuid_r posix_fallocate openat unlinkat fchmodat fstatat mkdirat renameat
         memfd_create strcasestr mkstemp readlink link symlink""".split()
     sdk_aliases = [f"--defsym={name}=ps5_{name}" for name in names if f"ps5_{name}" in available]
+    # Left out above: ps5_getaddrinfo always fails, and ps5_arc4random is predictable. The first falls back to
+    # the SDK libc's resolver, the second goes to native-network.c.
+    sdk_aliases += [f"--defsym={name}=yataidon_{name}" for name in ("arc4random", "arc4random_buf")]
     intermediate = stage / "game.elf"
     import_stubs = [stub_prefix / f"{name}.so" for name in ("libSceAgc", "libSceAgcDriver")]
     import_stubs.append(build / "libSceVideodec2.so")
@@ -148,6 +151,7 @@ def main():
         "--module-sdk", "0x02000009", "--companion-sdk", "0x08050001", "--file-name", "eboot.elf")
     run(host_tool, "self", "--sign", "--in", elf, "--out", app / "eboot.bin", "--magic", "0x1D3D154F")
     shutil.copy2(runtime, app / "sce_module/libc.prx")
+    shutil.copy2(ROOT.parent / "android/app/src/main/assets/cacert.pem", app / "cacert.pem")
     param = json.loads((ROOT / "runtime/param.json").read_text())
     param.update(titleId="PPSA99329", conceptId="99329", contentId="UP9000-PPSA99329_00-YATAIDON00000001", contentVersion="01.000.005")
     # The shell rejects high-refresh ConfigureOutput requests without both

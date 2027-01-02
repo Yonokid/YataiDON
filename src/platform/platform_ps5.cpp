@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "../../platform/ps5/native-ime.h"
+#include "../../platform/ps5/native-network.h"
 #include "../libs/file/config.h"
 #include "../libs/gfx.h"
 #include "../libs/gfx/sdl_compat.h"
@@ -124,6 +125,7 @@ bool platform_retains_assets() {
 
 int platform_run_main(int (*game_main)(int, char**), int argc, char** argv) {
     try {
+        yataidon_ps5_network_initialize();
         return game_main(argc, argv);
     } catch (const std::exception& error) {
         ps5_report_boot_error(error.what());

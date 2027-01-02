@@ -59,5 +59,6 @@ YataiDON.wasm
 /platform/switch/build*/
 /platform/switch/dist/
 /platform/switch/**/__pycache__/
+/platform/__pycache__/
 
 /platform/switch2/build/

@@ -4,8 +4,12 @@ import tarfile
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import urllib.request
 import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import network_sources
 
 VENDOR = Path(__file__).resolve().parent / "vendor"
 DEPS = {
@@ -44,6 +48,7 @@ def main():
         with tarfile.open(archive) as source:
             source.extractall(VENDOR, filter="data")
     subprocess.run(["python3", str(VENDOR.parent / "tools/patch-bgfx.py"), str(bgfx)], check=True)
+    network_sources.fetch(VENDOR)
     sqlite = VENDOR / "sqlite"
     if not (sqlite / "sqlite3.c").exists():
         archive = VENDOR / "sqlite-amalgamation-3500400.zip"

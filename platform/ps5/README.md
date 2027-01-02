@@ -32,6 +32,16 @@ BUILD_JOBS=8 bash platform/ps5/build-game.sh
 python3 platform/ps5/package.py --skip-media
 ```
 
+Set `NETWORK_URL` and `NETWORK_AUTH_KEY` in the environment when configuring to
+compile in online services. Without them the Hiroba client is left out, but skin
+downloads and song mirrors still work. Release builds use a server key of their own,
+separate from the desktop one (`NETWORK_AUTH_KEY_CONSOLE` in CI). The app folder
+carries the CA certificates as `cacert.pem`; HTTPS fails without it.
+
+Online services need the console clock within two minutes of the real time. Log in
+with an access code in Settings or register from the entry screen. Sony can ban
+consoles that go online with homebrew; use them at your own risk.
+
 `build-game.sh` fetches pinned source dependencies, applies a checksum-verified
 bgfx patch, builds shaderc for the host, then cross-compiles into
 `platform/ps5/build-vulkan`. Set `YATAIDON_HOST_BGFX_BUILD` to reuse a host shaderc build.

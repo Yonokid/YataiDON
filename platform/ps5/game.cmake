@@ -40,14 +40,16 @@ add_library(yataidon_sqlite STATIC ${vendor}/sqlite/sqlite3.c)
 target_include_directories(yataidon_sqlite PUBLIC ${vendor}/sqlite PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(yataidon_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_CUSTOM_INCLUDE=sqlite-config.h)
 
+set(YATAIDON_CA_BUNDLE "/app0/cacert.pem")
+include("${game_root}/platform/network.cmake")
+
 file(GLOB_RECURSE game_sources CONFIGURE_DEPENDS ${game_root}/src/*.cpp)
 list(FILTER game_sources EXCLUDE REGEX "/src/platform/")
 list(FILTER game_sources EXCLUDE REGEX "/gfx_raylib\\.cpp$")
 list(FILTER game_sources EXCLUDE REGEX "/src/libs/optional/")
 list(FILTER game_sources EXCLUDE REGEX "/src/libs/network/http_[a-z]+\\.cpp$")
-list(APPEND game_sources ${game_root}/src/libs/network/http_none.cpp)
 add_library(yataidon_ps5_game STATIC ${game_sources}
-    ${CMAKE_CURRENT_SOURCE_DIR}/native-file-data.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/native-file-data.c ${CMAKE_CURRENT_SOURCE_DIR}/native-network.c
   ${game_root}/src/platform/platform_ps5.cpp ${game_root}/src/platform/platform_ps5_audio.cpp
   ${game_root}/src/platform/platform_ps5_video.cpp
   ${game_root}/src/platform/platform_desktop.cpp)
@@ -62,6 +64,8 @@ target_compile_definitions(yataidon_ps5_game PUBLIC
   SOL_ALL_SAFETIES_ON=1 YATAIDON_GFX_BGFX=1
   _LIBCPP_ENABLE_EXPERIMENTAL) # SDK libc++ (<20) hides std::stop_token behind this; header-only, no extra lib
 target_compile_options(yataidon_ps5_game PRIVATE -O1 -ffunction-sections -fdata-sections)
+
+yataidon_enable_network(yataidon_ps5_game)
 
 # Link descriptions only: the native title imports the console's firmware
 # decoder. These stub bodies are never packaged or executed.
@@ -83,7 +87,9 @@ string(CONCAT _native_archives
   "$<TARGET_FILE:yataidon_ps5_game>\n$<TARGET_FILE:bgfx>\n$<TARGET_FILE:bx>\n"
   "$<TARGET_FILE:bimg>\n$<TARGET_FILE:yataidon_vulkan>\n$<TARGET_FILE:yataidon_lua>\n"
   "$<TARGET_FILE:yataidon_sqlite>\n$<TARGET_FILE:yataidon_qrcodegen>\n$<TARGET_FILE:sndfile>\n$<TARGET_FILE:samplerate>\n"
-  "$<TARGET_FILE:miniz>\n$<TARGET_FILE:ebur128>\n$<TARGET_FILE:SDL2-static>\n")
+  "$<TARGET_FILE:miniz>\n$<TARGET_FILE:ebur128>\n$<TARGET_FILE:SDL2-static>\n$<TARGET_FILE:cpr>\n"
+  "$<TARGET_FILE:libcurl_static>\n$<TARGET_FILE:mbedtls>\n$<TARGET_FILE:mbedx509>\n$<TARGET_FILE:mbedcrypto>\n"
+  "$<TARGET_FILE:everest>\n$<TARGET_FILE:p256m>\n")
 file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/native-archives.txt CONTENT "${_native_archives}")
 
 file(GLOB shader_files CONFIGURE_DEPENDS "${game_root}/shader/bgfx/[fv]s_*.sc")

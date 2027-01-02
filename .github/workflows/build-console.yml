@@ -137,6 +137,9 @@ jobs:
           key: ps5-shaderc-${{ hashFiles('platform/ps5/prepare-game.py', 'platform/ps5/prepare.sh', 'platform/ps5/patches/**') }}
 
       - name: Build
+        env:
+          NETWORK_URL: ${{ secrets.NETWORK_URL }}
+          NETWORK_AUTH_KEY: ${{ secrets.NETWORK_AUTH_KEY_CONSOLE }}
         run: bash platform/ps5/build-game.sh
 
       - name: Package
