@@ -52,7 +52,7 @@ add_library(yataidon_ps5_game STATIC ${game_sources}
     ${CMAKE_CURRENT_SOURCE_DIR}/native-file-data.c ${CMAKE_CURRENT_SOURCE_DIR}/native-network.c
   ${game_root}/src/platform/platform_ps5.cpp ${game_root}/src/platform/platform_ps5_audio.cpp
   ${game_root}/src/platform/platform_ps5_video.cpp
-  ${game_root}/src/platform/platform_desktop.cpp)
+  ${game_root}/src/platform/platform_desktop.cpp ${game_root}/src/platform/platform_shared_defaults.cpp)
 target_include_directories(yataidon_ps5_game PUBLIC
   ${game_root}/src ${CMAKE_BINARY_DIR}/generated
   ${vendor}/rapidjson/include ${vendor}/tomlplusplus/include
@@ -60,6 +60,7 @@ target_include_directories(yataidon_ps5_game PUBLIC
   ${PS5_FFMPEG_PREFIX}/include)
 target_compile_definitions(yataidon_ps5_game PUBLIC
   YATAIDON_PLATFORM_PS5 YATAIDON_USE_SDL2 SDL_MAIN_HANDLED
+  YATAIDON_HAS_FFMPEG
   YATAIDON_SNDFILE_PCM_ONLY # libsndfile without external codecs: FFmpeg decodes the rest
   SOL_ALL_SAFETIES_ON=1 YATAIDON_GFX_BGFX=1
   _LIBCPP_ENABLE_EXPERIMENTAL) # SDK libc++ (<20) hides std::stop_token behind this; header-only, no extra lib

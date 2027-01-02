@@ -11,6 +11,7 @@
 #include "../libs/input/input.h"
 #include "../libs/math/animation.h"
 #include "../libs/network/network.h"
+#include "../libs/run_async.h"
 #include "../libs/score_submission.h"
 
 std::span<const std::string> GameScreen::skipped_texture_subsets() const {
@@ -50,6 +51,9 @@ void GameScreen::on_screen_start() {
     }
     initialize_chart(session_data.selected_song);
     spdlog::info("Chart initialized for song: {}", session_data.selected_song.string());
+    if (std::ranges::any_of(players, [](const auto& player) { return player->has_kusudama(); })) {
+        tex.read_subset_now("kusudama");
+    }
 
     for (const char* name :
          {"note_arc", "combo_announce", "kusudama_counter", "fail_animation", "fc_animation", "clear_animation"}) {
@@ -61,11 +65,8 @@ void GameScreen::on_screen_start() {
     result_transition = ResultTransition(scene_player_num());
     bpm = parser->metadata.bpm;
     scene_preset = parser->metadata.scene_preset;
-    if (!movie.has_value()) {
-        background.emplace(scene_player_num(), bpm, background_scene_preset());
-        spdlog::info("Background initialized");
-    } else {
-        spdlog::info("Movie initialized");
+    if (!has_own_stage()) {
+        initialize_background();
     }
     transition.emplace(session_data.song_title, session_data.song_subtitle, true);
     if (!builtin && exists(session_data.selected_song.parent_path() / "Loading.png")) {
@@ -110,7 +111,8 @@ void GameScreen::load_hitsounds() {
             audio.unload_sound(name);
         }
         if (neiro >= 0) {
-            audio.load_sound(resolve_skin_path(fs::path("Sounds/hit_sounds") / std::to_string(neiro) / file), name);
+            const fs::path path = resolve_skin_path(fs::path("Sounds/hit_sounds") / std::to_string(neiro) / file);
+            audio.load_meanwhile([path, name] { audio.load_sound(path, name); });
         }
     };
     load(neiro_p1, "don.ogg", "hitsound_don_1p");
@@ -138,11 +140,20 @@ void GameScreen::initialize_chart(const fs::path& song) {
 void GameScreen::initialize_song_movie() {
     movie.reset();
     if (global_data.config->video.song_videos && !parser->metadata.bgmovie.empty() &&
-        fs::is_regular_file(parser->metadata.bgmovie)) {
+        VideoPlayer::can_play(parser->metadata.bgmovie) && fs::is_regular_file(parser->metadata.bgmovie)) {
         movie.emplace(parser->metadata.bgmovie, false);
         if (!movie->is_playable()) {
             movie.reset();
         }
+    }
+}
+
+void GameScreen::initialize_background() {
+    if (!movie.has_value()) {
+        background.emplace(scene_player_num(), bpm, background_scene_preset());
+        spdlog::info("Background initialized");
+    } else {
+        spdlog::info("Movie initialized");
     }
 }
 
@@ -200,7 +211,7 @@ void GameScreen::load_song_audio(AudioLoadMode mode) {
 
     fs::path wave = parser->metadata.wave;
     if (mode == AudioLoadMode::Async) {
-        pending_song_load = std::async(std::launch::async, [wave] { return audio.load_sound(wave, "song"); });
+        pending_song_load = run_async([wave] { return audio.load_sound(wave, "song"); });
     } else {
         song_music = audio.load_sound(wave, "song");
     }
@@ -210,7 +221,7 @@ void GameScreen::set_players_audio_end() {
     if (!song_music || song_music->empty()) {
         return;
     }
-    double audio_end = audio.get_sound_time_length(*song_music) * 1000.0 + audio_start_ms();
+    double audio_end = audio.get_sound_time_length(*song_music) * 1000.0 + song_start_ms();
     for (auto& player : players) {
         player->set_audio_end(audio_end);
     }
@@ -250,8 +261,13 @@ void GameScreen::start_song(double chart_ms) {
     }
 }
 
-double GameScreen::audio_start_ms() const {
+double GameScreen::song_start_ms() const {
     return parser->metadata.offset * 1000.0 + start_delay - global_data.config->general.audio_offset;
+}
+
+// The same for the mixer, which has to be ahead by the platform's lag
+double GameScreen::audio_start_ms() const {
+    return song_start_ms() - platform_song_lag_ms();
 }
 
 void GameScreen::reset_playback() {
@@ -460,6 +476,7 @@ std::optional<Screens> GameScreen::update_pause_menu() {
             if (!restart_from_pause()) {
                 return on_screen_end(select_screen());
             }
+            platform_collect_input();
             clear_input_buffers();
             break;
         case PauseMenu::Action::QUIT:

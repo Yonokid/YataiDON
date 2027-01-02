@@ -156,6 +156,13 @@ static std::vector<std::string> read_lines_once(const std::filesystem::path& pat
     return split_lines(raw, (encoding == "utf-8-sig") ? 3 : 0);
 }
 
+TJAParser::TJAParser(std::filesystem::path path, TJAMetadata metadata, TJAEXData ex_data)
+    : file_path(std::move(path)), metadata(std::move(metadata)), ex_data(ex_data), start_ms(0.0), current_ms(0.0),
+      player_num(0) {
+    chart_released = true;
+    metadata_partial = true;
+}
+
 TJAParser::TJAParser(std::filesystem::path path, int start_delay, int player_num)
     : file_path(std::move(path)), start_ms(static_cast<double>(start_delay)),
       current_ms(static_cast<double>(start_delay)), player_num(player_num) {
@@ -172,7 +179,8 @@ TJAParser TJAParser::from_text(std::string_view text, int start_delay, int playe
     return parser;
 }
 
-void TJAParser::parse(const std::vector<std::string>& lines) {
+void TJAParser::load_lines(const std::vector<std::string>& lines) {
+    data.clear();
     for (const auto& line : lines) {
         std::string cleaned;
         size_t comment_pos = line.find("//");
@@ -193,6 +201,10 @@ void TJAParser::parse(const std::vector<std::string>& lines) {
         size_t end = cleaned.find_last_not_of(" \t\r\n");
         data.push_back(cleaned.substr(start, end - start + 1));
     }
+}
+
+void TJAParser::parse(const std::vector<std::string>& lines) {
+    load_lines(lines);
 
     metadata = TJAMetadata();
     ex_data = TJAEXData();
@@ -207,6 +219,20 @@ void TJAParser::parse(const std::vector<std::string>& lines) {
     branch_m = std::deque<NoteList>();
     branch_e = std::deque<NoteList>();
     branch_n = std::deque<NoteList>();
+}
+
+void TJAParser::release_chart() {
+    if (file_path.empty()) {
+        return;
+    }
+    data = {};
+    cached_cmds = {};
+    cached_cmds_owner = nullptr;
+    master_notes = NoteList();
+    branch_m = {};
+    branch_e = {};
+    branch_n = {};
+    chart_released = true;
 }
 
 std::optional<int> TJAParser::course_of(const std::string& line) {
@@ -459,6 +485,16 @@ TJAParser::notes_to_position(int diff) {
     PROFILE_SCOPE();
     if (!metadata.course_data.contains(diff)) {
         return std::make_tuple(NoteList(), std::deque<NoteList>(), std::deque<NoteList>(), std::deque<NoteList>());
+    }
+    if (chart_released) {
+        load_lines(read_lines_once(file_path, encoding));
+        chart_released = false;
+        if (metadata_partial) {
+            metadata_partial = false;
+            metadata = TJAMetadata();
+            ex_data = TJAEXData();
+            get_metadata();
+        }
     }
     last_diff = diff;
     current_ms = start_ms;

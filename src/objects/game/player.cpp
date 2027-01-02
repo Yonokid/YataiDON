@@ -417,6 +417,13 @@ void Player::handle_timeline_entry(double ms_from_start, int buffer_index) {
     }
 }
 
+void Player::play_drum_sound(DrumType type) {
+    if (!platform_drum_hit(player_num, type == DrumType::DON)) {
+        audio.play_player_sound(type == DrumType::DON ? don_hitsound : kat_hitsound, player_num,
+                                VolumePreset::HITSOUND);
+    }
+}
+
 double Player::autoplay_subdivision(double ms_from_start) const {
     return bpm == 0 ? 0 : std::trunc(ms_from_start / ((240000.0 / bpm) / 24.0));
 }
@@ -425,6 +432,7 @@ void Player::autoplay_manager(double ms_from_start, double current_ms, std::opti
     if (!modifiers.auto_play) {
         return;
     }
+    platform_drum_ready(player_num, don_hitsound, kat_hitsound);
 
     DrumType hit_type;
     if (is_drumroll || is_balloon) {
@@ -437,7 +445,7 @@ void Player::autoplay_manager(double ms_from_start, double current_ms, std::opti
             hit_type = DrumType::DON;
             autoplay_hit_side = autoplay_hit_side == Side::LEFT ? Side::RIGHT : Side::LEFT;
             spawn_hit_effects(hit_type, autoplay_hit_side);
-            audio.play_player_sound(don_hitsound, player_num, VolumePreset::HITSOUND);
+            play_drum_sound(DrumType::DON);
             check_note(ms_from_start, hit_type, current_ms);
         }
     } else {
@@ -473,7 +481,7 @@ void Player::autoplay_manager(double ms_from_start, double current_ms, std::opti
             const size_t remaining = don_notes.size();
             hit_type = DrumType::DON;
             autoplay_hit(hit_type, don_notes.front().type == NoteType::DON_L);
-            audio.play_player_sound(don_hitsound, player_num, VolumePreset::HITSOUND);
+            play_drum_sound(DrumType::DON);
             check_note(judged_ms(don_notes.front()), hit_type, current_ms);
             last_note_hit = current_ms;
             if (don_notes.size() == remaining) {
@@ -488,7 +496,7 @@ void Player::autoplay_manager(double ms_from_start, double current_ms, std::opti
             const size_t remaining = kat_notes.size();
             hit_type = DrumType::KAT;
             autoplay_hit(hit_type, kat_notes.front().type == NoteType::KAT_L);
-            audio.play_player_sound(kat_hitsound, player_num, VolumePreset::HITSOUND);
+            play_drum_sound(DrumType::KAT);
             check_note(judged_ms(kat_notes.front()), hit_type, current_ms);
             if (kat_notes.size() == remaining) {
                 break;
@@ -1570,6 +1578,7 @@ void Player::allow_papamama() {
 }
 
 void Player::play_replay_hits(double ms_from_start, double current_ms) {
+    platform_drum_ready(player_num, don_hitsound, kat_hitsound);
     draw_note_manager(ms_from_start);
     while (replay_cursor < replay_log.size() && replay_log[replay_cursor].first <= ms_from_start) {
         const double frame_ms = replay_log[replay_cursor].first;
@@ -1579,8 +1588,7 @@ void Player::play_replay_hits(double ms_from_start, double current_ms) {
             const DrumType drum_type = drum_of(type);
             const Side side = (type == InputLogType::DON_L || type == InputLogType::KAT_L) ? Side::LEFT : Side::RIGHT;
             spawn_hit_effects(drum_type, side);
-            audio.play_player_sound(drum_type == DrumType::DON ? don_hitsound : kat_hitsound, player_num,
-                                    VolumePreset::HITSOUND);
+            play_drum_sound(drum_type);
             check_note(frame_ms, drum_type, current_ms);
         }
         end_frame(frame_ms);
@@ -1594,8 +1602,7 @@ void Player::mirror_roll_hit(DrumType drum_type, double current_ms) {
     PlayerSoundScope audio_owner(player_num);
     autoplay_hit_side = autoplay_hit_side == Side::LEFT ? Side::RIGHT : Side::LEFT;
     spawn_hit_effects(drum_type, autoplay_hit_side);
-    audio.play_player_sound(drum_type == DrumType::DON ? don_hitsound : kat_hitsound, player_num,
-                            VolumePreset::HITSOUND);
+    play_drum_sound(drum_type);
     check_note(0, drum_type, current_ms); // the time only matters for notes
 }
 
@@ -1626,7 +1633,9 @@ void Player::handle_input(double ms_from_start, double current_ms, std::optional
         float strength = 1.0f;
         while (input.check_func(input_player, &strength)) {
             spawn_hit_effects(input.drum_type, input.side);
-            audio.play_player_sound(*input.sound, player_num, VolumePreset::HITSOUND, strength);
+            if (!platform_drum_sound_started(player_num, input.drum_type == DrumType::DON)) {
+                audio.play_player_sound(*input.sound, player_num, VolumePreset::HITSOUND, strength);
+            }
             InputLogType log_type;
             if (input.drum_type == DrumType::DON) {
                 log_type = input.side == Side::LEFT ? InputLogType::DON_L : InputLogType::DON_R;
@@ -1637,6 +1646,7 @@ void Player::handle_input(double ms_from_start, double current_ms, std::optional
             check_note(ms_from_start, input.drum_type, current_ms);
         }
     }
+    platform_drum_live(input_player, player_num, don_hitsound, kat_hitsound);
 }
 
 void Player::draw_bar(double current_ms, float y, const Note& bar) {
@@ -2235,7 +2245,7 @@ void Player::draw_overlays(float y) {
             const Chara3DConfig& cfg = tex.chara_3d_config;
             chara->set_rotation(cfg.rot_x, cfg.rot_y, cfg.rot_z);
         }
-        chara->draw(cx, y + cy + rig_2p_y, tex.chara_scale("game_balloon"));
+        chara->draw(cx, y + cy + rig_2p_y, tex.chara_scale("game_balloon"), stage_chara.has_value());
     }
 
     if (drumroll_counter.has_value()) {

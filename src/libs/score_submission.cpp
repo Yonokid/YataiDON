@@ -45,14 +45,16 @@ std::optional<PlayerData> ScoreSubmitter::submit(const ScoreSubmissionRequest& r
     const int64_t played_at = unix_now();
     const std::string modifiers_json = modifiers_to_json(request.modifiers);
 
+    // Read before the save, which it would have to wait for (PlatformTraits::save_scores_in_background).
+    const PlayerData player =
+        submission ? scores.get_player_data(request.player_id).value_or(PlayerData{}) : PlayerData{};
+
     scores.save_score(request.hash, request.difficulty, request.player_id, request.score, played_at, modifiers_json,
                       score_id);
 
     if (!submission) {
         return std::nullopt;
     }
-
-    const PlayerData player = scores.get_player_data(request.player_id).value_or(PlayerData{});
 
     network.submit_score(request.hash, request.difficulty, submission->access_code, request.score, request.input_log,
                          played_at, modifiers_json, player.chara_is_costume, player.chara_cos_index,

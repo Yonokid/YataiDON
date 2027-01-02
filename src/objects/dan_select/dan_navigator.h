@@ -61,6 +61,7 @@ public:
     TextureObject* t_arrow_l = nullptr;
 
     void begin_init(const std::vector<fs::path>& song_paths);
+    static void scan_early(const fs::path& folder);
     bool poll_init();
     void abort_init();
     ~DanNavigator();
@@ -90,6 +91,16 @@ private:
     void set_positions(bool init, float duration);
 
     int total_notes_for(const std::vector<DanSongEntry>& songs);
+
+    static constexpr int NOT_COUNTED = -1;
+    std::thread count_thread;
+    std::atomic<bool> count_abort{false};
+    std::atomic<int> count_first{0};
+    std::mutex count_mutex;
+    std::vector<std::pair<size_t, int>> counted;
+    void start_counting();
+    void take_counted();
+    void stop_counting();
 
     // Chart reads shared by the scan's worker threads: a song sits in many courses, and every
     // course used to re-read it twice (metadata, then notes)
@@ -121,6 +132,11 @@ private:
     static std::unique_ptr<DanBox> make_box(const DanBoxData& d);
     std::vector<DanBoxData> scan_all_data(const std::vector<fs::path>& song_paths);
     void publish(std::vector<DanBoxData>&& data);
+
+    std::vector<fs::path> scan_paths;
+    void start_scan(const std::vector<fs::path>& song_paths, std::unique_ptr<DanNavigator> early);
+    static std::unique_ptr<DanNavigator> take_early_scan(const std::vector<fs::path>& song_paths);
+    std::vector<DanBoxData> wait_for(DanNavigator& early);
 
     std::thread scan_thread;
     std::atomic<bool> scan_done{false};

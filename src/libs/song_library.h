@@ -26,6 +26,10 @@ class SongLibrary;
 
 class SongIndex {
 public:
+    SongIndex() = default;
+    SongIndex(const SongIndex&) = delete;
+    SongIndex& operator=(const SongIndex&) = delete;
+
     size_t song_file_count() const;
     std::optional<std::filesystem::path> find_exact_title(const std::string& title, const std::string& subtitle) const;
     std::optional<std::filesystem::path> find_song_by_title(const std::string& title,
@@ -47,9 +51,10 @@ private:
     std::set<std::tuple<std::string, std::string, std::filesystem::path>> song_files;
     std::unordered_map<std::string, std::string> song_search_text;
     std::map<std::string, std::array<int, 5>> song_levels;
-    std::unordered_map<std::string, std::filesystem::path> title_subtitle_index;
-    std::unordered_map<std::string, std::filesystem::path> title_only_index;
-    std::vector<std::pair<std::string, std::filesystem::path>> normalized_titles;
+    // These point into song_files, which no longer changes once they are built.
+    std::unordered_map<std::string, const std::filesystem::path*> title_subtitle_index;
+    std::unordered_map<std::string, const std::filesystem::path*> title_only_index;
+    std::vector<std::pair<std::string, const std::filesystem::path*>> normalized_titles;
 };
 
 class SongLibrary {

@@ -1,0 +1,37 @@
+; projection also turns the picture, as the panel is mounted sideways. The third attribute is the outline's
+; (outline.v.pica): the models' colours are its thickness, not a tint.
+
+.fvec projection[4]
+.fvec modelview[4]
+; Where a model's 0..1 texture coordinates land in the stored texture: x, y scale; z, w offset.
+.fvec uvmap
+.constf numbers(0.0, 0.5, 1.0, 0.0)
+
+.out outpos position
+.out outtc0 texcoord0
+.out outclr color
+
+.alias inpos v0
+.alias intex v1
+
+.proc main
+	mov r0.xyz, inpos.xyz
+	mov r0.w, numbers.z
+
+	dp4 r1.x, modelview[0], r0
+	dp4 r1.y, modelview[1], r0
+	dp4 r1.z, modelview[2], r0
+	dp4 r1.w, modelview[3], r0
+
+	dp4 outpos.x, projection[0], r1
+	dp4 outpos.y, projection[1], r1
+	dp4 outpos.z, projection[2], r1
+	dp4 outpos.w, projection[3], r1
+
+	mul r2.xy, uvmap.xy, intex.xy
+	add r2.xy, uvmap.zw, r2.xy
+	mov r2.zw, numbers.ww
+	mov outtc0, r2
+	mov outclr, numbers.zzzz
+	end
+.end

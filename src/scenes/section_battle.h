@@ -45,6 +45,8 @@ protected:
     virtual bool tied_section_won() const { return true; }
     virtual bool match_won() const { return sections_won * 2 > section_count; }
 
+    bool has_own_stage() const override;
+
     void update_tallies();
     void close_finished_sections();
     bool loading_card_up() const;

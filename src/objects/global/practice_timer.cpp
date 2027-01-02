@@ -11,6 +11,7 @@ PracticeTimer::PracticeTimer(int limit_seconds, double current_ms)
         return;
     }
     fn_draw = lua_object["draw"];
+    global_tex.read_subset_now("practice_timer");
 }
 
 void PracticeTimer::update(double current_ms, bool running) {

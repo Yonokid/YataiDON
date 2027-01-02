@@ -131,6 +131,8 @@ void Transition::start() {
     finished = false;
     call(fn_start, "SongTransition:start");
     dan_start_ms = get_current_ms();
+    last_update_ms = dan_start_ms;
+    held_ms = 0.0;
 }
 
 void Transition::update(double current_ms) {
@@ -142,6 +144,14 @@ void Transition::update(double current_ms) {
         (rainbow_only && !t_rainbow_bg)) {
         finished = true;
         return;
+    }
+    // Choosing a song can take a second in one frame on slow storage; the picture then moves on by one step instead of
+    // jumping. The second scene keeps the real time, the song starts by it.
+    if (!is_second) {
+        constexpr double LONGEST_STEP_MS = 50.0;
+        held_ms += std::max(0.0, current_ms - last_update_ms - LONGEST_STEP_MS);
+        last_update_ms = current_ms;
+        current_ms -= held_ms;
     }
     call(fn_update, "SongTransition:update", current_ms, cur_rainbow, cur_fade);
     if (auto s = call_r<sol::table>(fn_state, "SongTransition:state")) {

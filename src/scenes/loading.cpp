@@ -1,5 +1,6 @@
 #include "loading.h"
 
+#include <fstream>
 #include <unordered_set>
 
 #include "../libs/file/filesystem.h"
@@ -70,6 +71,96 @@ void LoadingScreen::init_visuals() {
     has_countdown = countdown_ms > 0.0;
 }
 
+static constexpr const char* NAVIGATION_FILES = "cache/song_folders.txt";
+
+static void describe_chart(const fs::path& chart, SongCacheEntry& entry) {
+    SongParser parser(chart);
+    if (auto mirrored = online_songs::chart_hashes(chart)) {
+        entry.hashes = *mirrored;
+    } else if (chart.extension() == ".osu") {
+        entry.hashes[0] = parser.get_diff_hash(0);
+    } else {
+        for (const auto& [course, course_data] : parser.metadata.course_data) {
+            if (course < 0 || course >= static_cast<int>(entry.hashes.size())) {
+                continue;
+            }
+            entry.hashes[course] = parser.get_diff_hash(course);
+        }
+    }
+    entry.browse = parser.browse_data();
+    auto metadata = song_metadata_from(parser.metadata);
+    entry.title = std::move(metadata.title);
+    entry.subtitle = std::move(metadata.subtitle);
+    entry.titles = std::move(metadata.titles);
+    entry.subtitles = std::move(metadata.subtitles);
+    entry.levels = metadata.levels;
+}
+
+void LoadingScreen::cache_online_songs(std::unordered_map<std::string, SongCacheEntry>& cache) {
+    const std::vector<fs::path> charts = online_songs::listed_charts(global_data.config->paths.tja_path);
+    std::unordered_set<std::string> listed;
+    std::vector<std::pair<std::string, SongCacheEntry>> changed;
+    for (const fs::path& chart : charts) {
+        const auto u8 = chart.u8string();
+        std::string path(u8.begin(), u8.end());
+        const int64_t version = online_songs::listed_version(chart).value_or(0);
+        if (const auto row = cache.find(path); row == cache.end() || row->second.mtime != version) {
+            changed.emplace_back(path, SongCacheEntry{});
+            changed.back().second.mtime = version;
+        }
+        listed.insert(std::move(path));
+    }
+    std::vector<std::string> gone;
+    for (const auto& [path, entry] : cache) {
+        if (online_songs::is_mirrored(path) && !listed.contains(path)) {
+            gone.push_back(path);
+        }
+    }
+    if ((changed.empty() && gone.empty()) || !scores_manager.begin_transaction()) {
+        return;
+    }
+    for (const std::string& path : gone) {
+        cache.erase(path);
+        scores_manager.remove_song_cache(path);
+    }
+
+    std::atomic<size_t> next = 0, done = 0;
+    const auto describe = [&] {
+        for (size_t i; !cancelled && (i = next.fetch_add(1)) < changed.size();) {
+            auto& [path, entry] = changed[i];
+            try {
+                describe_chart(fs::path(std::u8string(path.begin(), path.end())), entry);
+            } catch (const std::exception& error) {
+                spdlog::warn("Failed to parse song {}: {}", path, error.what());
+                path.clear();
+            }
+            progress = static_cast<float>(++done) / changed.size();
+        }
+    };
+    {
+        std::vector<std::jthread> threads;
+        try {
+            for (unsigned i = 1; i < std::clamp(std::thread::hardware_concurrency(), 2u, 8u); i++) {
+                const OptionalThreads fewer_will_do;
+                threads.emplace_back(describe);
+            }
+        } catch (const std::system_error&) { // no thread left: this one does the rest
+        }
+        describe();
+    }
+    size_t stored = 0;
+    for (auto& [path, entry] : changed) {
+        if (!path.empty() && !entry.browse.empty()) {
+            scores_manager.store_song_cache(path, entry);
+            cache.insert_or_assign(path, std::move(entry));
+            stored++;
+        }
+    }
+    scores_manager.commit();
+    spdlog::info("Online songs: {} of {} charts new in the song cache, {} taken out", stored, charts.size(),
+                 gone.size());
+}
+
 void LoadingScreen::load_song_hashes(bool populate_library) {
     try {
         if (!populate_library) {
@@ -81,16 +172,78 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
         online_songs::sync(global_data.config->paths.song_manifests, progress);
         progress = 0.0f;
 
-        const std::unordered_map<std::string, SongCacheEntry> cache = scores_manager.load_song_cache();
+        std::unordered_map<std::string, SongCacheEntry> cache = scores_manager.load_song_cache();
+        std::error_code list_error;
+        const bool can_trust = online_songs::listed_charts(global_data.config->paths.tja_path).empty() ||
+                               fs::exists(NAVIGATION_FILES, list_error);
+        if (!cache.empty() && can_trust && platform_song_cache_use() == SongCacheUse::TRUST) {
+            std::vector<fs::path> known;
+            known.reserve(cache.size());
+            if (std::ifstream list{fs::path(NAVIGATION_FILES)}) {
+                for (std::string line; std::getline(list, line);) {
+                    if (!line.empty() && !online_songs::is_mirrored(line)) {
+                        known.emplace_back(std::u8string(line.begin(), line.end()));
+                    }
+                }
+            }
+            const bool have_folders = !known.empty();
+            for (fs::path& file : online_songs::listed_folder_files(global_data.config->paths.tja_path)) {
+                known.push_back(std::move(file));
+            }
+            cache_online_songs(cache);
+            // Of two copies of a chart the one on the storage counts, which needs no download: it is bound last.
+            for (const auto& [path, entry] : cache) {
+                if (online_songs::is_mirrored(path)) {
+                    scores_manager.add_path_binding(fs::path(std::u8string(path.begin(), path.end())), entry.hashes);
+                }
+            }
+            for (const auto& [path, entry] : cache) {
+                const fs::path file(std::u8string(path.begin(), path.end()));
+                if (!online_songs::is_mirrored(path)) {
+                    scores_manager.add_path_binding(file, entry.hashes);
+                }
+                const fs::path extension = file.extension();
+                if (populate_library && (extension == ".tja" || extension == ".osu")) {
+                    get_song_library().add(
+                        file, SongMetadata{entry.title, entry.subtitle, entry.titles, entry.subtitles, entry.levels});
+                }
+            }
+            if (have_folders) {
+                for (const auto& [path, entry] : cache) {
+                    known.emplace_back(std::u8string(path.begin(), path.end()));
+                }
+                use_known_song_files(global_data.config->paths.tja_path, std::move(known));
+            }
+            spdlog::info("Song scan: {} files taken from the cache as they are", cache.size());
+            scores_manager.keep_song_cache(std::move(cache));
+            if (populate_library) {
+                get_song_library().finish_loading();
+            }
+            load_navigator();
+            loading_complete = true;
+            return;
+        }
         const float listing_share = cache.empty() ? 0.0f : 0.5f;
-        songs = get_song_files(global_data.config->paths.tja_path, [&](size_t found) {
+        float read_from = listing_share;
+        const auto check_cancelled = [&] {
             if (cancelled) {
                 throw std::runtime_error("closed during the song scan");
             }
-            if (!cache.empty()) {
-                progress = listing_share * std::min(1.0f, static_cast<float>(found) / cache.size());
-            }
-        });
+        };
+        const auto advance_to = [&](float share) { progress = std::max(progress.load(), share); };
+        songs = get_song_files(
+            global_data.config->paths.tja_path,
+            [&](size_t found) {
+                check_cancelled();
+                if (!cache.empty()) {
+                    advance_to(listing_share * std::min(1.0f, static_cast<float>(found) / cache.size()));
+                }
+            },
+            [&](float unpacked) {
+                check_cancelled();
+                read_from = listing_share + (1.0f - listing_share) * 0.5f;
+                advance_to(listing_share + (read_from - listing_share) * unpacked);
+            });
         std::atomic<int> songs_loaded = 0;
         const unsigned thread_count = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
         std::mutex scores_mutex;
@@ -106,7 +259,9 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
 
                 std::error_code ec;
                 SongCacheEntry stamp;
-                if (!platform_file_stamp(songs[i], stamp.mtime, stamp.size)) {
+                if (const auto version = online_songs::listed_version(songs[i])) {
+                    stamp.mtime = *version;
+                } else if (!platform_file_stamp(songs[i], stamp.mtime, stamp.size)) {
                     const auto mtime = std::filesystem::last_write_time(songs[i], ec);
                     if (ec) {
                         spdlog::error("Could not stat {}: {}", path, ec.message());
@@ -124,26 +279,8 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
                     cache_hits++;
                 } else {
                     try {
-                        SongParser parser(songs[i]);
                         spdlog::debug("Parsing song: {}", path);
-                        if (auto mirrored = online_songs::chart_hashes(songs[i])) {
-                            stamp.hashes = *mirrored;
-                        } else if (songs[i].extension() == ".osu") {
-                            stamp.hashes[0] = parser.get_diff_hash(0);
-                        } else {
-                            for (const auto& [course, course_data] : parser.metadata.course_data) {
-                                if (course < 0 || course >= static_cast<int>(stamp.hashes.size())) {
-                                    continue;
-                                }
-                                stamp.hashes[course] = parser.get_diff_hash(course);
-                            }
-                        }
-                        auto metadata = song_metadata_from(parser.metadata);
-                        stamp.title = std::move(metadata.title);
-                        stamp.subtitle = std::move(metadata.subtitle);
-                        stamp.titles = std::move(metadata.titles);
-                        stamp.subtitles = std::move(metadata.subtitles);
-                        stamp.levels = metadata.levels;
+                        describe_chart(songs[i], stamp);
                     } catch (const std::exception& e) {
                         spdlog::error("Failed to parse song {}: {}", path, e.what());
                         continue;
@@ -163,7 +300,7 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
                         fresh.emplace_back(path, std::move(stamp));
                     }
 
-                    progress = listing_share + (1.0f - listing_share) * ++songs_loaded / songs.size();
+                    progress = read_from + (1.0f - read_from) * ++songs_loaded / songs.size();
                 } catch (const std::exception& e) {
                     spdlog::error("Failed to record song {}: {}", path, e.what());
                 }
@@ -207,6 +344,17 @@ void LoadingScreen::load_song_hashes(bool populate_library) {
         }
         scores_manager.commit();
         spdlog::info("Song scan: {} files, {} from cache, {} parsed", songs.size(), cache_hits.load(), fresh.size());
+        if (platform_song_cache_use() != SongCacheUse::SCAN) {
+            scores_manager.keep_song_cache(scores_manager.load_song_cache());
+            std::error_code ec;
+            fs::create_directories(fs::path(NAVIGATION_FILES).parent_path(), ec);
+            if (std::ofstream list{fs::path(NAVIGATION_FILES), std::ios::trunc}) {
+                for (const fs::path& file : scanned_navigation_files()) {
+                    const auto u8 = file.u8string();
+                    list << std::string(u8.begin(), u8.end()) << '\n';
+                }
+            }
+        }
 
         if (populate_library) {
             get_song_library().finish_loading();

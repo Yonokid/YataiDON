@@ -16,6 +16,7 @@
 #include "../libs/notify.h"
 #include "../objects/song_select/file_navigator/box_back.h"
 #include "../objects/song_select/file_navigator/box_folder.h"
+#include "../platform/platform.h"
 
 namespace {
     constexpr double SYNC_INTERVAL_MS = 50.0;
@@ -377,6 +378,7 @@ void OnlineSongSelectScreen::reset_sent_view() {
     sent_cursor = -1;
     sent_diff.reset();
     sent_folder_open = false;
+    view_left_out = false;
 }
 
 void OnlineSongSelectScreen::pass_pick() {
@@ -490,6 +492,12 @@ void OnlineSongSelectScreen::send_view() {
 
 void OnlineSongSelectScreen::apply_view(const rapidjson::Document& view) {
     if (view.HasMember("list") && view["list"].IsArray()) {
+        const size_t most = platform_traits().most_match_boxes;
+        view_left_out = most > 0 && view["list"].Size() > most;
+        if (view_left_out) {
+            spdlog::info("Online: the host's {} boxes are not shown", view["list"].Size());
+            return;
+        }
         std::vector<std::unique_ptr<BaseBox>> boxes;
         for (const auto& box : view["list"].GetArray()) {
             if (box.IsObject()) {
@@ -513,7 +521,7 @@ void OnlineSongSelectScreen::apply_view(const rapidjson::Document& view) {
         navigator.show_remote(std::move(boxes), is_int(view, "cursor") ? view["cursor"].GetInt() : 0, std::move(folder),
                               first, count);
     }
-    if (!navigator.remote) {
+    if (!navigator.remote || view_left_out) {
         return;
     }
     if (view.HasMember("close") && navigator.open_folder()) {
@@ -598,10 +606,17 @@ std::optional<Screens> OnlineSongSelectScreen::update() {
         return on_screen_end(Screens::ENTRY);
     }
     if (online.matched && online.host && navigator.online_shared.empty()) {
-        std::unordered_set<std::string> seen;
-        for (const std::string& hash : online.shared) {
-            if (auto path = scores_manager.get_path_by_diff_hash(hash); path && seen.insert(path->string()).second) {
-                navigator.online_shared.push_back(*path);
+        if (const size_t most = platform_traits().most_match_boxes; most > 0) {
+            navigator.online_shared = scores_manager.some_paths_with(online.shared, most * 2 / 3);
+            spdlog::info("Online: {} songs in the folder of shared ones, {} charts shared",
+                         navigator.online_shared.size(), online.shared.size());
+        } else {
+            std::unordered_set<std::string> seen;
+            for (const std::string& hash : online.shared) {
+                if (auto path = scores_manager.get_path_by_diff_hash(hash);
+                    path && seen.insert(path->string()).second) {
+                    navigator.online_shared.push_back(*path);
+                }
             }
         }
         std::ranges::sort(navigator.online_shared);
@@ -633,6 +648,10 @@ std::optional<Screens> OnlineSongSelectScreen::update() {
             session.selected_song = *path;
             session.selected_difficulty = difficulty;
             session.song_hash = hash;
+            const auto* shown = dynamic_cast<SongBox*>(navigator.get_current_item());
+            session.selected_collection.clear();
+            session.genre_index = static_cast<int>(shown ? shown->song_genre_index : GenreIndex::DEFAULT) - 1;
+            session.genre_label = shown ? shown->song_genre_label : "";
             session.subdiff = 0;
             session.ai_assigned = false;
             session.replay.reset();

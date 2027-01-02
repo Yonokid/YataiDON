@@ -58,6 +58,7 @@ struct NetworkConfig {
     std::string access_code_2;
     bool online_play = false;
     bool sync_scores = false;
+    bool online_songs = false;
     bool auto_login = true;
     bool guest_mode = false; // seats joined without a card play as guests: nothing is saved
 };
@@ -147,3 +148,7 @@ std::vector<int> parseIntArray(const toml::array& arr);
 Config get_config();
 
 void save_config(const Config& config);
+
+inline constexpr const char* HIROBA_SONGS = "https://yataidon-hiroba.tjadataba.se/song_manifest";
+bool has_online_songs(const Config& config);
+bool set_online_songs(Config& config, bool on);

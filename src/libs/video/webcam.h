@@ -9,6 +9,8 @@
 #include "../gfx.h"       // IWYU pragma: keep
 // clang-format on
 
+class PlatformCamera;
+
 struct FaceBox {
     float x, y, w, h;
     int confidence;
@@ -28,7 +30,7 @@ public:
     void close();
     void update();
 
-    bool is_open() const { return m_camera != nullptr; }
+    bool is_open() const { return m_camera != nullptr || m_platform_camera != nullptr; }
     bool is_ready() const { return m_texture.has_value(); }
     const Texture& get_texture() const {
         assert(m_texture.has_value() && "WebCamera::get_texture() called before is_ready()");
@@ -41,6 +43,7 @@ public:
 
 private:
     SDL_Camera* m_camera = nullptr;
+    std::unique_ptr<PlatformCamera> m_platform_camera;
     std::optional<Texture> m_texture;
     int m_width = 0;
     int m_height = 0;

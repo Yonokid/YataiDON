@@ -11,14 +11,18 @@
 #include "score_history.h"
 
 class SongBox : public BaseBox {
+    void preregister_text() override;
+
 public:
     std::array<std::string, 5> hashes;
+    std::array<bool, 5> hash_tried{};
     std::array<std::optional<Score>, 5> scores;
     std::array<std::optional<Score>, 5> scores_p2;
     SongParser parser;
     bool is_favorite;
     std::string text_subtitle;
     std::unique_ptr<OutlinedText> bpm_text;
+    OutlinedText* bpm_label();
     std::optional<Texture> preimage;
     bool music_playing = false;
     struct PreviewLoad {
@@ -30,6 +34,7 @@ public:
     };
     std::shared_ptr<PreviewLoad> preview_load;
     bool preview_attempted = false;
+    bool preview_prepared = false;
     // the preview audio file, checked once on the first update()
     enum class WaveKind {
         UNKNOWN,
@@ -38,6 +43,7 @@ public:
         STREAM
     } wave_kind = WaveKind::UNKNOWN;
     std::unique_ptr<ScoreHistory> score_history;
+    double score_history_from = 0.0;
     double box_opened_at = 0.0;
     FadeAnimation* diff_fade_in;
     bool is_ura = false;
@@ -75,7 +81,7 @@ public:
     std::vector<Difficulty> get_diffs();
 
     void refresh_scores();
-    std::string hash_for(int difficulty);
+    std::string hash_for(int difficulty, bool release = true);
 
     const char* lua_kind() const override { return "song"; }
     OutlinedText* horizontal_subtitle() {
@@ -141,6 +147,16 @@ public:
     }
 
 protected:
+    uint64_t look() const override {
+        uint64_t look = BaseBox::look() * 2 + preimage.has_value();
+        for (const auto* player : {&scores, &scores_p2}) {
+            for (const auto& score : *player) {
+                look = look * 8 + (score ? 1 + static_cast<uint64_t>(score->crown) : 0);
+            }
+        }
+        return look * 65536 + static_cast<uint64_t>(popular_rank + 1);
+    }
+
     std::unique_ptr<OutlinedText> horizontal_subtitle_cache;
     std::unique_ptr<OutlinedText> horizontal_subtitle_large_cache;
 };

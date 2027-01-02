@@ -300,7 +300,9 @@ namespace {
             worker = std::jthread([this] { run(); });
         }
 
-        ~SongListWriter() {
+        ~SongListWriter() { stop(); }
+
+        void stop() {
             {
                 std::scoped_lock lock(mutex);
                 stopping = true;
@@ -386,8 +388,11 @@ namespace {
         }
     };
 
+    std::atomic<bool> song_lists_used = false;
+
     SongListWriter& song_lists() {
         static SongListWriter writer;
+        song_lists_used = true;
         return writer;
     }
 } // namespace
@@ -439,6 +444,12 @@ void queue_song_list_write(const fs::path& path, const std::vector<SongListEntry
     }
     if (auto destination = resolve_song_list(path)) {
         song_lists().write(std::move(*destination), entries);
+    }
+}
+
+void stop_song_list_writing() {
+    if (song_lists_used) {
+        song_lists().stop();
     }
 }
 

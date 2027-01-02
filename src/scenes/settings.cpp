@@ -47,6 +47,7 @@ void SettingsScreen::on_screen_start() {
     show_cursor(); // the access code boxes reveal on mouse hover
     assets_on_entry.emplace(*global_data.config);
     gen3_on_entry = global_data.config->general.score_method == ScoreMethod::GEN3;
+    global_data.config->network.online_songs = has_online_songs(*global_data.config);
 
     t_background = tex.get_texture("background/background");
     t_footer = tex.get_texture("background/footer");
@@ -63,6 +64,7 @@ void SettingsScreen::save() {
 }
 
 Screens SettingsScreen::on_screen_end(Screens next_screen) {
+    const bool songs_changed = set_online_songs(*global_data.config, global_data.config->network.online_songs);
     save();
 
     hide_cursor();
@@ -94,6 +96,9 @@ Screens SettingsScreen::on_screen_end(Screens next_screen) {
         scores_manager.player_2 = global_data.config->network.access_code_2;
         scores_manager.player_1_data = scores_manager.get_player_data(scores_manager.player_1).value_or(PlayerData{});
         scores_manager.player_2_data = scores_manager.get_player_data(scores_manager.player_2).value_or(PlayerData{});
+        next_screen = Screens::LOADING;
+    } else if (songs_changed) {
+        navigator.reset_library();
         next_screen = Screens::LOADING;
     }
 

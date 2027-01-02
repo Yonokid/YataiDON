@@ -12,6 +12,7 @@
 #include <spdlog/spdlog.h>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "../../platform/platform.h"
@@ -36,38 +37,181 @@ static AssetCache<CachedOutlinedText>& outlined_text_cache() {
     return cache;
 }
 
-struct TextBuildJob {
+static Texture label_texture(const Image& image, float raster_scale) {
+    return raster_scale == 1.0f ? load_texture_from_image(image) : platform_load_text_texture(image, raster_scale);
+}
+
+class LabelGlyphs {
+public:
+    explicit LabelGlyphs(std::shared_ptr<const std::vector<unsigned char>> file) : file(std::move(file)) {}
+    ~LabelGlyphs() {
+        for (auto& [size, glyphs] : sizes) {
+            release(glyphs);
+        }
+    }
+    LabelGlyphs(const LabelGlyphs&) = delete;
+    LabelGlyphs& operator=(const LabelGlyphs&) = delete;
+
+    void fill(Font& font) {
+        std::scoped_lock lock(mutex);
+        Size& size = sizes[font.baseSize];
+        size.last_used = ++use_clock;
+        std::vector<int> fresh;
+        for (int i = 0; i < font.glyphCount; i++) {
+            const GlyphInfo& glyph = font.glyphs[i];
+            if (glyph.image.width > 0 && glyph.image.height > 0 && !size.images.contains(glyph.value)) {
+                fresh.push_back(glyph.value);
+            }
+        }
+        rasterize(size, font.baseSize, fresh);
+        for (int i = 0; i < font.glyphCount; i++) {
+            GlyphInfo& glyph = font.glyphs[i];
+            if (const auto made = size.images.find(glyph.value); made != size.images.end()) {
+                glyph.image = image_copy(made->second);
+            }
+        }
+        while (sizes.size() > MAX_SIZES) {
+            const auto oldest =
+                std::ranges::min_element(sizes, {}, [](const auto& entry) { return entry.second.last_used; });
+            release(oldest->second);
+            sizes.erase(oldest);
+        }
+    }
+
+private:
+    struct Size {
+        std::unordered_map<int, Image> images;
+        uint64_t last_used = 0;
+    };
+
+    static void release(Size& size) {
+        for (auto& [codepoint, image] : size.images) {
+            unload_image(image);
+        }
+    }
+
+    void rasterize(Size& size, int font_size, const std::vector<int>& codepoints) {
+        if (codepoints.empty()) {
+            return;
+        }
+        const std::span<const unsigned char> ttf = file ? std::span<const unsigned char>(*file) : default_font_ttf();
+        for (const GlyphInfo& glyph : load_font_data(ttf, font_size, codepoints)) {
+            keep(size, glyph.value, glyph.image);
+        }
+        for (const int codepoint : codepoints) {
+            const int folded = static_cast<int>(han_fold_codepoint(static_cast<uint32_t>(codepoint)));
+            if (folded != codepoint && !size.images.contains(codepoint)) {
+                for (const GlyphInfo& glyph : load_font_data(ttf, font_size, {{folded}})) {
+                    keep(size, codepoint, glyph.image);
+                }
+            }
+        }
+    }
+
+    static void keep(Size& size, int codepoint, const Image& image) {
+        if (image.data) {
+            size.images.emplace(codepoint, image);
+        }
+    }
+
+    static constexpr size_t MAX_SIZES = 32;
+
+    const std::shared_ptr<const std::vector<unsigned char>> file;
     std::mutex mutex;
-    OutlinedText* text = nullptr;
+    std::unordered_map<int, Size> sizes;
+    uint64_t use_clock = 0;
+};
+
+// The main thread fills it in and hands it to run(); it belongs to that thread until `done`, and to the main thread
+// again after that. A label that goes away just lets go of its job.
+struct TextBuildJob {
+    std::string text;
+    std::vector<TextColorSpan> color_spans;
+    float font_size = 0;
+    float outline_thickness = 0;
+    float v_advance = 1.0f;
+    float raster_scale = 1.0f;
     Color color;
     Color outline_color;
     float spacing = 0;
     bool vertical = false;
+    Font font;
+    std::shared_ptr<LabelGlyphs> glyphs;
+
+    int top_extra = 0;
     std::optional<Image> image;
+    std::optional<Texture> texture;
+    size_t image_bytes = 0;
+
+    std::atomic<bool> done = false;
+    std::atomic<bool> unwanted = false;
+    std::atomic<uint64_t> asked = 0;
+
+    TextBuildJob() = default;
+    TextBuildJob(const TextBuildJob&) = delete;
+    TextBuildJob& operator=(const TextBuildJob&) = delete;
+    ~TextBuildJob() {
+        unload_font(font);
+        if (image) {
+            unload_image(*image);
+        }
+        if (texture) {
+            unload_texture(*texture);
+        }
+    }
 
     void run() {
-        std::scoped_lock lock(mutex);
-        if (!text) {
+        // An exception leaving a worker thread ends the program: a label that cannot be built stays empty.
+        try {
+            build();
+        } catch (const std::exception& e) {
+            spdlog::error("Text label not built: {}", e.what());
+        }
+        unload_font(std::exchange(font, {}));
+        glyphs.reset();
+        done.store(true, std::memory_order_release);
+    }
+
+private:
+    void build() {
+        if (unwanted.load(std::memory_order_relaxed)) {
             return;
         }
-        auto data = vertical ? text->build_vertical_text(color, outline_color, spacing)
-                             : text->build_horizontal_text(color, outline_color, spacing);
-        image = data.img;
+        glyphs->fill(font);
+        const Image built = vertical ? build_vertical_text() : build_horizontal_text();
+        image = built;
+        image_bytes = static_cast<size_t>(built.width) * built.height * 4;
+        if (platform_traits().textures_off_main_thread && !unwanted.load(std::memory_order_relaxed)) {
+            texture = label_texture(built, raster_scale);
+            unload_image(built);
+            image.reset();
+        }
     }
+
+    Color fill_at(size_t offset, Color base) const;
+    Image build_horizontal_text();
+    Image build_vertical_text();
 };
 
 namespace {
     class TextBuildPool {
     public:
         TextBuildPool() {
-            const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u);
-            try {
-                for (unsigned i = 0; i < n; ++i) {
+            const unsigned cores = std::thread::hardware_concurrency();
+            const unsigned n = std::clamp(cores > 0 ? cores / 2 : 2u, 1u, 4u);
+            for (unsigned i = 0; i < n; ++i) {
+                try {
                     workers.emplace_back([this] { run(); });
+                } catch (const std::system_error& e) { // with none at all, submit() builds the labels itself
+                    spdlog::warn("Label thread not started: {}", e.what());
+                    break;
                 }
-            } catch (const std::system_error& e) {
-                spdlog::warn("Text labels: only {} of {} threads started: {}", workers.size(), n, e.what());
             }
+        }
+
+        void withdraw(const std::shared_ptr<TextBuildJob>& job) {
+            std::scoped_lock lock(mutex);
+            std::erase(queue, job);
         }
 
         void submit(const std::shared_ptr<TextBuildJob>& job) {
@@ -77,9 +221,24 @@ namespace {
             }
             {
                 std::scoped_lock lock(mutex);
+                ask(*job);
                 queue.push_back(job);
             }
             cv.notify_one();
+        }
+
+        void ask(TextBuildJob& job) { job.asked.store(++asks, std::memory_order_relaxed); }
+
+        void stop() {
+            {
+                std::scoped_lock lock(mutex);
+                stopping = true;
+            }
+            cv.notify_all();
+            for (std::thread& worker : workers) {
+                worker.join();
+            }
+            workers.clear();
         }
 
     private:
@@ -88,9 +247,14 @@ namespace {
                 std::shared_ptr<TextBuildJob> job;
                 {
                     std::unique_lock lock(mutex);
-                    cv.wait(lock, [this] { return !queue.empty(); });
-                    job = std::move(queue.front());
-                    queue.pop_front();
+                    cv.wait(lock, [this] { return stopping || !queue.empty(); });
+                    if (queue.empty()) {
+                        return;
+                    }
+                    const auto next = std::ranges::max_element(
+                        queue, {}, [](const auto& waiting) { return waiting->asked.load(std::memory_order_relaxed); });
+                    job = std::move(*next);
+                    queue.erase(next);
                 }
                 job->run();
             }
@@ -99,18 +263,30 @@ namespace {
         std::mutex mutex;
         std::condition_variable cv;
         std::deque<std::shared_ptr<TextBuildJob>> queue;
+        std::atomic<uint64_t> asks = 0;
+        bool stopping = false;
         std::vector<std::thread> workers;
     };
 
-    // Leaked on purpose: the workers run for the life of the process and must not be joined
-    // during static destruction
+    std::atomic<bool> pool_started = false;
+
+    // Leaked on purpose: the workers must not be joined during static destruction; stop_text_building ends them
     TextBuildPool& text_build_pool() {
         static TextBuildPool* pool = new TextBuildPool();
+        pool_started = true;
         return *pool;
     }
 } // namespace
 
-FontManager::FontManager() : generation(next_font_generation.fetch_add(1, std::memory_order_relaxed)) {}
+void stop_text_building() {
+    if (pool_started) {
+        text_build_pool().stop();
+    }
+}
+
+FontManager::FontManager()
+    : generation(next_font_generation.fetch_add(1, std::memory_order_relaxed)),
+      label_glyphs(std::make_shared<LabelGlyphs>(nullptr)) {}
 
 uint64_t FontManager::cache_generation() const {
     std::scoped_lock lock(font_mutex);
@@ -140,21 +316,36 @@ bool FontManager::init(const fs::path& font_path) {
     if (!exists(font_path)) {
         throw std::runtime_error("Failed to load font: " + font_path.string());
     }
+    std::error_code no_size, no_time;
+    const uintmax_t size_on_disk = fs::file_size(font_path, no_size);
+    const fs::file_time_type time = fs::last_write_time(font_path, no_time);
+    const bool same = font_data && !no_size && !no_time && this->font_path == font_path &&
+                      font_size_on_disk == size_on_disk && font_time == time;
     this->font_path = font_path;
     for (auto& [size, entry] : fonts) {
         release_font(entry);
         release_cache(entry);
     }
     fonts.clear();
-    font_data = load_file_bytes(font_path.string().c_str());
-    if (font_data.empty()) {
+    metrics.clear();
+    metrics_count = 0;
+    if (!same) {
+        font_data.reset(); // the old one goes first: there may be no room for both
+        label_glyphs = std::make_shared<LabelGlyphs>(nullptr);
+        std::vector<unsigned char> bytes = load_file_bytes(font_path.string().c_str());
+        font_data = bytes.empty() ? nullptr : std::make_shared<const std::vector<unsigned char>>(std::move(bytes));
+        font_size_on_disk = no_size ? 0 : size_on_disk;
+        font_time = no_time ? fs::file_time_type{} : time;
+    }
+    if (!font_data) {
         throw std::runtime_error("Failed to read font data: " + font_path.string());
     }
-    if (!font_is_complete(font_data)) {
+    if (!font_is_complete(*font_data)) {
         spdlog::error("Font {} is not complete", font_path.string());
-        font_data.clear();
+        font_data.reset();
         return false;
     }
+    label_glyphs = std::make_shared<LabelGlyphs>(font_data);
     return true;
 }
 
@@ -304,6 +495,9 @@ void FontManager::unload() {
         release_cache(entry);
     }
     fonts.clear();
+    metrics.clear();
+    metrics_count = 0;
+    label_glyphs = std::make_shared<LabelGlyphs>(font_data);
 }
 
 void FontManager::evict_lru(int keep_size) {
@@ -480,10 +674,19 @@ bool FontManager::register_codepoints(SizedFont& entry, int font_size, const std
     return true;
 }
 
+static int raster_font_size(int font_size, float raster_scale) {
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(font_size) * raster_scale)));
+}
+
 void FontManager::register_text(const std::string& text, int font_size) {
+    Font font = metrics_font(text, raster_font_size(font_size, platform_text_raster_scale()));
+    glyphs_for_labels()->fill(font);
+    unload_font(font);
+}
+
+std::shared_ptr<LabelGlyphs> FontManager::glyphs_for_labels() const {
     std::scoped_lock lock(font_mutex);
-    font_size = std::max(font_size, 1);
-    register_codepoints(fonts[font_size], font_size, text);
+    return label_glyphs;
 }
 
 FontManager::SizedFont& FontManager::acquire(const std::string& text, int font_size) {
@@ -534,6 +737,7 @@ static void blit_over(Image* dst, const Image& src, int x0, int y0) {
                 o[3] = 255;
                 continue;
             }
+            // The last case holds for every alpha. The other two are what it comes to without a division by a variable.
             const int da = o[3];
             if (da == 0) {
                 std::memcpy(o, s, 4);
@@ -702,72 +906,91 @@ static void stamp_outline(Image* dst, const Font& font, const char* text, Vec2 p
     unload_image(o);
 }
 
-static Font deep_copy_font(const Font& src, const std::string& text) {
-    Font dst = src;
-    dst.glyphs = nullptr;
-    dst.recs = nullptr;
-    dst.glyphCount = 0;
-    if (src.glyphCount > 0 && src.glyphs) {
-        std::unordered_set<int> required{'A', '?', ' '};
-        for (const char* ptr = text.c_str(); *ptr;) {
-            int length = 0;
-            const int codepoint = get_codepoint_next(ptr, &length);
-            if (length <= 0) {
-                break;
-            }
-            required.insert(codepoint);
-            ptr += length;
-        }
-        std::vector<int> kept;
-        for (int i = 0; i < src.glyphCount; ++i) {
-            if (i == 0 || required.contains(src.glyphs[i].value)) {
-                kept.push_back(i);
-            }
-        }
-        dst.glyphCount = static_cast<int>(kept.size());
-        dst.glyphs = static_cast<GlyphInfo*>(std::malloc(kept.size() * sizeof(GlyphInfo)));
-        dst.recs = static_cast<Rect*>(std::malloc(kept.size() * sizeof(Rect)));
-        for (size_t copied = 0; copied < kept.size(); ++copied) {
-            const int i = kept[copied];
-            dst.glyphs[copied] = src.glyphs[i];
-            const Image& si = src.glyphs[i].image;
-            dst.recs[copied] =
-                src.recs ? src.recs[i] : Rect{0, 0, static_cast<float>(si.width), static_cast<float>(si.height)};
-            Image& di = dst.glyphs[copied].image;
-            if (si.data && si.width > 0 && si.height > 0) {
-                int dataSize = get_pixel_data_size(si.width, si.height, si.format);
-                di.data = std::malloc(dataSize);
-                memcpy(di.data, si.data, dataSize);
-            } else {
-                di.data = nullptr;
-            }
-        }
-    }
-    return dst;
-}
-
 // NOTE: the returned Font aliases manager-owned glyphs/recs/texture; it is only valid
-// until the next acquire()/register_text() call for any size. Use copy_font() to keep it.
+// until the next acquire() call for any size.
 Font FontManager::get_font(const std::string& text, int font_size) {
     std::scoped_lock lock(font_mutex);
     return acquire(text, font_size).font;
 }
 
-Font FontManager::copy_font(const std::string& text, int font_size) {
+// "?" stands in for what the font lacks; the first glyph stands in where there is no "?".
+static std::vector<int> label_codepoints(const std::string& text) {
+    std::vector<int> cps{'A', '?', ' '};
+    for (const char* ptr = text.c_str(); *ptr;) {
+        int length = 0;
+        const int codepoint = get_codepoint_next(ptr, &length);
+        if (length <= 0) {
+            break;
+        }
+        if (codepoint != 'A' && codepoint != '?' && codepoint != ' ') {
+            cps.push_back(codepoint);
+        }
+        ptr += length;
+    }
+    std::sort(cps.begin() + 3, cps.end());
+    cps.erase(std::unique(cps.begin() + 3, cps.end()), cps.end());
+    return cps;
+}
+
+void FontManager::add_metrics(GlyphMetrics& known, const std::vector<int>& cps, int font_size, float layout_font_size,
+                              float layout_spacing) {
+    std::vector<GlyphInfo> glyphs = load_font_metrics(font_bytes(), font_size, cps);
+    for (const int cp : cps) {
+        const int folded = static_cast<int>(han_fold_codepoint(static_cast<uint32_t>(cp)));
+        if (folded != cp && std::ranges::find(glyphs, cp, &GlyphInfo::value) == glyphs.end()) {
+            for (GlyphInfo glyph : load_font_metrics(font_bytes(), font_size, {{folded}})) {
+                glyph.value = cp;
+                glyphs.push_back(glyph);
+            }
+        }
+    }
+    Font made;
+    made.baseSize = font_size;
+    made.glyphCount = static_cast<int>(glyphs.size());
+    made.glyphs = glyphs.data();
+    platform_adjust_label_font(made, font_bytes(), layout_font_size, layout_spacing);
+    for (const int cp : cps) {
+        known.try_emplace(cp);
+    }
+    for (const GlyphInfo& glyph : glyphs) {
+        known[glyph.value] = glyph;
+    }
+    metrics_count += cps.size();
+}
+
+Font FontManager::metrics_font(const std::string& text, int font_size, float layout_font_size, float layout_spacing) {
     std::scoped_lock lock(font_mutex);
     font_size = std::max(font_size, 1);
-    auto& entry = fonts[font_size];
-    register_codepoints(entry, font_size, text);
-    // Outlined labels composite the cached bitmaps; packing/uploading an atlas would be unused work.
-    Font source;
-    source.baseSize = font_size;
-    source.glyphPadding = 4;
-    source.glyphCount = static_cast<int>(entry.cache.size());
-    source.glyphs = entry.cache.data();
-    Font copy = deep_copy_font(source, text);
-    entry.last_used = ++use_clock;
-    evict_lru(font_size);
-    return copy;
+    if (metrics_count > MAX_METRICS) {
+        metrics.clear();
+        metrics_count = 0;
+    }
+    GlyphMetrics& known = metrics[{font_size, layout_font_size, layout_spacing}];
+    const std::vector<int> cps = label_codepoints(text);
+    std::vector<int> fresh;
+    std::ranges::copy_if(cps, std::back_inserter(fresh), [&](int cp) { return !known.contains(cp); });
+    if (!fresh.empty()) {
+        add_metrics(known, fresh, font_size, layout_font_size, layout_spacing);
+    }
+
+    Font font;
+    font.baseSize = font_size;
+    font.glyphPadding = 4;
+    font.glyphs = static_cast<GlyphInfo*>(std::malloc(cps.size() * sizeof(GlyphInfo)));
+    font.recs = static_cast<Rect*>(std::malloc(cps.size() * sizeof(Rect)));
+    if (!font.glyphs || !font.recs) {
+        unload_font(font);
+        throw std::bad_alloc();
+    }
+    for (const int cp : cps) {
+        if (const std::optional<GlyphInfo>& glyph = known.find(cp)->second) {
+            font.glyphs[font.glyphCount] = *glyph;
+            font.recs[font.glyphCount] = {0, 0, static_cast<float>(glyph->image.width),
+                                          static_cast<float>(glyph->image.height)};
+            font.glyphCount++;
+        }
+    }
+    return font;
 }
 
 // Characters placed to the right of the preceding glyph at the same y,
@@ -909,7 +1132,7 @@ std::string strip_text_markup(const std::string& text) {
     return parse_color_markup(text, spans);
 }
 
-Color OutlinedText::fill_at(size_t offset, Color base) const {
+Color TextBuildJob::fill_at(size_t offset, Color base) const {
     for (const TextColorSpan& span : color_spans) {
         if (offset >= span.begin && offset < span.end) {
             return span.color;
@@ -919,18 +1142,28 @@ Color OutlinedText::fill_at(size_t offset, Color base) const {
 }
 
 OutlinedText::OutlinedText(std::string text, int font_size, Color color, Color outline_color, bool is_vertical,
-                           float outline_thickness, float spacing, float v_advance, const std::string& font_name)
-    : font_size(static_cast<float>(font_size)), outline_thickness(outline_thickness * global_tex.screen_scale),
-      v_advance(v_advance) {
+                           float outline_thickness, float spacing, float v_advance, const std::string& font_name) {
+    std::vector<TextColorSpan> color_spans;
     this->text = parse_color_markup(text, color_spans);
     auto& manager = named_font_manager(font_name);
+    if (platform_traits().label_budget > 0) {
+        source = std::make_unique<Source>(Source{manager.cache_generation(), font_size, color, outline_color,
+                                                 is_vertical, outline_thickness, spacing, v_advance, font_name, text});
+    }
+    outline_thickness *= global_tex.screen_scale;
+    raster_scale = platform_text_raster_scale();
+    if (raster_scale != 1.0f) {
+        const float layout_pad = static_cast<float>(static_cast<int>(outline_thickness) + 2);
+        const float raster_pad = static_cast<float>(static_cast<int>(outline_thickness * raster_scale) + 2);
+        raster_inset = raster_pad / raster_scale - layout_pad;
+    }
     if (outlined_text_cache().enabled()) {
         const auto rgba = [](Color c) {
             return static_cast<uint32_t>(c.r) | (static_cast<uint32_t>(c.g) << 8) | (static_cast<uint32_t>(c.b) << 16) |
                    (static_cast<uint32_t>(c.a) << 24);
         };
         cache_key = std::format("{}/{}/{}/{}/{}/{}/{}/{}/{}", manager.cache_generation(), font_size, rgba(color),
-                                rgba(outline_color), is_vertical, this->outline_thickness, spacing, v_advance, text);
+                                rgba(outline_color), is_vertical, outline_thickness, spacing, v_advance, text);
         if (auto cached = outlined_text_cache().get(cache_key)) {
             cached_texture = std::move(cached);
             texture = cached_texture->texture;
@@ -940,10 +1173,26 @@ OutlinedText::OutlinedText(std::string text, int font_size, Color color, Color o
             return;
         }
     }
-    worker_font = manager.copy_font(this->text, font_size);
+    float layout_font_size = 0.0f, layout_spacing = 0.0f;
+    if (raster_scale != 1.0f) {
+        layout_font_size = static_cast<float>(font_size);
+        font_size = raster_font_size(font_size, raster_scale);
+        outline_thickness *= raster_scale;
+        if (is_vertical) {
+            spacing *= raster_scale;
+        } else {
+            // Part of a pixel between glyphs cannot be placed: the platform puts the spacing into the advances.
+            // (Horizontal text takes a negative spacing as none.)
+            layout_spacing = std::max(spacing, 0.0f);
+            spacing = 0.0f;
+        }
+    }
+    build_job = std::make_shared<TextBuildJob>();
+    build_job->font = manager.metrics_font(this->text, font_size, layout_font_size, layout_spacing);
+    const Font& font = build_job->font;
 
     if (is_vertical) {
-        float char_height = measure_text_ex(worker_font, "A", font_size, spacing).y;
+        float char_height = measure_text_ex(font, "A", font_size, spacing).y;
         float max_char_width = 0.0f;
         int char_count = 0;
         const char* ptr = this->text.c_str();
@@ -954,82 +1203,166 @@ OutlinedText::OutlinedText(std::string text, int font_size, Color color, Color o
                 break;
             }
             std::string s(ptr, cp_size);
-            float w = measure_text_ex(worker_font, s.c_str(), font_size, spacing).x;
+            float w = measure_text_ex(font, s.c_str(), font_size, spacing).x;
             max_char_width = std::max(max_char_width, w);
             ++char_count;
             ptr += cp_size;
         }
-        int pad = static_cast<int>(this->outline_thickness) + 2;
+        int pad = static_cast<int>(outline_thickness) + 2;
         width = max_char_width + pad * 2;
         height = char_height * (1.0f + (char_count - 1) * v_advance) + pad * 2;
     } else {
         float sp = (spacing < 0) ? 0.0f : spacing;
-        int pad = static_cast<int>(this->outline_thickness) + 2;
+        int pad = static_cast<int>(outline_thickness) + 2;
         auto lines = split_lines(this->text);
-        float line_h = measure_text_ex(worker_font, "A", font_size, sp).y;
-        float line_advance = line_h + this->outline_thickness * 2;
+        float line_h = measure_text_ex(font, "A", font_size, sp).y;
+        float line_advance = line_h + outline_thickness * 2;
         float max_w = 0.0f;
         for (const auto& line : lines) {
-            float lw = measure_text_ex(worker_font, line.c_str(), font_size, sp).x;
+            float lw = measure_text_ex(font, line.c_str(), font_size, sp).x;
             max_w = std::max(max_w, lw);
         }
         width = max_w + pad * 2;
         height = line_advance * (lines.size() - 1) + line_h + pad * 2;
     }
+    width = width / raster_scale - 2.0f * raster_inset;
+    height = height / raster_scale - 2.0f * raster_inset;
 
-#ifdef __EMSCRIPTEN__
-    {
-        auto data = is_vertical ? build_vertical_text(color, outline_color, spacing)
-                                : build_horizontal_text(color, outline_color, spacing);
-        pending_image = std::move(data.img);
-    }
-#else
-    if (!platform_async_text_build()) {
-        auto data = is_vertical ? build_vertical_text(color, outline_color, spacing)
-                                : build_horizontal_text(color, outline_color, spacing);
-        pending_image = data.img;
+    if (source && take_same_texture()) {
+        build_job.reset();
         return;
     }
-    build_job = std::make_shared<TextBuildJob>();
-    build_job->text = this;
+    build_job->text = this->text;
+    build_job->color_spans = std::move(color_spans);
+    build_job->font_size = static_cast<float>(font_size);
+    build_job->outline_thickness = outline_thickness;
+    build_job->v_advance = v_advance;
+    build_job->raster_scale = raster_scale;
     build_job->color = color;
     build_job->outline_color = outline_color;
     build_job->spacing = spacing;
     build_job->vertical = is_vertical;
-    text_build_pool().submit(build_job);
+    build_job->glyphs = manager.glyphs_for_labels();
+#ifndef __EMSCRIPTEN__
+    if (platform_async_text_build()) {
+        if (source) {
+            count_texture(static_cast<size_t>(std::max(width * height * raster_scale * raster_scale, 1.0f)) * 4);
+        }
+        text_build_pool().submit(build_job);
+        return;
+    }
 #endif
+    build_job->run();
+}
+
+static std::vector<OutlinedText*> counted_labels;
+static size_t counted_bytes = 0;
+
+void OutlinedText::count_texture(size_t bytes) {
+    if (texture_bytes == 0) {
+        last_drawn_ms = get_current_ms();
+        counted_labels.push_back(this);
+    }
+    counted_bytes += bytes - texture_bytes;
+    texture_bytes = bytes;
+}
+
+void OutlinedText::discount_texture() {
+    if (texture_bytes == 0) {
+        return;
+    }
+    counted_bytes -= texture_bytes;
+    texture_bytes = 0;
+    std::erase(counted_labels, this);
+}
+
+bool OutlinedText::take_same_texture() {
+    const auto same = std::ranges::find_if(
+        counted_labels, [&](const OutlinedText* label) { return label->cached_texture && *label->source == *source; });
+    if (same == counted_labels.end()) {
+        return false;
+    }
+    cached_texture = (*same)->cached_texture;
+    count_texture((*same)->texture_bytes);
+    return true;
+}
+
+void OutlinedText::abandon_build() {
+    if (!build_job) {
+        return;
+    }
+    if (!build_job->done.load(std::memory_order_acquire)) {
+        build_job->unwanted.store(true, std::memory_order_relaxed);
+        text_build_pool().withdraw(build_job);
+    }
+    build_job.reset();
+}
+
+void OutlinedText::drop_idle_labels() {
+    constexpr double IDLE_MS = 2000.0;
+    static double last_look_ms = 0.0;
+    const size_t budget = platform_traits().label_budget;
+    const double now = get_frame_ms();
+    if (counted_bytes <= budget || now == last_look_ms) {
+        return;
+    }
+    const double previous_look_ms = std::exchange(last_look_ms, now);
+    for (int looks = 0; looks < 4 && counted_bytes > budget; looks++) {
+        const auto oldest = std::ranges::min_element(counted_labels, {}, &OutlinedText::last_drawn_ms);
+        OutlinedText* label = *oldest;
+        // The second: a frame may take longer than that, a load for example, and what it drew is still on the screen.
+        if (now - label->last_drawn_ms < IDLE_MS || label->last_drawn_ms >= previous_look_ms) {
+            return;
+        }
+        label->texture.reset();
+        label->cached_texture.reset();
+        label->rebuilt.reset();
+        label->abandon_build();
+        label->dropped = true;
+        counted_bytes -= label->texture_bytes;
+        label->texture_bytes = 0;
+        counted_labels.erase(oldest);
+    }
+}
+
+void OutlinedText::rebuild_texture() {
+    if (!rebuilt) {
+        rebuilt = std::make_unique<OutlinedText>(source->text, source->font_size, source->color, source->outline_color,
+                                                 source->is_vertical, source->outline_thickness, source->spacing,
+                                                 source->v_advance, source->font_name);
+        const size_t bytes = rebuilt->texture_bytes;
+        rebuilt->discount_texture();
+        rebuilt->source.reset();
+        count_texture(std::max<size_t>(bytes, 4));
+    }
+    if (!rebuilt->upload_pending()) {
+        return;
+    }
+    texture = rebuilt->texture;
+    cached_texture = rebuilt->cached_texture;
+    width = rebuilt->width;
+    height = rebuilt->height;
+    top_extra = rebuilt->top_extra;
+    rebuilt.reset();
+    if (texture->id == 0) {
+        discount_texture();
+        return;
+    }
 }
 
 OutlinedText::~OutlinedText() {
-    if (build_job) {
-        std::scoped_lock lock(build_job->mutex);
-        build_job->text = nullptr;
-        if (build_job->image.has_value()) {
-            unload_image(build_job->image.value());
-            build_job->image.reset();
-        }
-    }
-    if (pending_image.has_value()) {
-        unload_image(pending_image.value());
-        pending_image.reset();
-    }
-    if (worker_font.glyphCount > 0) {
-        worker_font.texture = {};
-        unload_font(worker_font);
-    }
-    if (texture.has_value() && !cached_texture) {
-        unload_texture(texture.value());
-    }
+    discount_texture();
+    abandon_build();
 }
 
-OutlinedText::BuildData OutlinedText::build_horizontal_text(Color color, Color outline_color, float spacing) {
+Image TextBuildJob::build_horizontal_text() {
     float sp = (spacing < 0) ? 0.0f : spacing;
     auto lines = split_lines(text);
-    float line_h = measure_text_ex(worker_font, "A", font_size, sp).y;
+    float line_h = measure_text_ex(font, "A", font_size, sp).y;
     float line_advance = line_h + outline_thickness * 2;
     float max_w = 0.0f;
     for (const auto& line : lines) {
-        float lw = measure_text_ex(worker_font, line.c_str(), font_size, sp).x;
+        float lw = measure_text_ex(font, line.c_str(), font_size, sp).x;
         max_w = std::max(max_w, lw);
     }
 
@@ -1044,11 +1377,11 @@ OutlinedText::BuildData OutlinedText::build_horizontal_text(Color color, Color o
     for (size_t li = 0; li < lines.size(); li++) {
         float y = pad + top_extra + li * line_advance;
         if (outline_thickness > 0) {
-            stamp_outline(&img, worker_font, lines[li].c_str(), {static_cast<float>(pad), y}, font_size, sp,
-                          outline_color, outline_thickness);
+            stamp_outline(&img, font, lines[li].c_str(), {static_cast<float>(pad), y}, font_size, sp, outline_color,
+                          outline_thickness);
         }
         if (color_spans.empty()) {
-            draw_text_clean(&img, worker_font, lines[li].c_str(), {static_cast<float>(pad), y}, font_size, sp, color);
+            draw_text_clean(&img, font, lines[li].c_str(), {static_cast<float>(pad), y}, font_size, sp, color);
         } else {
             int x = pad;
             for (size_t i = 0; i < lines[li].size();) {
@@ -1057,20 +1390,20 @@ OutlinedText::BuildData OutlinedText::build_horizontal_text(Color color, Color o
                 if (n <= 0) {
                     break;
                 }
-                draw_text_clean(&img, worker_font, lines[li].substr(i, n).c_str(), {static_cast<float>(x), y},
-                                font_size, sp, fill_at(line_start + i, color));
-                x += glyph_advance(worker_font, get_glyph_index(worker_font, cp), sp);
+                draw_text_clean(&img, font, lines[li].substr(i, n).c_str(), {static_cast<float>(x), y}, font_size, sp,
+                                fill_at(line_start + i, color));
+                x += glyph_advance(font, get_glyph_index(font, cp), sp);
                 i += n;
             }
         }
         line_start += lines[li].size() + 1;
     }
 
-    return {img};
+    return img;
 }
 
-OutlinedText::BuildData OutlinedText::build_vertical_text(Color color, Color outline_color, float spacing) {
-    float char_height = measure_text_ex(worker_font, "A", font_size, spacing).y;
+Image TextBuildJob::build_vertical_text() {
+    float char_height = measure_text_ex(font, "A", font_size, spacing).y;
 
     // Parse the text into items. Consecutive runs of 2+ hgroup chars (!, ?)
     // become a single item drawn horizontally; everything else is one item.
@@ -1109,7 +1442,7 @@ OutlinedText::BuildData OutlinedText::build_vertical_text(Color color, Color out
             item.width = 0.0f;
             item.offset = next_offset;
             for (const auto& s : item.chars) {
-                item.width += measure_text_ex(worker_font, s.c_str(), font_size, spacing).x;
+                item.width += measure_text_ex(font, s.c_str(), font_size, spacing).x;
                 next_offset += s.size();
             }
             items.push_back(std::move(item));
@@ -1118,7 +1451,7 @@ OutlinedText::BuildData OutlinedText::build_vertical_text(Color color, Color out
             TextItem item;
             item.is_hgroup = false;
             item.chars = {raw_chars[i]};
-            item.width = measure_text_ex(worker_font, raw_chars[i].c_str(), font_size, spacing).x;
+            item.width = measure_text_ex(font, raw_chars[i].c_str(), font_size, spacing).x;
             item.offset = next_offset;
             next_offset += raw_chars[i].size();
             items.push_back(std::move(item));
@@ -1172,14 +1505,14 @@ OutlinedText::BuildData OutlinedText::build_vertical_text(Color color, Color out
                 float cx = pad + (max_item_width - item.width) / 2.0f;
                 size_t char_offset = item.offset;
                 for (const auto& s : item.chars) {
-                    float cw = measure_text_ex(worker_font, s.c_str(), font_size, spacing).x;
+                    float cw = measure_text_ex(font, s.c_str(), font_size, spacing).x;
                     if (pass == 0) {
                         if (outline_thickness > 0) {
-                            stamp_outline(target, worker_font, s.c_str(), {cx, y}, font_size, spacing, outline_color,
+                            stamp_outline(target, font, s.c_str(), {cx, y}, font_size, spacing, outline_color,
                                           outline_thickness);
                         }
                     } else {
-                        draw_text_clean(target, worker_font, s.c_str(), {cx, y}, font_size, spacing,
+                        draw_text_clean(target, font, s.c_str(), {cx, y}, font_size, spacing,
                                         fill_at(char_offset, color));
                     }
                     cx += cw;
@@ -1199,14 +1532,12 @@ OutlinedText::BuildData OutlinedText::build_vertical_text(Color color, Color out
 
                     if (pass == 0) {
                         if (outline_thickness > 0) {
-                            stamp_outline(&tmp, worker_font, s.c_str(),
-                                          {static_cast<float>(pad), static_cast<float>(pad)}, font_size, spacing,
-                                          outline_color, outline_thickness);
+                            stamp_outline(&tmp, font, s.c_str(), {static_cast<float>(pad), static_cast<float>(pad)},
+                                          font_size, spacing, outline_color, outline_thickness);
                         }
                     } else {
-                        draw_text_clean(&tmp, worker_font, s.c_str(),
-                                        {static_cast<float>(pad), static_cast<float>(pad)}, font_size, spacing,
-                                        fill_at(item.offset, color));
+                        draw_text_clean(&tmp, font, s.c_str(), {static_cast<float>(pad), static_cast<float>(pad)},
+                                        font_size, spacing, fill_at(item.offset, color));
                     }
                     image_rotate_cw(&tmp);
 
@@ -1218,11 +1549,11 @@ OutlinedText::BuildData OutlinedText::build_vertical_text(Color color, Color out
                 } else {
                     if (pass == 0) {
                         if (outline_thickness > 0) {
-                            stamp_outline(target, worker_font, s.c_str(), {x, draw_y}, font_size, spacing,
-                                          outline_color, outline_thickness);
+                            stamp_outline(target, font, s.c_str(), {x, draw_y}, font_size, spacing, outline_color,
+                                          outline_thickness);
                         }
                     } else {
-                        draw_text_clean(target, worker_font, s.c_str(), {x, draw_y}, font_size, spacing,
+                        draw_text_clean(target, font, s.c_str(), {x, draw_y}, font_size, spacing,
                                         fill_at(item.offset, color));
                     }
                 }
@@ -1235,54 +1566,64 @@ OutlinedText::BuildData OutlinedText::build_vertical_text(Color color, Color out
         }
     }
 
-    return {img};
+    return img;
 }
 
 bool OutlinedText::upload_pending() {
-    std::optional<Image> img;
-    std::unique_lock<std::mutex> build_lock;
-    if (build_job) {
-        build_lock = std::unique_lock<std::mutex>(build_job->mutex, std::try_to_lock);
-        if (!build_lock.owns_lock() || !build_job->image.has_value()) {
-            return false;
-        }
-        img = build_job->image;
-        build_job->image.reset();
-        build_lock.unlock();
-    } else {
-        if (!pending_image.has_value()) {
-            return false;
-        }
-        img = pending_image;
-        pending_image.reset();
+    if (cached_texture) {
+        texture = cached_texture->texture;
+        width = cached_texture->width;
+        height = cached_texture->height;
+        top_extra = cached_texture->top_extra;
+        return true;
     }
-
-    // the build task still reads worker_font; only release it once the task has finished
-    worker_font.texture = {};
-    unload_font(worker_font);
-    worker_font = {};
-
-    Texture tex = load_texture_from_image(*img);
+    if (!build_job) {
+        return false;
+    }
+    if (!build_job->done.load(std::memory_order_acquire)) {
+        text_build_pool().ask(*build_job);
+        return false;
+    }
+    if (!build_job->image && !build_job->texture) {
+        return false;
+    }
+    const std::shared_ptr<TextBuildJob> job = std::exchange(build_job, nullptr);
+    Texture tex = job->texture ? *std::exchange(job->texture, std::nullopt) : label_texture(*job->image, raster_scale);
     set_texture_filter(tex, texture_filter::BILINEAR);
-    unload_image(*img);
+    top_extra = job->top_extra;
 
     texture = tex;
-    width = tex.width;
-    height = static_cast<float>(tex.height) - top_extra;
-    if (!cache_key.empty() && tex.id != 0) {
+    width = static_cast<float>(tex.width) - 2.0f * raster_inset;
+    height = static_cast<float>(tex.height) - top_extra / raster_scale - 2.0f * raster_inset;
+    if (tex.id != 0) {
         cached_texture = std::make_shared<CachedOutlinedText>();
         cached_texture->texture = tex;
         cached_texture->width = width;
         cached_texture->height = height;
         cached_texture->top_extra = top_extra;
+    }
+    if (!cache_key.empty() && tex.id != 0) {
         outlined_text_cache().put(cache_key, cached_texture, static_cast<size_t>(tex.width) * tex.height * 4);
+    } else if (source && tex.id != 0) {
+        count_texture(job->image_bytes);
+    } else if (source) { // no memory for it
+        discount_texture();
     }
     return true;
 }
 
 void OutlinedText::draw(const DrawTextureParams& params) {
+    if (source) {
+        last_drawn_ms = get_frame_ms();
+        drop_idle_labels();
+    }
     if (!texture.has_value()) {
-        upload_pending();
+        platform_label_unfinished();
+        if (dropped) {
+            rebuild_texture();
+        } else {
+            upload_pending();
+        }
     }
 
     if (!texture.has_value()) {
@@ -1291,10 +1632,11 @@ void OutlinedText::draw(const DrawTextureParams& params) {
 
     Rect src = params.src.value_or(Rect{0, 0, static_cast<float>(texture->width), static_cast<float>(texture->height)});
     const SkinInfo* pos = position_key.empty() ? nullptr : font_manager.get_text_info(position_key);
-    float dx = params.x + (pos ? pos->x : x_offset);
-    float dy = params.y + (pos ? pos->y : y_offset) - top_extra;
+    float dx = params.x + (pos ? pos->x : x_offset) - raster_inset;
+    float dy = params.y + (pos ? pos->y : y_offset) - top_extra / raster_scale - raster_inset;
 
     if (params.x2 == 0.0f && params.y2 == 0.0f) {
+        platform_label_rounded(dx, dy);
         dx = roundf(dx);
         dy = roundf(dy);
     }

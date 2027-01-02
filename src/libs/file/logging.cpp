@@ -159,3 +159,10 @@ void setup_logging(const std::string& log_level_str) {
         setup_fallback_logging(log_level_str);
     }
 }
+
+void stop_logging_thread() {
+    spdlog::flush_every(std::chrono::seconds(0));
+    if (const auto logger = spdlog::default_logger()) {
+        logger->flush();
+    }
+}

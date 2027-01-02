@@ -10,9 +10,12 @@
 #endif
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <exception>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -28,6 +31,8 @@
 #include "../asset_cache.h"
 #include "../encoding.h"
 #include "../gfx.h"
+#include "../network/online_songs.h"
+#include "../parsers/osu.h"
 
 namespace {
 
@@ -39,6 +44,14 @@ namespace {
         std::vector<Path> files;
         std::vector<Path> definitions;
         std::vector<Path> osu_parent_folders;
+        bool complete;
+
+        static void normalize(Path& path) {
+            path = path.lexically_normal();
+            if (!path.empty() && path.filename().empty()) {
+                path = path.parent_path();
+            }
+        }
 
         static bool within(const Path& path, const Path& root) {
             if (root == ".") {
@@ -53,15 +66,20 @@ namespace {
             return !root.empty();
         }
 
+        bool covers(const Path& path) const {
+            if (std::ranges::none_of(roots, [&](const auto& root) { return within(path, root); })) {
+                return false;
+            }
+            if (complete || path == ".") {
+                return true;
+            }
+            const auto first = std::ranges::lower_bound(files, path);
+            return first != files.end() && within(*first, path);
+        }
+
     public:
-        SongFileSnapshot(std::vector<Path> roots, std::vector<Path> files)
-            : roots(std::move(roots)), files(std::move(files)) {
-            auto normalize = [](Path& path) {
-                path = path.lexically_normal();
-                if (!path.empty() && path.filename().empty()) {
-                    path = path.parent_path();
-                }
-            };
+        SongFileSnapshot(std::vector<Path> roots, std::vector<Path> files, bool complete)
+            : roots(std::move(roots)), files(std::move(files)), complete(complete) {
             for (auto& path : this->roots) {
                 normalize(path);
             }
@@ -86,12 +104,14 @@ namespace {
             osu_parent_folders.erase(std::ranges::unique(osu_parent_folders).begin(), osu_parent_folders.end());
         }
 
+        bool unknown(Path path) const {
+            normalize(path);
+            return !complete && !covers(path);
+        }
+
         std::optional<ScannedFolderState> folder_state(Path path) const {
-            path = path.lexically_normal();
-            if (!path.empty() && path.filename().empty()) {
-                path = path.parent_path();
-            }
-            if (std::ranges::none_of(roots, [&](const auto& root) { return within(path, root); })) {
+            normalize(path);
+            if (!covers(path)) {
                 return std::nullopt;
             }
             auto definition = std::ranges::lower_bound(definitions, path);
@@ -106,11 +126,8 @@ namespace {
         }
 
         std::optional<std::vector<Path>> under(Path path) const {
-            path = path.lexically_normal();
-            if (!path.empty() && path.filename().empty()) {
-                path = path.parent_path();
-            }
-            if (std::ranges::none_of(roots, [&](const auto& root) { return within(path, root); })) {
+            normalize(path);
+            if (!covers(path)) {
                 return std::nullopt;
             }
             if (path == ".") {
@@ -210,7 +227,19 @@ namespace {
 
     std::mutex snapshot_mutex;
     std::shared_ptr<const SongFileSnapshot> song_file_snapshot;
+    std::vector<std::filesystem::path> navigation_files; // of the last scan, under snapshot_mutex
 } // namespace
+
+std::vector<fs::path> scanned_navigation_files() {
+    std::scoped_lock lock(snapshot_mutex);
+    return navigation_files;
+}
+
+void use_known_song_files(const std::vector<fs::path>& roots, std::vector<fs::path> files) {
+    auto snapshot = std::make_shared<SongFileSnapshot>(roots, std::move(files), false);
+    std::scoped_lock lock(snapshot_mutex);
+    song_file_snapshot = std::move(snapshot);
+}
 
 std::optional<std::vector<fs::path>> get_scanned_song_entries(const fs::path& directory) {
     std::shared_ptr<const SongFileSnapshot> snapshot;
@@ -233,6 +262,15 @@ std::optional<ScannedFolderState> get_scanned_folder_state(const fs::path& direc
         snapshot = song_file_snapshot;
     }
     return snapshot ? snapshot->folder_state(directory) : std::nullopt;
+}
+
+bool is_unknown_song_folder(const fs::path& directory) {
+    std::shared_ptr<const SongFileSnapshot> snapshot;
+    {
+        std::scoped_lock lock(snapshot_mutex);
+        snapshot = song_file_snapshot;
+    }
+    return snapshot && snapshot->unknown(directory);
 }
 
 void set_working_directory_to_executable() {
@@ -269,13 +307,80 @@ static bool resolve_safe_extract_path(const fs::path& base_dir, const fs::path& 
     return !(parent_rel.empty() || *parent_rel.begin() == "..");
 }
 
+namespace {
+    std::string lower(std::string text) {
+        std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return text;
+    }
+
+    // `report` may throw to end the extraction. That must not unwind through the archive reader's C code, so the
+    // exception waits here until the reader has returned.
+    struct EntryWriter {
+        std::ofstream& out;
+        const std::function<void(size_t)>& report;
+        std::exception_ptr stopped;
+    };
+
+    size_t write_entry(void* opaque, mz_uint64, const void* data, size_t bytes) {
+        auto& writer = *static_cast<EntryWriter*>(opaque);
+        try {
+            writer.out.write(static_cast<const char*>(data), static_cast<std::streamsize>(bytes));
+            writer.report(bytes);
+        } catch (...) {
+            writer.stopped = std::current_exception();
+            return 0;
+        }
+        return writer.out ? bytes : 0;
+    }
+
+    bool extract_entry(mz_zip_archive& zip, const mz_zip_archive_file_stat& stat, const fs::path& file,
+                       const std::function<void(size_t)>& report) {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return false;
+        }
+        EntryWriter writer{out, report, nullptr};
+        const bool read = mz_zip_reader_extract_to_callback(&zip, stat.m_file_index, write_entry, &writer, 0) != 0;
+        out.close();
+        std::error_code ec;
+        if (!read || !out) {
+            fs::remove(file, ec);
+            if (writer.stopped) {
+                std::rethrow_exception(writer.stopped);
+            }
+            return false;
+        }
+        const auto age = std::chrono::system_clock::now() - std::chrono::system_clock::from_time_t(stat.m_time);
+        fs::last_write_time(
+            file, fs::file_time_type::clock::now() - std::chrono::duration_cast<fs::file_time_type::duration>(age), ec);
+        return true;
+    }
+
+    bool is_beatmap_ballast(const fs::path& relative, const std::string& key,
+                            const std::unordered_set<std::string>& named) {
+        static constexpr std::string_view videos[] = {".mp4", ".avi", ".mkv",  ".mov", ".flv",
+                                                      ".wmv", ".mpg", ".mpeg", ".m4v", ".webm"};
+        static constexpr std::string_view sounds[] = {".wav", ".ogg", ".mp3"};
+        static constexpr std::string_view pictures[] = {".jpg", ".jpeg", ".png", ".bmp", ".gif"};
+        const std::string ext = lower(relative.extension().string());
+        if (std::ranges::contains(videos, ext) || ext == ".osb") {
+            return true;
+        }
+        if (named.contains(key)) {
+            return false;
+        }
+        return std::ranges::contains(sounds, ext) ||
+               (std::ranges::contains(pictures, ext) && relative.has_parent_path());
+    }
+} // namespace
+
 static bool already_extracted(const fs::path& file, const mz_zip_archive_file_stat& entry) {
     struct stat info = {};
     return stat(file.string().c_str(), &info) == 0 && static_cast<mz_uint64>(info.st_size) == entry.m_uncomp_size &&
            info.st_mtime == entry.m_time;
 }
 
-void extract_osz(const fs::path& osz_path, const std::function<void()>& on_entry) {
+void extract_osz(const fs::path& osz_path, const std::function<void(float)>& on_progress) {
     fs::path out_dir = osz_path.parent_path() / osz_path.stem();
     std::error_code ec;
     fs::create_directories(out_dir, ec);
@@ -291,13 +396,14 @@ void extract_osz(const fs::path& osz_path, const std::function<void()>& on_entry
         return;
     }
     std::unique_ptr<mz_zip_archive, decltype(&mz_zip_reader_end)> zip_closer(&zip, mz_zip_reader_end);
+    const auto started = std::chrono::steady_clock::now();
 
     const auto num_files = mz_zip_reader_get_num_files(&zip);
     bool all_ok = true;
+    uint64_t total = 0, done = 0, written = 0;
+    size_t files = 0;
+    std::vector<mz_zip_archive_file_stat> charts, others;
     for (auto i = 0u; i < num_files; i++) {
-        if (on_entry) {
-            on_entry();
-        }
         mz_zip_archive_file_stat stat;
         if (!mz_zip_reader_file_stat(&zip, i, &stat)) {
             all_ok = false;
@@ -306,31 +412,120 @@ void extract_osz(const fs::path& osz_path, const std::function<void()>& on_entry
         if (mz_zip_reader_is_file_a_directory(&zip, i)) {
             continue;
         }
+        total += stat.m_uncomp_size;
+        (fs::path(stat.m_filename).extension() == ".osu" ? charts : others).push_back(stat);
+    }
 
+    const std::function<void(size_t)> report = [&](size_t bytes) {
+        done += bytes;
+        if (on_progress) {
+            on_progress(total > 0 ? static_cast<float>(static_cast<double>(done) / static_cast<double>(total)) : 1.0f);
+        }
+    };
+    const auto extract = [&](const mz_zip_archive_file_stat& stat, const std::string& suffix) -> fs::path {
         fs::path out_file;
         if (!resolve_safe_extract_path(out_dir, canonical_out_dir, stat.m_filename, out_file)) {
             spdlog::warn("extract_osz: skipping unsafe entry {}", stat.m_filename);
             all_ok = false;
-            continue;
+            return {};
         }
-
-        if (already_extracted(out_file, stat)) {
-            continue;
+        if (suffix.empty() && already_extracted(out_file, stat)) {
+            report(stat.m_uncomp_size);
+            return out_file;
         }
-
-        if (!mz_zip_reader_extract_to_file(&zip, i, out_file.string().c_str(), 0)) {
+        out_file += suffix;
+        if (!extract_entry(zip, stat, out_file, report)) {
             spdlog::warn("extract_osz: failed to extract {} from {}", stat.m_filename, osz_path.string());
+            all_ok = false;
+            return {};
+        }
+        written += stat.m_uncomp_size;
+        files++;
+        return out_file;
+    };
+
+    // The charts get their names last: a folder without them is no song yet, whatever ends the extraction.
+    static constexpr const char* UNFINISHED = ".part";
+    std::vector<fs::path> unfinished;
+    size_t left_out = 0;
+    try {
+        for (const auto& stat : charts) {
+            if (fs::path file = extract(stat, UNFINISHED); !file.empty()) {
+                unfinished.push_back(std::move(file));
+            }
+        }
+
+        const auto key = [](const fs::path& file) {
+            std::string text = lower(file.generic_string());
+            std::ranges::replace(text, '\\', '/');
+            return fs::path(text).lexically_normal().generic_string();
+        };
+        const auto entry_key = [&](const mz_zip_archive_file_stat& stat) {
+            return key(out_dir / utf8_from_utf8_or_sjis(stat.m_filename));
+        };
+        bool everything = platform_traits().unpacks_whole_beatmaps;
+        std::unordered_set<std::string> named;
+        if (!everything) {
+            std::unordered_set<std::string> present;
+            for (const auto& stat : others) {
+                present.insert(entry_key(stat));
+                everything |= lower(fs::path(stat.m_filename).extension().string()) == ".tja";
+            }
+            for (const fs::path& chart : unfinished) {
+                const OsuParser parser(chart);
+                named.insert(key(parser.metadata.wave));
+                named.insert(key(parser.metadata.preimage));
+                everything |= !present.contains(key(parser.metadata.wave));
+            }
+        }
+        for (const auto& stat : others) {
+            if (!everything && is_beatmap_ballast(stat.m_filename, entry_key(stat), named)) {
+                left_out++;
+                report(stat.m_uncomp_size);
+                continue;
+            }
+            extract(stat, "");
+        }
+    } catch (...) {
+        for (const fs::path& file : unfinished) {
+            fs::remove(file, ec);
+        }
+        throw;
+    }
+    zip_closer.reset(); // an open file can be neither renamed nor removed everywhere
+
+    for (const fs::path& file : unfinished) {
+        fs::path chart = file;
+        chart.replace_extension();
+        fs::rename(file, chart, ec);
+        if (ec) {
+            spdlog::warn("extract_osz: failed to name {}: {}", chart.string(), ec.message());
             all_ok = false;
         }
     }
 
-    zip_closer.reset();
+    const auto ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+    const std::string work = std::format("{} files, {} kB in {} ms, {} left out", files, written / 1024, ms, left_out);
     if (!all_ok) {
-        spdlog::warn("extract_osz: keeping {} because extraction was incomplete", osz_path.string());
+        spdlog::warn("extract_osz: keeping {} because extraction was incomplete ({})", osz_path.string(), work);
         return;
     }
-    fs::remove(osz_path, ec);
-    spdlog::info("extract_osz: extracted {} to {}", osz_path.string(), out_dir.string());
+    spdlog::info("extract_osz: extracted {} to {} ({})", osz_path.string(), out_dir.string(), work);
+    if (left_out > 0) {
+        // The archive still holds what was left out, so it stays, under a name that is not unpacked again.
+        fs::path unpacked = osz_path;
+        unpacked += ".unpacked";
+        fs::rename(osz_path, unpacked, ec);
+        if (!ec) {
+            spdlog::info("extract_osz: the archive is now {}", unpacked.string());
+        }
+    } else {
+        fs::remove(osz_path, ec);
+    }
+    if (ec) {
+        spdlog::warn("extract_osz: {} stays and will be unpacked again: {}", osz_path.string(), ec.message());
+    }
 }
 
 void ensure_skin_extracted(const std::string& skin_name) {
@@ -696,7 +891,8 @@ static void collect_charts_from(const fs::path& path, std::vector<fs::path>& son
 }
 
 std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path,
-                                     const std::function<void(size_t)>& on_found) {
+                                     const std::function<void(size_t)>& on_found,
+                                     const std::function<void(float)>& on_unpacked) {
     platform_begin_file_scan();
     std::vector<fs::path> songs;
     std::vector<fs::path> song_lists, covered_roots;
@@ -717,10 +913,10 @@ std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path,
         }
 
         if (!osz_files.empty()) {
-            for (const auto& osz : osz_files) {
-                extract_osz(osz, [&] {
-                    if (on_found) {
-                        on_found(songs.size());
+            for (size_t i = 0; i < osz_files.size(); i++) {
+                extract_osz(osz_files[i], [&](float done) {
+                    if (on_unpacked) {
+                        on_unpacked((static_cast<float>(i) + done) / static_cast<float>(osz_files.size()));
                     }
                 });
             }
@@ -738,6 +934,9 @@ std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path,
             }
         }
     }
+    for (fs::path& chart : online_songs::listed_charts(root_path)) {
+        songs.push_back(std::move(chart));
+    }
     std::unordered_set<std::string> seen;
     std::vector<fs::path> deduped;
     deduped.reserve(songs.size());
@@ -748,10 +947,11 @@ std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path,
     }
     auto snapshot_entries = deduped;
     snapshot_entries.insert(snapshot_entries.end(), song_lists.begin(), song_lists.end());
-    auto snapshot = std::make_shared<SongFileSnapshot>(std::move(covered_roots), std::move(snapshot_entries));
+    auto snapshot = std::make_shared<SongFileSnapshot>(std::move(covered_roots), std::move(snapshot_entries), true);
     {
         std::scoped_lock lock(snapshot_mutex);
         song_file_snapshot = std::move(snapshot);
+        navigation_files = std::move(song_lists);
     }
     return deduped;
 }

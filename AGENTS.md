@@ -12,9 +12,9 @@ User-facing docs live in [README.md](../README.md); this file covers what an age
 | `src/objects/<screen>/` | Drawable objects owned by a scene; `global/` is shared across screens |
 | `src/libs/` | Engine: `audio/`, `gfx/`, `input/`, `parsers/` (TJA, osu), `file/` (config, scores, Lua `script`), `network/`, `video/`, `optional/` (feature-gated formats) |
 | `src/libs/gfx.h` | Backend-neutral graphics facade; implemented by `gfx_raylib.cpp` or `gfx_bgfx.cpp` + `gfx_bgfx/` |
-| `src/platform/` | One implementation of `platform.h` per platform; CMake compiles exactly one |
+| `src/platform/` | One implementation of `platform.h` per platform; CMake compiles exactly one. `platform_shared_defaults.cpp` answers the hooks most platforms leave alone |
 | `cmake/` | Dependencies (`deps.cmake`), platform selection, patches for third-party code |
-| `platform/` | Platform projects (`android/`, `ios/`, `ps5/`, `switch/`); see their READMEs |
+| `platform/` | Platform projects (`android/`, `ios/`, `ps5/`, `switch/`, `3ds/`); see their READMEs |
 | `Skins/` | Gitignored. Each skin is its own git repo (URL in `Skins/<name>/.skin-repo`) |
 | `Songs/` | Local chart library, not source |
 
@@ -28,7 +28,8 @@ Desktop (Ninja, wipes `build/`, copies binary to `./YataiDON`):
 ```
 
 Incremental rebuild without wiping: `build_re.sh`.
-Other targets: `build_android.sh`, `build_ios.sh`, `build_web.sh`, `platform/ps5/build-game.sh`.
+Other targets: `build_android.sh`, `build_ios.sh`, `build_web.sh`, `platform/ps5/build-game.sh`,
+`platform/3ds/build-game.sh`.
 
 Useful CMake options:
 

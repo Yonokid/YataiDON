@@ -301,9 +301,9 @@ void SongIndex::build_title_index() {
     normalized_titles.reserve(song_files.size());
     for (const auto& [title, subtitle, path] : song_files) {
         std::string t = normalize_title(title);
-        title_subtitle_index.emplace(t + '\x1f' + normalize_title(subtitle), path);
-        title_only_index.emplace(t, path);
-        normalized_titles.emplace_back(std::move(t), path);
+        title_subtitle_index.emplace(t + '\x1f' + normalize_title(subtitle), &path);
+        title_only_index.emplace(t, &path);
+        normalized_titles.emplace_back(std::move(t), &path);
     }
 }
 
@@ -315,12 +315,12 @@ std::optional<fs::path> SongIndex::find_song_by_title(const std::string& title, 
     }
 
     if (auto it = title_subtitle_index.find(norm_title + '\x1f' + norm_subtitle); it != title_subtitle_index.end()) {
-        return it->second;
+        return *it->second;
     }
 
     // Fallback: title only
     if (auto it = title_only_index.find(norm_title); it != title_only_index.end()) {
-        return it->second;
+        return *it->second;
     }
 
     for (auto& [indexed_title, path] : normalized_titles) {
@@ -333,7 +333,7 @@ std::optional<fs::path> SongIndex::find_song_by_title(const std::string& title, 
                 continue;
             }
 
-            return path;
+            return *path;
         }
     }
 

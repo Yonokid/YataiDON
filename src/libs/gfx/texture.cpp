@@ -10,6 +10,7 @@
 #include <mutex>
 #include <spdlog/spdlog.h>
 #include <string_view>
+#include <system_error>
 #include <thread>
 
 #include "../../platform/platform_windows.h"
@@ -678,6 +679,7 @@ public:
         size_t workers = std::min<size_t>(items.size(), std::clamp<unsigned>(hw ? hw - 1 : 3, 1, 16));
         for (size_t w = 0; w < workers; ++w) {
             try {
+                const OptionalThreads fewer_will_do;
                 pool.emplace_back([this] { work(); });
             } catch (const std::system_error& e) {
                 spdlog::warn("Texture prefetch: only {} of {} threads started: {}", w, workers, e.what());
@@ -838,7 +840,6 @@ private:
 };
 
 void TextureWrapper::load_folder(const std::string& screen_name, const std::string& subset) {
-    lua_texture_lookup.clear();
     // Subset leaf name is the key prefix used in textures[] (e.g. "notes_nijiiro" from "game/notes_nijiiro")
     const std::string subset_key = fs::path(subset).filename().string();
     const std::string dedup_key = screen_name + "/" + subset_key;
@@ -1114,6 +1115,7 @@ void TextureWrapper::load_folder(const std::string& screen_name, const std::stri
     if (loaded_count == 0) {
         spdlog::error("No textures loaded for {}/{}", screen_name, subset);
     } else {
+        lua_texture_lookup.clear();
         loaded_subsets.insert(dedup_key);
         subset_loaded_ids[dedup_key] = ids_this_call;
         for (const std::string& id : ids_this_call) {
@@ -1154,8 +1156,17 @@ void TextureWrapper::unload_folder(const std::string& screen_name, const std::st
     spdlog::info("Textures unloaded for folder: {}/{}", screen_name, subset);
 }
 
-// decoded-but-not-yet-uploaded images load_screen_textures may hold ahead of load_folder
-constexpr size_t kPrefetchBudgetBytes = size_t{128} << 20;
+void TextureWrapper::read_subset_now(const std::string& subset) const {
+    for (const auto& [id, object] : textures) {
+        if (id.starts_with(subset + "/")) {
+            for (int frame = 0; frame < object->frame_count(); frame++) {
+                if (const Texture* texture = object->frame_texture(frame)) {
+                    platform_read_texture_now(*texture);
+                }
+            }
+        }
+    }
+}
 
 void TextureWrapper::load_screen_textures(const std::string& screen_name, std::span<const std::string> skip_subsets) {
     PROFILE_SCOPE();
@@ -1293,7 +1304,7 @@ void TextureWrapper::load_folders(const std::string& screen_name, const std::vec
     prefetch_groups(screen_name, pending, groups, border_keys);
 
     // the workers decode every folder up front; each load_folder only waits for its own images
-    ImagePrefetch prefetch(groups, border_keys, kPrefetchBudgetBytes);
+    ImagePrefetch prefetch(groups, border_keys, platform_traits().image_prefetch_budget);
     image_prefetch = &prefetch;
     struct Reset {
         ImagePrefetch*& p;

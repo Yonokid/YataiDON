@@ -310,6 +310,7 @@ private:
     Background* ending_background = nullptr;
     bool practice_lyric = false;
 
+    void play_drum_sound(DrumType type);
     std::string don_hitsound;
     std::string kat_hitsound;
 

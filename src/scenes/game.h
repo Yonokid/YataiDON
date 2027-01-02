@@ -38,8 +38,10 @@ protected:
 
     void end_song(double end_time, double transition_delay, BackgroundNotification notification);
     void initialize_song_movie();
+    void initialize_background();
     void set_session_song_info(PlayerNum player_num);
     void load_song_audio(AudioLoadMode mode);
+    double song_start_ms() const;
     double audio_start_ms() const;
     void reset_playback();
     void reset_song_clock(double opening_delay_ms = 0.0);
@@ -54,6 +56,9 @@ protected:
     virtual Screens select_screen() const { return Screens::SONG_SELECT; }
     virtual Screens result_screen() const { return Screens::RESULT; }
     virtual bool is_online_battle() const { return false; }
+    // The skin has an overlay that stands in for the background, so none is loaded. If the overlay then fails, the mode
+    // calls initialize_background itself.
+    virtual bool has_own_stage() const { return false; }
 
     PauseMenu pause_menu;
     bool pause_used = false;
@@ -88,6 +93,7 @@ public:
     std::optional<Background> background;
 
     void on_screen_start() override;
+    bool start_needs_sounds() const override { return false; }
 
     virtual PlayerNum scene_player_num() const { return global_data.player_num; }
     virtual std::string background_scene_preset() const { return scene_preset; }

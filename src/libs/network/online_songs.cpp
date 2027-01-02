@@ -1,6 +1,7 @@
 #include "online_songs.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -10,6 +11,7 @@
 #include <system_error>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "../../platform/platform.h"
 #include "../file/filesystem.h"
@@ -25,6 +27,12 @@ namespace fs = std::filesystem;
 
 namespace online_songs {
 
+    static constexpr std::string_view MIRRORS = "cache/songs/";
+
+    bool is_mirrored(std::string_view path) {
+        return path.starts_with(MIRRORS);
+    }
+
     bool is_manifest_url(const std::string& entry) {
         return entry.starts_with("http://") || entry.starts_with("https://");
     }
@@ -33,7 +41,7 @@ namespace online_songs {
         std::string host = url.substr(url.find("://") + 3);
         host = host.substr(0, host.find_first_of("/?#"));
         std::ranges::replace(host, ':', '_');
-        return fs::path("cache") / "songs" / host;
+        return fs::path(MIRRORS) / host;
     }
 
     namespace {
@@ -46,6 +54,49 @@ namespace online_songs {
             std::unordered_map<std::string, std::array<std::string, 5>> hashes;
             std::unordered_map<std::string, std::string> local;
         };
+
+        struct ListedCharts {
+            struct Chart {
+                size_t offset;
+                size_t size;
+                int64_t version;
+            };
+            std::string prefix;
+            std::unordered_map<std::string, Chart> charts;
+            std::vector<fs::path> folder_files;
+            std::mutex mutex;
+            std::unordered_set<std::string> downloaded;
+            std::ifstream file;
+        };
+
+        struct Listings {
+            std::mutex mutex;
+            std::vector<std::shared_ptr<ListedCharts>> all;
+        };
+
+        Listings& listings() {
+            static Listings l;
+            return l;
+        }
+
+        std::pair<std::shared_ptr<ListedCharts>, std::string> find_listing(std::string_view path) {
+            if (!is_mirrored(path)) {
+                return {};
+            }
+            Listings& l = listings();
+            std::scoped_lock lock(l.mutex);
+            for (const auto& listing : l.all) {
+                if (path.starts_with(listing->prefix)) {
+                    return {listing, std::string(path.substr(listing->prefix.size()))};
+                }
+            }
+            return {};
+        }
+
+        std::string utf8(const fs::path& path) {
+            const auto u8 = path.generic_u8string();
+            return {u8.begin(), u8.end()};
+        }
 
         struct State {
             std::mutex mutex;
@@ -163,6 +214,10 @@ namespace online_songs {
                     if (download(m.files_url + url_encode(rel), m.dir / utf8_path(rel), stop)) {
                         std::scoped_lock lock(result_mutex);
                         m.local[rel] = blob;
+                        if (const auto [listing, chart] = find_listing(utf8(m.dir / utf8_path(rel))); listing) {
+                            std::scoped_lock listing_lock(listing->mutex);
+                            listing->downloaded.insert(chart);
+                        }
                         finished << blob << ' ' << rel << std::endl;
                     } else {
                         complete = false;
@@ -170,10 +225,12 @@ namespace online_songs {
                     on_done();
                 }
             };
-            {
+            if (const size_t at_once = platform_download_connections(); at_once == 1) {
+                worker();
+            } else {
                 std::vector<std::jthread> pool;
                 try {
-                    for (size_t i = 0; i < std::min<size_t>(platform_download_connections(), jobs.size()); i++) {
+                    for (size_t i = 0; i < std::min(at_once, jobs.size()); i++) {
                         pool.emplace_back(worker);
                     }
                 } catch (const std::system_error& e) {
@@ -201,6 +258,10 @@ namespace online_songs {
             return {nullptr, {}};
         }
 
+        int64_t version_of(const std::string& blob) {
+            return std::strtoll(blob.substr(0, 15).c_str(), nullptr, 16);
+        }
+
         void sync_one(const std::string& url, const fs::path& dir, std::atomic<float>& progress) {
             rapidjson::Document cached;
             const std::string cached_text = read_file(dir / ".manifest");
@@ -218,6 +279,8 @@ namespace online_songs {
             }
             const bool got_full = !fresh.HasParseError() && fresh.IsObject() && fresh.HasMember("files");
             if (got_full) {
+                std::error_code ec;
+                fs::remove(dir / ".charts", ec); // first: it belongs to the manifest before
                 write_file(dir / ".manifest", r.body);
             } else if (!have_cached) {
                 spdlog::warn("Online songs: no manifest for {} (HTTP {})", url, r.status);
@@ -270,6 +333,17 @@ namespace online_songs {
                 removed++;
             }
 
+            std::shared_ptr<ListedCharts> listed;
+            std::string descriptions;
+            size_t described = 0;
+            if (platform_traits().keeps_online_charts_together) {
+                listed = std::make_shared<ListedCharts>();
+                listed->prefix = utf8(dir) + "/";
+                for (const auto& [rel, blob] : m->local) {
+                    listed->downloaded.insert(rel);
+                }
+            }
+
             int stubs = 0;
             for (const auto& s : doc["stubs"].GetObject()) {
                 const std::string rel = s.name.GetString();
@@ -279,6 +353,16 @@ namespace online_songs {
                 }
                 // a box.def comes whole; a chart is a stub until fetch_song brings the real one
                 const bool chart = utf8_path(rel).extension() == ".tja" && m->hashes.contains(rel);
+                if (listed && chart) {
+                    const size_t size = s.value.GetStringLength();
+                    listed->charts.emplace(rel, ListedCharts::Chart{described, size, version_of(blob->second)});
+                    descriptions.append(s.value.GetString(), size);
+                    described += size;
+                    continue;
+                }
+                if (listed) {
+                    listed->folder_files.push_back(dir / utf8_path(rel));
+                }
                 const std::string marker = chart ? "~" + blob->second : blob->second;
                 auto have = m->local.find(rel);
                 if (have != m->local.end() && (have->second == marker || have->second == blob->second) &&
@@ -291,11 +375,22 @@ namespace online_songs {
                 }
             }
 
+            if (listed) {
+                std::error_code ec;
+                if (fs::file_size(dir / ".charts", ec) != described || ec) {
+                    write_file(dir / ".charts", descriptions);
+                    stubs += static_cast<int>(listed->charts.size());
+                }
+                descriptions = {};
+                listed->file.open(dir / ".charts", std::ios::binary);
+            }
+
             // charts the server sent no stub for are fetched whole so song select still lists them
             std::vector<std::pair<std::string, std::string>> jobs;
             for (const auto& [rel, blob] : m->files) {
                 const fs::path ext = utf8_path(rel).extension();
-                if ((ext == ".tja" || ext == ".def") && !m->local.contains(rel)) {
+                if ((ext == ".tja" || ext == ".def") && !m->local.contains(rel) &&
+                    !(listed && listed->charts.contains(rel))) {
                     jobs.emplace_back(rel, blob);
                 }
             }
@@ -303,6 +398,10 @@ namespace online_songs {
             fetch_files(*m, jobs, [&] { progress = static_cast<float>(++done) / jobs.size(); });
             spdlog::info("Online songs ({}): {} files listed, {} stubs written, {} downloaded, {} removed", url,
                          m->files.size(), stubs, jobs.size(), removed);
+            if (listed) { // both or neither: a listing alone shows songs that cannot be fetched
+                std::scoped_lock lock(listings().mutex);
+                listings().all.push_back(std::move(listed));
+            }
             state().mirrors.push_back(std::move(m));
         }
 
@@ -331,6 +430,67 @@ namespace online_songs {
         }
         auto it = m->hashes.find(rel);
         return it != m->hashes.end() ? std::optional(it->second) : std::nullopt;
+    }
+
+    std::vector<fs::path> listed_charts(const std::vector<fs::path>& roots) {
+        std::vector<fs::path> charts;
+        std::scoped_lock lock(listings().mutex);
+        for (const auto& listing : listings().all) {
+            if (std::ranges::any_of(roots, [&](const fs::path& root) { return utf8(root) + "/" == listing->prefix; })) {
+                for (const auto& [rel, chart] : listing->charts) {
+                    charts.push_back(utf8_path(listing->prefix + rel));
+                }
+            }
+        }
+        return charts;
+    }
+
+    std::vector<fs::path> listed_folder_files(const std::vector<fs::path>& roots) {
+        std::vector<fs::path> files;
+        std::scoped_lock lock(listings().mutex);
+        for (const auto& listing : listings().all) {
+            if (std::ranges::any_of(roots, [&](const fs::path& root) { return utf8(root) + "/" == listing->prefix; })) {
+                files.insert(files.end(), listing->folder_files.begin(), listing->folder_files.end());
+            }
+        }
+        return files;
+    }
+
+    std::optional<int64_t> listed_version(const fs::path& chart) {
+        const auto [listing, rel] = find_listing(utf8(chart));
+        if (!listing) {
+            return std::nullopt;
+        }
+        const auto it = listing->charts.find(rel);
+        return it != listing->charts.end() ? std::optional(it->second.version) : std::nullopt;
+    }
+
+    bool needs_download(const fs::path& chart) {
+        const auto [listing, rel] = find_listing(utf8(chart));
+        if (!listing || !listing->charts.contains(rel)) {
+            return false;
+        }
+        std::scoped_lock lock(listing->mutex);
+        return !listing->downloaded.contains(rel);
+    }
+
+    bool read_listed_chart(std::string_view path, std::vector<unsigned char>& out) {
+        const auto [listing, rel] = find_listing(path);
+        if (!listing) {
+            return false;
+        }
+        const auto it = listing->charts.find(rel);
+        std::scoped_lock lock(listing->mutex);
+        std::error_code ec;
+        if (it == listing->charts.end() ||
+            (listing->downloaded.contains(rel) && fs::exists(utf8_path(std::string(path)), ec))) {
+            return false;
+        }
+        out.resize(it->second.size);
+        listing->file.clear();
+        listing->file.seekg(static_cast<std::streamoff>(it->second.offset));
+        listing->file.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
+        return static_cast<size_t>(listing->file.gcount()) == out.size();
     }
 
     bool fetch_song(const fs::path& chart, const std::stop_token& stop) {

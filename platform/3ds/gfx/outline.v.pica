@@ -1,0 +1,52 @@
+; The 3D character's outline: the same meshes as chara.v.pica, pushed out along their normals and drawn with only the
+; faces that look away, so a rim of them shows around the shape. inextra holds the normal and the skin's own thickness
+; for that place (the models carry it in a colour channel), as signed bytes.
+
+.fvec projection[4]
+.fvec modelview[4]
+.fvec uvmap
+; x: how far out, in the camera's units, where the model asks for full thickness (a byte's 127).
+.fvec outline
+.constf numbers(0.0001, 0.0, 1.0, 0.0)
+
+.out outpos position
+.out outtc0 texcoord0
+.out outclr color
+
+.alias inpos v0
+.alias intex v1
+.alias inextra v2
+
+.proc main
+	mov r0.xyz, inpos.xyz
+	mov r0.w, numbers.z
+
+	dp4 r1.x, modelview[0], r0
+	dp4 r1.y, modelview[1], r0
+	dp4 r1.z, modelview[2], r0
+	dp4 r1.w, modelview[3], r0
+
+	mov r5, inextra
+	dp3 r2.x, modelview[0], r5
+	dp3 r2.y, modelview[1], r5
+	mul r3.xy, r2.xy, r2.xy
+	add r3.x, r3.x, r3.y
+	add r3.x, numbers.xxxx, r3.x
+	rsq r3.x, r3.x
+	mul r4.x, outline.x, r5.w
+	mul r4.x, r4.x, r3.x
+	mul r2.xy, r2.xy, r4.xx
+	add r1.xy, r1.xy, r2.xy
+
+	dp4 outpos.x, projection[0], r1
+	dp4 outpos.y, projection[1], r1
+	dp4 outpos.z, projection[2], r1
+	dp4 outpos.w, projection[3], r1
+
+	mul r2.xy, uvmap.xy, intex.xy
+	add r2.xy, uvmap.zw, r2.xy
+	mov r2.zw, numbers.yy
+	mov outtc0, r2
+	mov outclr, numbers.zzzz
+	end
+.end

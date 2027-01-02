@@ -253,6 +253,9 @@ public:
         return it != animations.end() && it->second.contains(id);
     }
     BaseAnimation* get_animation(int id, bool is_copy = false);
+
+    // get_animation(id, true) keeps its copies until the screen's textures go; this one belongs to the caller.
+    std::unique_ptr<BaseAnimation> copy_animation(int id);
     BaseAnimation* get_animation(int id, const std::string& screen_name);
 
     template<class T>
@@ -264,8 +267,6 @@ public:
         }
         return animation;
     }
-
-    std::unique_ptr<BaseAnimation> copy_animation(int id);
 
     template<class T>
     std::unique_ptr<T> copy_animation_as(int id) {
@@ -296,6 +297,8 @@ public:
     void load_folders(const std::string& screen_name, const std::vector<std::string>& subsets);
 
     void unload_folder(const std::string& screen_name, const std::string& subset);
+
+    void read_subset_now(const std::string& subset) const;
 
     void load_screen_textures(const std::string& screen_name, std::span<const std::string> skip_subsets = {});
 

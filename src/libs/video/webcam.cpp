@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../platform/platform.h"
 #include "../latest_worker.h"
 
 #if YATAIDON_HAS_FACE_DETECTION
@@ -95,8 +96,8 @@ void WebCamera::detect_faces(bool on) {
 }
 
 WebCamera::WebCamera(WebCamera&& other) noexcept
-    : m_camera(other.m_camera), m_texture(other.m_texture), m_width(other.m_width), m_height(other.m_height),
-      m_faces(std::move(other.m_faces)) {
+    : m_camera(other.m_camera), m_platform_camera(std::move(other.m_platform_camera)), m_texture(other.m_texture),
+      m_width(other.m_width), m_height(other.m_height), m_faces(std::move(other.m_faces)) {
     other.m_camera = nullptr;
     other.m_texture.reset();
     other.m_width = 0;
@@ -107,6 +108,7 @@ WebCamera& WebCamera::operator=(WebCamera&& other) noexcept {
     if (this != &other) {
         close();
         m_camera = other.m_camera;
+        m_platform_camera = std::move(other.m_platform_camera);
         m_texture = other.m_texture;
         m_width = other.m_width;
         m_height = other.m_height;
@@ -137,8 +139,13 @@ void WebCamera::close() {
 void WebCamera::update() {}
 #else
 bool WebCamera::open(int device_index) {
-    if (m_camera) {
+    if (is_open()) {
         close();
+    }
+
+    m_platform_camera = platform_open_camera();
+    if (m_platform_camera) {
+        return true;
     }
 
     if (!SDL_InitSubSystem(SDL_INIT_CAMERA)) {
@@ -178,6 +185,10 @@ bool WebCamera::open(int device_index) {
 
 void WebCamera::close() {
     m_faces.reset();
+    if (m_platform_camera) {
+        m_texture.reset();
+        m_platform_camera.reset();
+    }
     if (m_texture.has_value()) {
         unload_texture(m_texture.value());
         m_texture.reset();
@@ -193,6 +204,14 @@ void WebCamera::close() {
 }
 
 void WebCamera::update() {
+    if (m_platform_camera) {
+        if (const Texture* picture = m_platform_camera->update()) {
+            m_texture = *picture;
+            m_width = picture->width;
+            m_height = picture->height;
+        }
+        return;
+    }
     if (!m_camera) {
         return;
     }

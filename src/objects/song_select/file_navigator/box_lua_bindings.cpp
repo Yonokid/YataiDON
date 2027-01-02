@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "../../../libs/file/script.h"
+#include "../../../platform/platform.h"
 #include "../../game/exam_caption.h"
 #include "../diff_sort.h"
 #include "../player.h"
@@ -97,13 +98,71 @@ namespace {
         return t;
     }
 
-    sol::table color_table(const Color& c) {
-        sol::table t = script_manager.lua->create_table(0, 4);
-        t["r"] = c.r;
-        t["g"] = c.g;
-        t["b"] = c.b;
-        t["a"] = c.a;
-        return t;
+    void set_integer(lua_State* L, const char* key, lua_Integer value) {
+        lua_pushinteger(L, value);
+        lua_setfield(L, -2, key);
+    }
+
+    void set_boolean(lua_State* L, const char* key, bool value) {
+        lua_pushboolean(L, value);
+        lua_setfield(L, -2, key);
+    }
+
+    // Asked for every box several times a frame: filling a sol::table costs a proxy per field.
+    struct ForeColor {
+        Color color;
+    };
+    struct CourseTable {
+        SongBox::CourseInfo info;
+        bool has_score;
+    };
+    struct GradientTexture {
+        std::shared_ptr<TextureObject> texture;
+    };
+
+    int sol_lua_push(sol::types<ForeColor>, lua_State* L, const ForeColor& fore) {
+        static const char kind = 0;
+        const LuaField fields[] = {{"r", fore.color.r}, {"g", fore.color.g}, {"b", fore.color.b}, {"a", fore.color.a}};
+        if (platform_push_lua_record(L, &kind, fields)) {
+            return 1;
+        }
+        lua_createtable(L, 0, 4);
+        set_integer(L, "r", fore.color.r);
+        set_integer(L, "g", fore.color.g);
+        set_integer(L, "b", fore.color.b);
+        set_integer(L, "a", fore.color.a);
+        return 1;
+    }
+
+    int sol_lua_push(sol::types<CourseTable>, lua_State* L, const CourseTable& course) {
+        static const char kind = 0;
+        const LuaField fields[] = {{"has_course", course.info.has_course},
+                                   {"level", course.info.level},
+                                   {"is_branching", course.info.is_branching},
+                                   {"is_papamama", course.info.is_papamama},
+                                   {"crown", course.info.crown},
+                                   {"rank", course.info.rank},
+                                   {"has_score", course.has_score}};
+        if (platform_push_lua_record(L, &kind, fields)) {
+            return 1;
+        }
+        lua_createtable(L, 0, 7);
+        set_boolean(L, "has_course", course.info.has_course);
+        set_integer(L, "level", course.info.level);
+        set_boolean(L, "is_branching", course.info.is_branching);
+        set_boolean(L, "is_papamama", course.info.is_papamama);
+        set_integer(L, "crown", course.info.crown);
+        set_integer(L, "rank", course.info.rank);
+        set_boolean(L, "has_score", course.has_score);
+        return 1;
+    }
+
+    int sol_lua_push(sol::types<GradientTexture>, lua_State* L, const GradientTexture& gradient) {
+        if (!platform_traits().reuses_lua_textures) {
+            return sol::stack::push(L, gradient.texture);
+        }
+        push_texture_userdata(L, gradient.texture);
+        return 1;
     }
 
 } // namespace
@@ -120,37 +179,30 @@ void register_song_select_lua_bindings(sol::state& lua) {
         "lua_kind", &BaseBox::lua_kind, "text_name", &BaseBox::text_name, "path",
         [](BaseBox& self) { return self.path.string(); }, "is_new", &BaseBox::is_new, "genre_frame",
         [](BaseBox& self) { return genre_to_ref_frame(self.genre_index); }, "fore_color",
-        [](BaseBox& self) { return color_table(self.fore_color); }, "back_color",
-        [](BaseBox& self) -> sol::object {
+        [](BaseBox& self) { return ForeColor{self.fore_color}; }, "back_color",
+        [](BaseBox& self) -> sol::optional<ForeColor> {
             if (self.back_color.empty()) {
-                return sol::lua_nil;
+                return sol::nullopt;
             }
-            return color_table(self.back_color.front());
+            return ForeColor{self.back_color.front()};
         },
         "name", &BaseBox::horizontal_name, "collection", &BaseBox::collection, "collab", &BaseBox::collab,
         "genre_index", [](BaseBox& self) { return static_cast<int>(self.genre_index); }, "texture_index",
         [](BaseBox& self) { return self.texture_index; }, "has_recolor", &BaseBox::has_recolor, "has_gradient",
         &BaseBox::has_gradient, "has_flat_recolor", &BaseBox::has_flat_recolor, "gradient_texture",
-        &BaseBox::gradient_texture, "begin_recolor", &BaseBox::begin_recolor, "end_recolor", &BaseBox::end_recolor);
+        [](BaseBox& self, const std::string& name) { return GradientTexture{self.gradient_texture(name)}; },
+        "begin_recolor", &BaseBox::begin_recolor, "end_recolor", &BaseBox::end_recolor);
 
     lua.new_usertype<SongBox>(
         "SongBox", sol::base_classes, sol::bases<BaseBox>(), "text_subtitle", &SongBox::text_subtitle, "subtitle",
         &SongBox::horizontal_subtitle, "subtitle_large", &SongBox::horizontal_subtitle_large, "bpm_text",
-        [](SongBox& self) { return self.bpm_text.get(); }, "is_ura", &SongBox::is_ura, "oni_locked",
-        &SongBox::oni_locked, "back_locked", sol::property([](SongBox&) { return SongBox::back_locked; }),
-        "popular_rank", &SongBox::popular_rank, "is_favorite", &SongBox::is_favorite, "diff_fade_in",
-        &SongBox::diff_fade_in, "has_ura", &SongBox::has_ura, "ex_data_flag", &SongBox::ex_data_flag, "course_info",
+        &SongBox::bpm_label, "is_ura", &SongBox::is_ura, "oni_locked", &SongBox::oni_locked, "back_locked",
+        sol::property([](SongBox&) { return SongBox::back_locked; }), "popular_rank", &SongBox::popular_rank,
+        "is_favorite", &SongBox::is_favorite, "diff_fade_in", &SongBox::diff_fade_in, "has_ura", &SongBox::has_ura,
+        "ex_data_flag", &SongBox::ex_data_flag, "course_info",
         [](SongBox& self, double diff) {
             auto info = self.course_info(static_cast<int>(diff));
-            sol::table t = script_manager.lua->create_table(0, 6);
-            t["has_course"] = info.has_course;
-            t["level"] = info.level;
-            t["is_branching"] = info.is_branching;
-            t["is_papamama"] = info.is_papamama;
-            t["crown"] = info.crown;
-            t["rank"] = info.rank;
-            t["has_score"] = (diff >= 0 && diff < std::ssize(self.scores) && self.scores[diff].has_value());
-            return t;
+            return CourseTable{info, diff >= 0 && diff < std::ssize(self.scores) && self.scores[diff].has_value()};
         },
         "course_info_p2",
         [](SongBox& self, double diff) {
@@ -161,15 +213,8 @@ void register_song_select_lua_bindings(sol::state& lua) {
                 info.crown = static_cast<int>(self.scores_p2[diff]->crown);
                 info.rank = static_cast<int>(self.scores_p2[diff]->rank);
             }
-            sol::table t = script_manager.lua->create_table(0, 6);
-            t["has_course"] = info.has_course;
-            t["level"] = info.level;
-            t["is_branching"] = info.is_branching;
-            t["is_papamama"] = info.is_papamama;
-            t["crown"] = info.crown;
-            t["rank"] = info.rank;
-            t["has_score"] = (diff >= 0 && diff < std::ssize(self.scores_p2) && self.scores_p2[diff].has_value());
-            return t;
+            return CourseTable{info,
+                               diff >= 0 && diff < std::ssize(self.scores_p2) && self.scores_p2[diff].has_value()};
         },
         "has_preimage", [](SongBox& self) { return self.preimage.has_value(); },
         // the song's own image scaled into the rectangle (x, y, width, height)
@@ -501,7 +546,8 @@ void register_song_select_lua_bindings(sol::state& lua) {
 
     lua.new_usertype<GenreBG>(
         "GenreBG", "texture_frame", &GenreBG::texture_frame, "name", &GenreBG::name_text, "has_recolor",
-        &GenreBG::has_recolor, "has_gradient", &GenreBG::has_gradient, "gradient_texture", &GenreBG::gradient_texture,
+        &GenreBG::has_recolor, "has_gradient", &GenreBG::has_gradient, "gradient_texture",
+        [](GenreBG& self, const std::string& name) { return GradientTexture{self.gradient_texture(name)}; },
         "begin_recolor", &GenreBG::begin_recolor, "end_recolor", &GenreBG::end_recolor, "left", &GenreBG::left, "right",
         &GenreBG::right, "center", &GenreBG::center, "show_tab", &GenreBG::show_tab, "scale_x", &GenreBG::scale_x,
         "scale_y", &GenreBG::scale_y, "fade", sol::property(&GenreBG::alpha), "title_fade",

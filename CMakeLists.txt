@@ -149,7 +149,7 @@ elseif(UNIX)
     file(GLOB PLATFORM_SOURCES src/platform/*_linux.cpp src/platform/platform_posix.cpp
         src/platform/platform_desktop.cpp)
 endif()
-list(APPEND PLATFORM_SOURCES src/platform/platform_defaults.cpp)
+list(APPEND PLATFORM_SOURCES src/platform/platform_defaults.cpp src/platform/platform_shared_defaults.cpp)
 
 if(SUPPORT_FUMEN)
   file(GLOB Gen4CppFiles src/libs/optional/*.cpp)
@@ -422,6 +422,9 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     FFmpeg::avutil
     FFmpeg::swresample
 )
+if(NOT EMSCRIPTEN)
+  target_compile_definitions(${PROJECT_NAME} PRIVATE YATAIDON_HAS_FFMPEG)
+endif()
 
 target_link_libraries(${PROJECT_NAME} PRIVATE sndfile samplerate)
 

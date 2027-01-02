@@ -8,8 +8,11 @@
 #include "../libs/network/network.h"
 #include "../libs/network/online_songs.h"
 #include "../libs/notify.h"
+#include "../libs/run_async.h"
 #include "../libs/song_library.h"
+#include "../objects/dan_select/dan_navigator.h"
 #include "../objects/global/practice_timer.h"
+#include "../platform/platform.h"
 
 void SongSelectScreen::update_box_bgm() {
     const fs::path& dir = navigator.current_path;
@@ -84,10 +87,9 @@ void SongSelectScreen::on_screen_start() {
     stats_stop = std::stop_source{};
 
     if (!global_data.config->paths.tja_path.empty()) {
-        stats_future =
-            std::async(std::launch::async, [paths = global_data.config->paths.tja_path, stop = stats_stop.get_token()] {
-                return navigator.get_statistics(paths, stop);
-            });
+        stats_future = run_async([paths = global_data.config->paths.tja_path, stop = stats_stop.get_token()] {
+            return navigator.get_statistics(paths, stop);
+        });
     }
     navigator.refresh_scores();
 
@@ -100,6 +102,7 @@ void SongSelectScreen::on_screen_start() {
     restart_select_timer(get_current_ms());
     diff_select_timer = nullptr;
     join_request_ms = -1.0;
+    navigator.prepare_first_frame();
 }
 
 void SongSelectScreen::restart_select_timer(double current_ms, int seconds) {
@@ -159,7 +162,7 @@ void SongSelectScreen::select_song(SongBox* song) {
 void SongSelectScreen::start_song_download(const fs::path& song) {
     download_stop.request_stop();
     download_stop = std::stop_source{};
-    song_download = std::async(std::launch::async, [song, stop = download_stop.get_token()] {
+    song_download = run_async([song, stop = download_stop.get_token()] {
         std::error_code ec;
         return online_songs::fetch_song(song, stop) && fs::exists(song, ec);
     });
@@ -723,7 +726,8 @@ std::optional<Screens> SongSelectScreen::update() {
     }
 
     if (game_transition.has_value() && join_request_ms < 0.0) {
-        game_transition->update(current_time);
+        // Not current_time: choosing the song reads and writes files, and the script counts from the first time it gets
+        game_transition->update(get_current_ms());
         if (game_transition->is_finished() && !player->is_voice_playing() && !song_download_pending()) {
             return song_download.get() ? on_screen_end(get_game_screen_target()) : on_download_failed();
         }
@@ -752,6 +756,8 @@ std::optional<Screens> SongSelectScreen::update() {
         on_selection_state_changed(prev_state, current_time);
 
         if (state == SongSelectState::DAN_SELECTED) {
+            DanNavigator::scan_early(
+                global_data.session_data[static_cast<int>(global_data.player_num)].selected_dan_folder);
             dan_transition.emplace();
             if (!dan_transition->start()) {
                 dan_transition.reset();
@@ -822,7 +828,10 @@ void SongSelectScreen::draw_overlays() {
 }
 
 void SongSelectScreen::draw() {
-    navigator.draw_background();
+    if (platform_begin_part(0)) {
+        navigator.draw_background();
+        platform_end_part();
+    }
     player->draw_background_diffs(state);
     bool in_diff_select = player->selected_song && state == SongSelectState::SONG_SELECTED;
     if (in_diff_select) {

@@ -26,6 +26,14 @@ private:
     sol::protected_function fn_handle_gogo;
     sol::protected_function fn_handle_miss_streak;
 
+    // PlatformTraits::background_interval > 1: the script updates on one frame of each interval and draws into `cache`
+    // on the last one; every frame shows `cache`.
+    int interval = 1;
+    unsigned frame = 0;
+    bool redraw = true;
+    std::optional<RenderTarget> cache;
+    void call_draw_back();
+
 public:
     Background(PlayerNum player_num, float bpm, const std::string& scene_preset);
     Background(const Background&) = delete;

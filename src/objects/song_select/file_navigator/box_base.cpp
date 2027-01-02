@@ -34,6 +34,14 @@ BaseBox::BaseBox(fs::path path, const BoxDef& box_def)
 
 BaseBox::~BaseBox() = default;
 
+void BaseBox::preregister_text() {
+    float font_size = tex.get_skin_config(SC::SONG_SELECT_BOX_NAME)->font_size;
+    if (utf8_char_count(text_name) >= 30) {
+        font_size -= static_cast<int>(10 * tex.screen_scale);
+    }
+    font_manager.register_text(text_name, static_cast<int>(font_size));
+}
+
 void BaseBox::load_text() {
     if (!back_color.empty()) {
         shader_owner = load_color_shader(back_color.front());
@@ -86,6 +94,9 @@ void BaseBox::exit_box() {
 }
 
 void BaseBox::set_position(float target_position) {
+    if (unseen_duration > 0.0f) {
+        move_box(this->target_position, unseen_duration);
+    }
     position = target_position;
     this->target_position = position;
 }
@@ -94,8 +105,24 @@ void BaseBox::move_box(float target_position, float duration, float delay, std::
     this->target_position = target_position;
     float delta = target_position - position;
     move_delta = delta;
+    unseen_duration = 0.0f;
     *move = MoveAnimation(duration, delta, false, false, 0, delay, std::nullopt, std::nullopt, ease);
     move->start();
+}
+
+void BaseBox::move_unseen(float target_position, float duration) {
+    this->target_position = target_position;
+    move->is_finished = true;
+    unseen_duration = duration;
+}
+
+void BaseBox::skip_move() {
+    if (!move->is_finished) {
+        position = target_position;
+        cross_pos = cross_target;
+        cross_lead = 0.0f;
+        move->is_finished = true;
+    }
 }
 
 void BaseBox::fade_in(float delay, float duration) {
@@ -109,6 +136,7 @@ void BaseBox::fade_out(float duration) {
 }
 
 void BaseBox::update(double current_time) {
+    unseen_duration = 0.0f;
     const auto settled = [](const auto& animation) { return !animation->is_started || animation->is_finished; };
     if (!yellow_box_active && settled(open_anim) && settled(open_fade) && settled(fade) && move->is_finished) {
         position = target_position;

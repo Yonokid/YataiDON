@@ -14,6 +14,7 @@
 #include "../../objects/enums.h"
 #include "../../objects/song_select/ai_vs_chara.h"
 #include "../../objects/song_select/file_navigator/box_lua_bindings.h"
+#include "../../platform/platform.h"
 #include "../audio/audio.h"
 #include "../color_shader.h"
 #include "../gfx/text.h"
@@ -74,6 +75,12 @@ namespace {
         };
 
         void push_skin(lua_State* state, const SkinInfo& info) {
+            static const char kind = 0;
+            const LuaField fields[] = {{"x", info.x},         {"y", info.y},           {"font_size", info.font_size},
+                                       {"width", info.width}, {"height", info.height}, {"outline", info.outline}};
+            if (platform_push_lua_record(state, &kind, fields)) {
+                return;
+            }
             lua_createtable(state, 0, 6);
             number(state, "x", info.x);
             number(state, "y", info.y);
@@ -252,6 +259,9 @@ static DrawTextureParams parse_draw_params(lua_State* L, int index) {
     }
     LuaStackGuard guard(L);
     const int t = lua_absindex(L, index);
+    if (DrawTextureParams params; platform_read_draw_params(L, t, params)) {
+        return params;
+    }
     if (lua_type(L, t) != LUA_TTABLE || lua_getmetatable(L, t)) {
         lua_settop(L, guard.top);
         return parse_draw_params_legacy(sol::stack::get<sol::optional<sol::table>>(L, t));
@@ -323,7 +333,7 @@ static DrawTextureParams parse_draw_params(lua_State* L, int index) {
     return params;
 }
 
-static void push_texture_userdata(lua_State* L, const std::shared_ptr<TextureObject>& texture) {
+void push_texture_userdata(lua_State* L, const std::shared_ptr<TextureObject>& texture) {
     LuaStackGuard guard(L);
     if (!texture) {
         lua_pushnil(L);
@@ -545,6 +555,22 @@ static sol::optional<std::shared_ptr<TextureObject>> resolve_lua_texture(const s
     }
     script_manager.tex.load_folders(screen_name, {subset});
     return found();
+}
+
+std::shared_ptr<TextureObject> find_skin_texture(const std::string& path) {
+    TextureWrapper& w = script_manager.tex;
+    const std::string& lang = global_data.config->general.language;
+    if (w.lua_texture_lookup_lang != lang) {
+        w.lua_texture_lookup.clear();
+        w.lua_texture_lookup_lang = lang;
+    }
+    if (auto it = w.lua_texture_lookup.find(path); it != w.lua_texture_lookup.end()) {
+        return it->second;
+    }
+    // resolve_lua_texture may load the folder, which empties the lookup: store afterwards
+    auto found = resolve_lua_texture(path).value_or(nullptr);
+    w.lua_texture_lookup[path] = found;
+    return found;
 }
 
 // sol2 gives a usertype that binds member variables (or has base classes) a C __index, and
@@ -953,20 +979,7 @@ void ScriptManager::register_lua_bindings() {
                      });
 
     tex.set_function("get_texture", [](const std::string& path, sol::this_state state) -> sol::stack_count {
-        TextureWrapper& w = script_manager.tex;
-        const std::string& lang = global_data.config->general.language;
-        if (w.lua_texture_lookup_lang != lang) {
-            w.lua_texture_lookup.clear();
-            w.lua_texture_lookup_lang = lang;
-        }
-        if (auto it = w.lua_texture_lookup.find(path); it != w.lua_texture_lookup.end()) {
-            push_texture_userdata(state, it->second);
-            return 1;
-        }
-        // resolve_lua_texture may load the folder, which empties the lookup: store afterwards
-        sol::optional<std::shared_ptr<TextureObject>> found = resolve_lua_texture(path);
-        w.lua_texture_lookup[path] = found ? *found : nullptr;
-        push_texture_userdata(state, found ? *found : nullptr);
+        push_texture_userdata(state, find_skin_texture(path));
         return 1;
     });
 
@@ -1156,6 +1169,7 @@ void ScriptManager::register_lua_bindings() {
                 preset = match->preset;
             }
         }
+        audio.finish_loading();
         PlayerSoundScope audio_owner(preset == VolumePreset::MUSIC
                                          ? PlayerNum::ALL
                                          : static_cast<PlayerNum>(player.value_or(PlayerSoundScope::player())));
@@ -1164,17 +1178,23 @@ void ScriptManager::register_lua_bindings() {
     });
 
     audio_tbl.set_function("stop_sound", [](const std::string& name) {
+        audio.finish_loading();
         audio.set_sound_loop(name, false);
         audio.stop_sound(name);
     });
 
-    audio_tbl.set_function("is_sound_playing",
-                           [](const std::string& name) -> bool { return audio.is_sound_playing(name); });
+    audio_tbl.set_function("is_sound_playing", [](const std::string& name) -> bool {
+        audio.finish_loading();
+        return audio.is_sound_playing(name);
+    });
 
     audio_tbl.set_function("play_count",
                            [](const std::string& name) -> double { return audio.sound_play_count(name); });
 
-    audio_tbl.set_function("has_sound", [](const std::string& name) -> bool { return audio.has_sound(name); });
+    audio_tbl.set_function("has_sound", [](const std::string& name) -> bool {
+        audio.finish_loading();
+        return audio.has_sound(name);
+    });
 
     lua["audio"] = audio_tbl;
 

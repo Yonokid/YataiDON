@@ -1,0 +1,42 @@
+# Picture groups whose pages are stored compressed (ETC1, or ETC1A4 with transparency). One pattern per line, matched
+# against the group's path below Graphics (shell wildcards; "*" also crosses "/").
+# ETC1 is visibly worse on hard edges around small, saturated detail (notes, gauge, numbers, menus): list only large art.
+# Leaving a group out is always safe; it only costs memory.
+
+# Behind the lane.
+background
+background/*
+
+# Side modes and their screens.
+camera_faces
+camera_faces/*
+waiwai_*
+battle_result
+battle_result/*
+ai_section_result
+ai_section_result/*
+kinotake_result
+kinotake_result/*
+campaign
+campaign/*
+reward_shop
+reward_shop/*
+dan_result
+dan_result/*
+retry_game
+retry_game/*
+game/enso_battle
+game/enso_battle/*
+game/ai_battle
+game/ai_battle/*
+game/battle_stage
+game/battle_stage/*
+song_select/battle_story
+song_select/battle_story/*
+song_select/ai_*
+song_select/enso_battle
+song_select/enso_battle/*
+entry/practice_help
+entry/practice_help/*
+title/gacha
+title/gacha/*

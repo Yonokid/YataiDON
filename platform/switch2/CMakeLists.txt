@@ -68,7 +68,7 @@ include("${switch_platform}/network.cmake")
 file(GLOB_RECURSE game_sources CONFIGURE_DEPENDS "${game_root}/src/*.cpp")
 list(FILTER game_sources EXCLUDE REGEX "/src/platform/|/src/libs/optional/|/gfx_raylib\\.cpp$")
 list(FILTER game_sources EXCLUDE REGEX "/src/libs/network/http_[a-z]+\\.cpp$")
-add_executable(YataiDON ${game_sources} "${CMAKE_CURRENT_SOURCE_DIR}/platform_switch2.cpp" "${switch_platform}/sqlite-vfs.c" "${switch_platform}/input.cpp" "${switch_platform}/keyboard.cpp")
+add_executable(YataiDON ${game_sources} "${CMAKE_CURRENT_SOURCE_DIR}/platform_switch2.cpp" "${game_root}/src/platform/platform_shared_defaults.cpp" "${switch_platform}/sqlite-vfs.c" "${switch_platform}/input.cpp" "${switch_platform}/keyboard.cpp")
 target_include_directories(YataiDON PRIVATE
   ${SWITCH_MEDIA_INCLUDE_DIRS}
   "${game_root}/src" "${CMAKE_BINARY_DIR}/generated"
@@ -78,7 +78,7 @@ target_include_directories(YataiDON PRIVATE
 target_include_directories(YataiDON SYSTEM PRIVATE "${vendor}/tomlplusplus/include")
 yataidon_switch_enable_network(YataiDON)
 target_compile_definitions(YataiDON PRIVATE YATAIDON_USE_SDL2 SDL_MAIN_HANDLED
-  YATAIDON_GFX_BGFX=1 YATAIDON_PLATFORM_SWITCH2 YATAIDON_SNDFILE_PCM_ONLY
+  YATAIDON_GFX_BGFX=1 YATAIDON_PLATFORM_SWITCH2 YATAIDON_HAS_FFMPEG YATAIDON_SNDFILE_PCM_ONLY
   $<$<CONFIG:Debug>:SOL_ALL_SAFETIES_ON=1>)
 target_link_directories(YataiDON PRIVATE ${SWITCH_MEDIA_STATIC_LIBRARY_DIRS})
 target_link_libraries(YataiDON PRIVATE bgfx bx yataidon_lua yataidon_sqlite yataidon_qrcodegen

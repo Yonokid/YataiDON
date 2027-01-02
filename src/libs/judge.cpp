@@ -303,6 +303,13 @@ void JudgeCore::end_frame(double ms_from_start) {
     }
 }
 
+bool JudgeCore::has_kusudama() const {
+    const auto is_kusudama = [](const Note& note) { return note.type == NoteType::KUSUDAMA; };
+    const auto in_branch = [&](const NoteList& section) { return std::ranges::any_of(section.notes, is_kusudama); };
+    return std::ranges::any_of(other_notes, is_kusudama) || std::ranges::any_of(branch_m, in_branch) ||
+           std::ranges::any_of(branch_e, in_branch) || std::ranges::any_of(branch_n, in_branch);
+}
+
 JudgeResult JudgeCore::result() const {
     JudgeResult r;
     r.score = score;

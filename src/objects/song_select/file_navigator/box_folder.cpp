@@ -1,6 +1,7 @@
 #include "box_folder.h"
 
 #include "../../../libs/audio/audio.h"
+#include "../../../platform/platform.h"
 
 FolderBox::FolderBox(const fs::path& path, const BoxDef& box_def) : BaseBox(path, box_def) {
     this->text_name = box_def.name;
@@ -11,16 +12,26 @@ FolderBox::~FolderBox() {
     if (!custom_voice.empty()) {
         audio.unload_sound(custom_voice);
     }
-    if (box_texture.has_value()) {
-        unload_texture(box_texture.value());
-    }
-    if (box_icon.has_value()) {
-        unload_texture(box_icon.value());
-    }
+    release_files();
 }
 
 void FolderBox::load_text() {
     BaseBox::load_text();
+    load_files();
+}
+
+void FolderBox::unload_text() {
+    BaseBox::unload_text();
+    if (!files_held) {
+        release_files();
+    }
+}
+
+void FolderBox::load_files() {
+    if (files_loaded) {
+        return;
+    }
+    files_loaded = true;
     if (is_osu_folder) {
         std::error_code dir_ec;
         auto it = fs::directory_iterator(path, dir_ec);
@@ -29,30 +40,39 @@ void FolderBox::load_text() {
             it++;
         }
         if (!dir_ec && it != end) {
-            box_texture = load_texture_mipmapped((it->path()).string().c_str());
+            box_texture = platform_load_folder_picture(it->path());
         }
-    } else if (fs::exists(fs::path(path / "box.png")) && !box_texture.has_value()) {
-        box_texture = load_texture_mipmapped((path / "box.png").string().c_str());
+        return;
     }
-    if (!is_osu_folder && fs::exists(path / "box_icon.png") && !box_icon.has_value()) {
-        box_icon = load_texture_mipmapped((path / "box_icon.png").string().c_str());
+    if (fs::exists(path / "box.png")) {
+        box_texture = platform_load_folder_picture(path / "box.png");
     }
-    if (!is_osu_folder && !audio.has_sound(custom_voice) && fs::exists(path / "box.ogg")) {
+    if (fs::exists(path / "box_icon.png")) {
+        box_icon = platform_load_folder_picture(path / "box_icon.png");
+    }
+    if (!audio.has_sound(custom_voice) && fs::exists(path / "box.ogg")) {
         custom_voice = audio.load_sound(path / "box.ogg", "box_voice_" + path.string());
     }
-    text_loaded = true;
 }
 
-void FolderBox::unload_text() {
-    BaseBox::unload_text();
-    if (box_texture.has_value()) {
-        unload_texture(box_texture.value());
-        box_texture.reset();
+size_t FolderBox::hold_files() {
+    load_files();
+    files_held = true;
+    size_t bytes = 0;
+    for (const auto* picture : {&box_texture, &box_icon}) {
+        bytes += picture->has_value() ? static_cast<size_t>((*picture)->width) * (*picture)->height * 4 : 0;
     }
-    if (box_icon.has_value()) {
-        unload_texture(box_icon.value());
-        box_icon.reset();
+    return bytes;
+}
+
+void FolderBox::release_files() {
+    for (auto* picture : {&box_texture, &box_icon}) {
+        if (picture->has_value()) {
+            unload_texture(picture->value());
+            picture->reset();
+        }
     }
+    files_loaded = files_held = false;
 }
 
 std::string FolderBox::hover_voice() const {

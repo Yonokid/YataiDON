@@ -338,6 +338,7 @@ public:
     TJAParser() = default;
 
     TJAParser(std::filesystem::path path, int start_delay = 0, int player_num = 0);
+    TJAParser(std::filesystem::path path, TJAMetadata metadata, TJAEXData ex_data);
     static TJAParser from_text(std::string_view text, int start_delay = 0, int player_num = 0);
 
     std::filesystem::path file_path;
@@ -358,8 +359,12 @@ public:
 
     std::tuple<NoteList, std::deque<NoteList>, std::deque<NoteList>, std::deque<NoteList>> notes_to_position(int diff);
     std::string get_diff_hash(int difficulty);
+    // Frees the chart's lines; a later call that needs them reads the file again.
+    void release_chart();
 
 private:
+    bool chart_released = false;
+    bool metadata_partial = false;
     double start_ms;
     double current_ms;
     int last_diff = -1;
@@ -373,6 +378,7 @@ private:
     std::deque<NoteList> branch_n;
     static const std::regex complex_number_regex;
 
+    void load_lines(const std::vector<std::string>& lines);
     void parse(const std::vector<std::string>& lines);
 
     static std::string to_lower(const std::string& str);

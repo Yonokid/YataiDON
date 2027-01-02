@@ -3,6 +3,15 @@
 #include <algorithm>
 
 #include "../libs/input/input.h"
+#include "../platform/platform.h"
+
+// The overlay's costly drawings (platform_begin_part): the background on one frame, the others on the next.
+enum : unsigned {
+    BACK = 0,
+    CLASH = 1,
+    SCOREBOARDS = 3,
+    FINALE = 5
+};
 
 static PlayerNum other_seat(PlayerNum seat) {
     return seat == PlayerNum::P1 ? PlayerNum::P2 : PlayerNum::P1;
@@ -113,12 +122,18 @@ void SectionBattleGame::apply_overlay_layout() {
     opponent()->use_ai_lane(shows_opponent_name());
 }
 
+bool SectionBattleGame::has_own_stage() const {
+    return script_manager.has_lua_script("ai_battle");
+}
+
 void SectionBattleGame::on_screen_start() {
     Game2PScreen::on_screen_start();
     tex.load_folders("game", {"ai_battle", "gauge_ai"});
     overlay.emplace();
     if (overlay->loaded()) {
         overlay->reset();
+    } else if (has_own_stage()) {
+        initialize_background();
     }
     apply_overlay_layout();
     restart_lead_in();
@@ -239,7 +254,10 @@ void SectionBattleGame::draw() {
     clear_background(Color::BLACK);
     const int territory = std::clamp(current_territory(), -AI_TERRITORY_MAX, AI_TERRITORY_MAX);
     const double ms = get_current_ms();
-    overlay->draw_back(ms, territory);
+    if (platform_begin_part(BACK)) {
+        overlay->draw_back(ms, territory);
+        platform_end_part();
+    }
 
     static constexpr float CHARA_Y = 147.0f;
     static constexpr float HUMAN_CHARA_GAP = 101.0f;
@@ -249,7 +267,10 @@ void SectionBattleGame::draw() {
     opponent()->move_stage_chara((front + OPPONENT_CHARA_GAP) * tex.screen_scale, CHARA_Y * tex.screen_scale);
     human()->draw_stage_chara(tex.chara_3d_config.ai_stage_scale);
     opponent()->draw_stage_chara(tex.chara_3d_config.ai_stage_scale);
-    overlay->draw_clash(ms, territory, opponent_angry());
+    if (platform_begin_part(CLASH)) {
+        overlay->draw_clash(ms, territory, opponent_angry());
+        platform_end_part();
+    }
 
     const int shown_section = std::min(current_section, section_count - 1);
     const double section_start = shown_section == 0 ? start_delay : section_end_ms(shown_section - 1);
@@ -259,12 +280,19 @@ void SectionBattleGame::draw() {
 
     draw_players();
 
-    for (const bool is_opponent : {false, true}) {
-        const AITally& tally = tallies[is_opponent ? OPPONENT : SELF][shown_section];
-        overlay->draw_scoreboard(is_opponent, tally.good, tally.ok, tally.bad, tally.drumroll, shows_opponent_name());
+    if (platform_begin_part(SCOREBOARDS)) {
+        for (const bool is_opponent : {false, true}) {
+            const AITally& tally = tallies[is_opponent ? OPPONENT : SELF][shown_section];
+            overlay->draw_scoreboard(is_opponent, tally.good, tally.ok, tally.bad, tally.drumroll,
+                                     shows_opponent_name());
+        }
+        platform_end_part();
     }
     opponent()->draw_arcs();
-    overlay->draw_finale(ms);
+    if (platform_begin_part(FINALE)) {
+        overlay->draw_finale(ms);
+        platform_end_part();
+    }
     if (const SkinInfo* pos = tex.get_skin_config(SC::AI_GAME_SONG_INFO)) {
         song_info.draw(pos->x, pos->y);
         draw_overlay(false);

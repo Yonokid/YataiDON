@@ -105,6 +105,11 @@ inline lua_State* script_lua_state() {
 
 void log_lua_site(DrawLogEntry& entry, lua_State* state);
 
+// Lua's tex.get_texture: null if the skin has no such texture.
+std::shared_ptr<TextureObject> find_skin_texture(const std::string& path);
+
+void push_texture_userdata(lua_State* L, const std::shared_ptr<TextureObject>& texture);
+
 template<typename... Args>
 bool LuaScript::load(const std::string& class_name, const std::string& script_name, Args&&... args) {
     if (!script_manager.lua) {

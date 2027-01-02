@@ -173,7 +173,8 @@ Image image_from_image(Image image, Rect rec) {
         return out;
     }
 
-    out = Image{std::calloc(size, 1), w, h, 1, image.format};
+    // `mipmaps` is passed on: a platform may mark a picture there (MODEL_PICTURE, platform/3ds/gfx/gfx_citro3d.h).
+    out = Image{std::calloc(size, 1), w, h, std::max(image.mipmaps, 1), image.format};
     if (!out.data) {
         return {};
     }

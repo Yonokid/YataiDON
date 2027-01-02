@@ -488,3 +488,59 @@ jobs:
           path: release/YataiDON-Switch2.zip
           if-no-files-found: error
           compression-level: 0
+
+  build-3ds:
+    name: Build for New 3DS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: devkitpro/devkitarm:20260610
+      options: --user root
+    env:
+      BUILD_JOBS: 4
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ccache cmake ninja-build pkg-config \
+            curl ca-certificates git python3-pip
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Cache pinned sources and host tools
+        uses: actions/cache@v4
+        with:
+          path: platform/3ds/vendor
+          key: 3ds-vendor-${{ hashFiles('platform/3ds/prepare-game.py', 'platform/3ds/build-host-tools.sh') }}
+
+      - name: Prepare
+        run: |
+          git config --global --add safe.directory '*'
+          pip3 install --break-system-packages --no-cache-dir -r platform/3ds/requirements.txt
+          bash platform/3ds/build-host-tools.sh
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-3ds-${{ github.sha }}
+          restore-keys: ccache-3ds-
+
+      - name: Build
+        env:
+          NETWORK_URL: ${{ secrets.NETWORK_URL }}
+          NETWORK_AUTH_KEY: ${{ secrets.NETWORK_AUTH_KEY_3DS }}
+        run: |
+          start=$(date +%s)
+          bash platform/3ds/build-game.sh --check
+          # keep only what this build used, so the saved cache does not grow
+          ccache --evict-older-than "$(( $(date +%s) - start + 60 ))s"

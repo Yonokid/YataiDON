@@ -129,12 +129,13 @@ public:
     void append(std::deque<LoadResult> results);
     bool empty() const { return pending.empty(); }
 
-    std::optional<LoadResult> apply(size_t budget, uint64_t score_revision,
+    std::optional<LoadResult> apply(size_t budget, double budget_ms, uint64_t score_revision,
                                     const std::function<void(PreparedEntry)>& apply_entry);
 
 private:
     uint64_t request_id = 0;
     std::deque<LoadResult> pending;
+    size_t applied = 0;
 };
 
 BoxDef parse_navigation_box_def(const fs::path& path, const std::string& language);
@@ -148,6 +149,8 @@ std::string song_list_title(const TJAMetadata& metadata);
 std::optional<std::set<fs::path>> surrounding_songs(const fs::path& path, const std::vector<fs::path>& roots,
                                                     const SongIndex& index, navigation_scan::FolderScanner& scanner,
                                                     const std::atomic<bool>& abort);
+
+void forget_song_folders();
 
 void prepare_navigation(const LoadRequest& request, const std::stop_token& stop,
                         const std::function<void(PreparedEntry)>& emit);

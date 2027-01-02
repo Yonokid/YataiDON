@@ -20,6 +20,7 @@
 #include "../libs/input/input.h"
 #include "../libs/network/online_songs.h"
 #include "../libs/parsers/song_parser.h"
+#include "../libs/run_async.h"
 #include "../libs/song_library_loader.h"
 #include "../objects/song_select/file_navigator/navigator.h"
 #include "../objects/song_select/file_navigator/text_layout.h"
@@ -360,6 +361,7 @@ Screens SongFilesScreen::on_screen_end(Screens next_screen) {
         save_config(*global_data.config);
     }
     if (changed) {
+        ScoresManager::note_song_files_changed();
         navigator.reset_library();
     }
     entries.clear();
@@ -783,7 +785,7 @@ void SongFilesScreen::start_job(std::function<std::string()> work, std::string d
     job_done = std::move(done);
     job_label = std::move(label);
     job_marks_changed = marks_changed;
-    job = std::async(std::launch::async, std::move(work));
+    job = run_async(std::move(work));
 }
 
 void SongFilesScreen::paste() {

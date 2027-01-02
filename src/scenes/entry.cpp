@@ -9,6 +9,7 @@
 #include "../libs/global_data.h"
 #include "../libs/input/input.h"
 #include "../libs/network/network.h"
+#include "../libs/run_async.h"
 #include "../objects/song_select/neiro.h"
 
 static bool g_appearance_reloaded = false;
@@ -244,7 +245,7 @@ bool EntryScreen::login_slot(const std::string& card_hex, std::function<void()> 
     const std::string name = sm_data.username.empty() ? "Player" : sm_data.username;
     pending_login_slot_ = slot;
     after_login_ = std::move(then);
-    pending_login_ = std::async(std::launch::async, [card_hex, code = code, placeholder, name, sync = cfg.sync_scores] {
+    pending_login_ = run_async([card_hex, code = code, placeholder, name, sync = cfg.sync_scores] {
         RemoteLogin r;
         r.code = code;
         if (!card_hex.empty()) {

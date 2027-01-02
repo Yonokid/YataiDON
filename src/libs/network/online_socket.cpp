@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstring>
 #include <spdlog/spdlog.h>
+#include <system_error>
 #include <utility>
 
 #include "network.h"
@@ -31,10 +32,17 @@ void OnlineSocket::close() {
 void OnlineSocket::connect(const std::string& access_code) {
     close();
     state_ = State::CONNECTING;
-    worker = std::jthread([this, access_code](const std::stop_token& stop) { run(stop, access_code); });
+    try {
+        worker = std::jthread([this, access_code](const std::stop_token& stop) { run(stop, access_code); });
+    } catch (const std::system_error& e) { // a console's limit: the match is left, not the game
+        spdlog::warn("Online: no thread for the connection: {}", e.what());
+        state_ = State::CLOSED;
+    }
 }
 
-#if defined(NETWORK_ENABLED)
+#if defined(__3DS__)
+// available() and run() are in platform/3ds/network/online_socket_3ds.cpp: the console's curl has no WebSockets.
+#elif defined(NETWORK_ENABLED)
 
 #include <curl/curl.h>
 #if defined(__ANDROID__)

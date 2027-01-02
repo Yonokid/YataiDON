@@ -5,6 +5,7 @@
 #include "../asset_cache.h"
 #include "../atomic_ref_compat.h"
 #include "../profiler.h"
+#include "../run_async.h"
 #include "loudness.h"
 #include "spdlog/spdlog.h"
 #ifdef SUPPORT_FUMEN
@@ -18,6 +19,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <new>
+#include <system_error>
 #include <thread>
 #include <unordered_set>
 
@@ -32,7 +35,7 @@ static bool decode_bank(const fs::path& p, gen4::DecodedAudio& out) {
     return p.extension() == ".nub" ? gen3::decode_nub(p, out) : gen4::decode_nus3bank(p, out);
 }
 #endif
-#ifndef __EMSCRIPTEN__ // FFmpeg decodes what libsndfile cannot
+#ifdef YATAIDON_HAS_FFMPEG // FFmpeg decodes what libsndfile cannot
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -291,44 +294,30 @@ static sf_count_t vf_tell(void* user_data) {
     return static_cast<VirtualFile*>(user_data)->pos;
 }
 
-static void unload_music_stream_from_map(std::unordered_map<std::string, music>& music_streams,
-                                         const std::string& name) {
-    auto it = music_streams.find(name);
-    if (it != music_streams.end()) {
-        music& mus = it->second;
+static void free_music_stream(music& mus) {
+    if (mus.file_handle) {
+        sf_close(mus.file_handle);
+        mus.file_handle = nullptr;
+    }
 
-        mus.is_playing = false;
+    if (mus.pcm_data) {
+        delete[] mus.pcm_data;
+        mus.pcm_data = nullptr;
+    }
 
-        if (mus.file_handle) {
-            sf_close(mus.file_handle);
-            mus.file_handle = nullptr;
-        }
+    if (mus.stream_buffer) {
+        delete[] mus.stream_buffer;
+        mus.stream_buffer = nullptr;
+    }
 
-        if (mus.pcm_data) {
-            delete[] mus.pcm_data;
-            mus.pcm_data = nullptr;
-        }
+    if (mus.resampler) {
+        src_delete(mus.resampler);
+        mus.resampler = nullptr;
+    }
 
-        if (mus.stream_buffer) {
-            delete[] mus.stream_buffer;
-            mus.stream_buffer = nullptr;
-        }
-
-        if (mus.resampler) {
-            src_delete(mus.resampler);
-            mus.resampler = nullptr;
-        }
-
-        if (mus.resample_buffer) {
-            delete[] mus.resample_buffer;
-            mus.resample_buffer = nullptr;
-        }
-
-        music_streams.erase(it);
-        spdlog::debug("Unloaded music stream: {}", name);
-    } else {
-        // load_* call this to release a previous entry; nothing to unload is normal
-        spdlog::debug("Music stream {} not found", name);
+    if (mus.resample_buffer) {
+        delete[] mus.resample_buffer;
+        mus.resample_buffer = nullptr;
     }
 }
 
@@ -560,24 +549,59 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
         yd::atomic_ref<unsigned long long> aref_frame(mus.current_frame);
         const float volume = yd::atomic_ref<float>(mus.volume).load(std::memory_order_relaxed) * mus.normalization_gain;
         const float pan = yd::atomic_ref<float>(mus.pan).load(std::memory_order_relaxed);
+        const float pitch = yd::atomic_ref<float>(mus.pitch).load(std::memory_order_relaxed);
+        const bool pitched = pitch != 1.0f && mus.file_handle;
 
         unsigned long frames_to_process = framesPerBuffer;
         unsigned long output_index = 0;
 
+        if (!pitched && mus.frame_frac > 0.0f) {
+            const unsigned int step = mus.frame_frac >= 0.5f ? 1 : 0;
+            mus.frame_frac = 0.0f;
+            mus.buffer_position += step;
+            aref_frame.fetch_add(step, std::memory_order_relaxed);
+        }
+
         while (frames_to_process > 0 && aref_playing.load(std::memory_order_relaxed)) {
-            if (mus.buffer_position >= mus.frames_in_buffer) {
+            // Between two frames both are needed: the buffer's last one is then kept, ahead of what is read next.
+            if (mus.buffer_position + (pitched ? 1 : 0) >= mus.frames_in_buffer) {
+                const unsigned int kept = mus.buffer_position < mus.frames_in_buffer ? 1 : 0;
+                const unsigned int next_position = mus.buffer_position + kept - mus.frames_in_buffer;
+
                 if (mus.file_handle) {
-                    sf_count_t frames_read = sf_readf_float(mus.file_handle, mus.stream_buffer, mus.buffer_size);
+                    const size_t kept_samples = static_cast<size_t>(kept) * mus.file_info.channels;
+                    float* const read_buffer = mus.stream_buffer + kept_samples;
+                    const sf_count_t read_size = mus.buffer_size - kept;
+                    if (kept > 0) {
+                        float* const buffer = mus.resampler ? mus.resample_buffer : mus.stream_buffer;
+                        std::memmove(buffer, buffer + static_cast<size_t>(mus.buffer_position) * mus.file_info.channels,
+                                     kept_samples * sizeof(float));
+                    }
+                    sf_count_t frames_read = sf_readf_float(mus.file_handle, read_buffer, read_size);
 
                     if (frames_read == 0) {
-                        aref_playing.store(false, std::memory_order_release);
-                        break;
+                        if (mus.loop) {
+                            sf_seek(mus.file_handle, 0, SEEK_SET);
+                            frames_read = sf_readf_float(mus.file_handle, read_buffer, read_size);
+                            if (mus.resampler) {
+                                src_reset(mus.resampler);
+                            }
+                            if (frames_read == 0) {
+                                // Empty/broken stream even after seeking to the start -- stop
+                                // instead of spinning the driver thread forever.
+                                aref_playing.store(false, std::memory_order_release);
+                                break;
+                            }
+                        } else {
+                            aref_playing.store(false, std::memory_order_release);
+                            break;
+                        }
                     }
 
                     if (mus.resampler && frames_read > 0) {
                         double ratio = engine->target_sample_rate / mus.file_info.samplerate;
                         const unsigned int channels = mus.file_info.channels;
-                        const long output_budget = static_cast<long>(frames_read * ratio) + 256;
+                        const long output_budget = static_cast<long>(frames_read * ratio) + 256 - kept;
 
                         sf_count_t input_consumed = 0;
                         long output_generated = 0;
@@ -585,9 +609,9 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
 
                         while (input_consumed < frames_read && output_generated < output_budget) {
                             SRC_DATA src_data;
-                            src_data.data_in = mus.stream_buffer + input_consumed * channels;
+                            src_data.data_in = read_buffer + input_consumed * channels;
                             src_data.input_frames = frames_read - input_consumed;
-                            src_data.data_out = mus.resample_buffer + output_generated * channels;
+                            src_data.data_out = mus.resample_buffer + kept_samples + output_generated * channels;
                             src_data.output_frames = output_budget - output_generated;
                             src_data.src_ratio = ratio;
                             src_data.end_of_input = 0;
@@ -615,12 +639,12 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
                             break;
                         }
 
-                        mus.frames_in_buffer = output_generated;
+                        mus.frames_in_buffer = kept + output_generated;
                     } else {
-                        mus.frames_in_buffer = frames_read;
+                        mus.frames_in_buffer = kept + frames_read;
                     }
 
-                    mus.buffer_position = 0;
+                    mus.buffer_position = next_position;
                 } else if (mus.pcm_data) {
                     unsigned long long frame_pos = aref_frame.load(std::memory_order_relaxed);
                     sf_count_t frames_left = (mus.pcm_total_frames > static_cast<sf_count_t>(frame_pos))
@@ -644,12 +668,38 @@ void AudioEngine::mix(float* out, unsigned int framesPerBuffer, AudioEngine* eng
                 }
             }
 
-            unsigned long frames_available = mus.frames_in_buffer - mus.buffer_position;
-            unsigned long frames_to_read =
-                (frames_to_process < frames_available) ? frames_to_process : frames_available;
-
             const unsigned int channels = mus.file_info.channels;
             const float* source_buffer = mus.resampler ? mus.resample_buffer : mus.stream_buffer;
+
+            if (pitched) {
+                const unsigned int second = channels > 1 ? 1 : 0;
+                const float left_gain = volume * (channels == 1 ? 1.0f - pan : std::min(1.0f, (1.0f - pan) * 2.0f));
+                const float right_gain = volume * (channels == 1 ? pan : std::min(1.0f, pan * 2.0f));
+                const unsigned int start = mus.buffer_position;
+                unsigned int position = start;
+                float frac = mus.frame_frac;
+                while (frames_to_process > 0 && position + 1 < mus.frames_in_buffer) {
+                    const float* from = source_buffer + static_cast<size_t>(position) * channels;
+                    const float* to = from + channels;
+                    out[output_index * 2] += (from[0] + (to[0] - from[0]) * frac) * left_gain;
+                    out[output_index * 2 + 1] += (from[second] + (to[second] - from[second]) * frac) * right_gain;
+                    frac += pitch;
+                    const unsigned int whole = static_cast<unsigned int>(frac);
+                    frac -= static_cast<float>(whole);
+                    position += whole;
+                    output_index++;
+                    frames_to_process--;
+                }
+                mus.buffer_position = position;
+                mus.frame_frac = frac;
+                aref_frame.fetch_add(position - start, std::memory_order_relaxed);
+                continue;
+            }
+
+            unsigned long frames_available =
+                mus.frames_in_buffer > mus.buffer_position ? mus.frames_in_buffer - mus.buffer_position : 0;
+            unsigned long frames_to_read =
+                (frames_to_process < frames_available) ? frames_to_process : frames_available;
 
             for (unsigned long i = 0; i < frames_to_read; i++) {
                 unsigned long src_index = (mus.buffer_position + i) * channels;
@@ -974,7 +1024,11 @@ bool AudioEngine::init_audio_device(const fs::path& sounds_path, const AudioConf
     this->channel_offsets = audio_config.asio_channel.empty() ? std::vector<int>{0} : audio_config.asio_channel;
     this->volume_presets = volume_presets;
 
-    loudness_scanner = std::make_unique<song_loudness::Scanner>("cache/loudness");
+    {
+        auto scanner = std::make_shared<song_loudness::Scanner>("cache/loudness");
+        std::scoped_lock guard(loudness_scanner_lock);
+        loudness_scanner = std::move(scanner);
+    }
 
     this->is_ready = false;
     this->master_volume = 1.0f;
@@ -1052,7 +1106,12 @@ bool AudioEngine::open_output(const AudioConfig& audio_config) {
 }
 
 void AudioEngine::close_audio_device() {
-    loudness_scanner.reset();
+    std::shared_ptr<song_loudness::Scanner> scanner;
+    {
+        std::scoped_lock guard(loudness_scanner_lock);
+        scanner.swap(loudness_scanner);
+    }
+    scanner.reset();
 
     if (!is_ready) {
         return;
@@ -1172,7 +1231,9 @@ void AudioEngine::store_sound(const std::string& name, const sound& snd) {
             delete[] it->second.data;
         }
     }
+    static unsigned int loads = 0;
     sounds[name] = snd;
+    sounds[name].serial = ++loads;
     sounds[name].loop = is_bgm_sound(name);
     for (auto& voice : sounds[name].player_playback) {
         voice = static_cast<const SoundPlayback&>(sounds[name]);
@@ -1183,8 +1244,22 @@ void AudioEngine::store_sound(const std::string& name, const sound& snd) {
 }
 
 void AudioEngine::queue_song_loudness(const fs::path& file_path, bool priority) {
+    if (!priority && !platform_traits().measure_loudness_ahead) {
+        return;
+    }
     if (loudness_scanner) {
         loudness_scanner->enqueue(file_path, priority);
+    }
+}
+
+void AudioEngine::look_up_song_loudness(const fs::path& file_path) {
+    std::shared_ptr<song_loudness::Scanner> scanner;
+    {
+        std::scoped_lock guard(loudness_scanner_lock);
+        scanner = loudness_scanner;
+    }
+    if (scanner) {
+        scanner->look_up(file_path);
     }
 }
 
@@ -1259,7 +1334,7 @@ std::string AudioEngine::load_sound_file(const fs::path& file_path, const std::s
         SF_INFO file_info;
         SNDFILE* file = open_with_sndfile(file_path, file_info);
         if (!file) {
-#ifndef __EMSCRIPTEN__ // FFmpeg decodes what libsndfile cannot
+#ifdef YATAIDON_HAS_FFMPEG // FFmpeg decodes what libsndfile cannot
             float* ff_data = nullptr;
             sf_count_t ff_frames = 0;
             unsigned int ff_rate = 0, ff_ch = 0;
@@ -1366,7 +1441,73 @@ static bool is_loop_intro_file(const fs::path& file) {
     return fs::exists(file.parent_path() / (stem.substr(0, stem.size() - 6) + file.extension().string()), ec);
 }
 
+static constexpr unsigned STREAMED_SOUND_BUFFER_FRAMES = 512;
+
+bool AudioEngine::stream_sound(const fs::path& file_path, const std::string& name) {
+    const float limit = platform_traits().sound_stream_seconds;
+    if (limit <= 0.0f) {
+        return false;
+    }
+    if (is_streamed_sound(name)) {
+        unload_sound(name);
+    }
+    try {
+        SF_INFO info{};
+        SNDFILE* file = sf_open(path_to_string(file_path).c_str(), SFM_READ, &info);
+        if (!file) {
+            return false;
+        }
+        sf_close(file);
+        std::error_code ec;
+        const bool has_intro = fs::exists(loop_intro_path(file_path), ec);
+        if (!has_intro && static_cast<float>(info.frames) < limit * static_cast<float>(info.samplerate)) {
+            return false;
+        }
+        if (is_song_sound(name)) {
+            queue_song_loudness(file_path, true);
+        }
+        if (has_sound(name)) {
+            unload_sound(name);
+        }
+        if (load_music_stream(file_path, name).empty()) {
+            return false;
+        }
+        const float gain = loaded_sound_gain(file_path, name);
+        std::unique_lock<std::shared_mutex> guard(rw_lock);
+        auto it = music_streams.find(name);
+        if (it == music_streams.end()) {
+            return false;
+        }
+        music& stream = it->second;
+        stream.loop = has_intro || is_bgm_sound(name);
+        stream.normalization_gain = gain;
+        // A song's 4096 frames would take about 4 MB over a game screen's 200-odd sounds.
+        if (stream.resampler == nullptr && stream.buffer_size > STREAMED_SOUND_BUFFER_FRAMES) {
+            const size_t samples = static_cast<size_t>(STREAMED_SOUND_BUFFER_FRAMES) * stream.file_info.channels;
+            if (float* smaller = new (std::nothrow) float[samples]) {
+                delete[] stream.stream_buffer;
+                stream.stream_buffer = smaller;
+                stream.buffer_size = STREAMED_SOUND_BUFFER_FRAMES;
+            }
+        }
+        streamed_sounds[name] = has_intro;
+        return true;
+    } catch (const std::exception& e) {
+        spdlog::error("Error loading sound {}: {}", file_path.string(), e.what());
+        unload_music_stream(name);
+        return false;
+    }
+}
+
+bool AudioEngine::is_streamed_sound(const std::string& name) const {
+    std::shared_lock<std::shared_mutex> guard(rw_lock);
+    return streamed_sounds.contains(name);
+}
+
 std::string AudioEngine::load_sound(const fs::path& file_path, const std::string& name) {
+    if (stream_sound(file_path, name)) {
+        return name;
+    }
     const std::string loaded = load_sound_file(file_path, name);
     if (loaded.empty() || is_song_sound(name)) {
         return loaded;
@@ -1422,6 +1563,9 @@ void AudioEngine::attach_loop_intro(const std::string& name, const std::string& 
 
 bool AudioEngine::has_loop_intro(const std::string& name) {
     std::shared_lock<std::shared_mutex> guard(rw_lock);
+    if (auto streamed = streamed_sounds.find(name); streamed != streamed_sounds.end()) {
+        return streamed->second;
+    }
     auto it = sounds.find(name);
     return it != sounds.end() && it->second.loop_start_frame > 0;
 }
@@ -1537,11 +1681,16 @@ void AudioEngine::load_screen_sounds(const std::string& screen_name, std::span<c
         pool.reserve(workers);
         const auto load_queued = [this, &queue, &next] {
             for (size_t i = next.fetch_add(1); i < queue.size(); i = next.fetch_add(1)) {
-                load_sound(queue[i].first, queue[i].second);
+                try {
+                    load_sound(queue[i].first, queue[i].second);
+                } catch (const std::exception& e) { // out of a thread it would end the program
+                    spdlog::error("Error loading sound {}: {}", queue[i].second, e.what());
+                }
             }
         };
         for (size_t w = 0; w < workers; ++w) {
             try {
+                const OptionalThreads fewer_will_do;
                 pool.emplace_back(load_queued);
             } catch (const std::system_error& e) {
                 spdlog::warn("Screen sounds: only {} of {} threads started: {}", w, workers, e.what());
@@ -1555,7 +1704,26 @@ void AudioEngine::load_screen_sounds(const std::string& screen_name, std::span<c
     }
 }
 
+void AudioEngine::load_meanwhile(std::function<void()> work) {
+    loading.push_back(run_async([work = std::move(work)] {
+        const PlayerWaitsForThisThread hurry;
+        try {
+            work();
+        } catch (const std::exception& e) {
+            spdlog::error("Error loading sounds: {}", e.what());
+        }
+    }));
+}
+
+void AudioEngine::finish_loading() {
+    loading.clear();
+}
+
 void AudioEngine::unload_sound(const std::string& name) {
+    if (is_streamed_sound(name)) {
+        unload_music_stream(name);
+        return;
+    }
     std::unique_lock<std::shared_mutex> guard(rw_lock);
     auto it = sounds.find(name);
     if (it != sounds.end()) {
@@ -1577,11 +1745,15 @@ void AudioEngine::unload_sound(const std::string& name) {
 }
 
 void AudioEngine::unload_all_sounds() {
+    finish_loading();
     std::vector<std::string> names;
     {
         std::shared_lock<std::shared_mutex> guard(rw_lock);
         names.reserve(sounds.size());
         for (const auto& [name, _] : sounds) {
+            names.push_back(name);
+        }
+        for (const auto& [name, _] : streamed_sounds) {
             names.push_back(name);
         }
     }
@@ -1631,6 +1803,7 @@ void AudioEngine::set_two_player_mode(bool enabled) {
     if (!enabled) {
         for (auto& [name, sample] : sounds) {
             for (auto& voice : sample.player_playback) {
+                voice.restart = false;
                 voice.is_playing = false;
             }
         }
@@ -1678,6 +1851,11 @@ void AudioEngine::play_sound(const std::string& name, VolumePreset volume_preset
         std::scoped_lock g(play_count_lock);
         first_request = ++play_counts[name] == 1;
     }
+    if (is_streamed_sound(name)) {
+        stop_music_stream(name);
+        play_music_stream(name, volume_preset);
+        return;
+    }
     std::shared_lock<std::shared_mutex> guard(rw_lock);
     auto it = sounds.find(name);
     if (it != sounds.end()) {
@@ -1702,12 +1880,65 @@ void AudioEngine::play_sound(const std::string& name, VolumePreset volume_preset
     }
 }
 
+bool AudioEngine::render_player_sound(const std::string& name, PlayerNum player, VolumePreset preset,
+                                      RenderedSound& held, const std::function<float*(size_t frames)>& room) {
+    PlayerSoundScope scope(player);
+    if (muted_player.load(std::memory_order_relaxed) == static_cast<int>(player) || is_streamed_sound(name)) {
+        return false;
+    }
+    std::shared_lock<std::shared_mutex> guard(rw_lock);
+    const auto it = sounds.find(name);
+    if (it == sounds.end() || it->second.data == nullptr) {
+        return false;
+    }
+    const sound& sample = it->second;
+    const int side = sound_player(name, preset);
+    const SoundPlayback& snd = side < 0 ? static_cast<const SoundPlayback&>(sample) : sample.player_playback[side];
+    if (snd.loop || snd.pitch != 1.0f) {
+        return false;
+    }
+    const float volume = get_preset_volume(volume_presets, preset) * sample.normalization_gain;
+    const float master = master_volume.load(std::memory_order_relaxed);
+    const RenderedSound wanted{sample.serial, side, snd.pan, volume, master};
+    if (held == wanted) {
+        return true;
+    }
+    float* stereo = room(sample.frame_count);
+    if (stereo == nullptr) {
+        return false;
+    }
+    held = wanted;
+    for (size_t i = 0; i < sample.frame_count; ++i) {
+        const float first = sample.data[i * sample.channels];
+        const float second = sample.channels > 1 ? sample.data[i * sample.channels + 1] : first;
+        float left, right;
+        if (side >= 0) {
+            const float mono = sample.channels == 1 ? first : 0.5f * (first + second);
+            left = side == 0 ? mono : 0.0f;
+            right = side == 1 ? mono : 0.0f;
+        } else if (sample.channels == 1) {
+            left = first * (1.0f - snd.pan);
+            right = first * snd.pan;
+        } else {
+            left = snd.pan > 0.5f ? first * ((1.0f - snd.pan) * 2.0f) : first;
+            right = snd.pan < 0.5f ? second * (snd.pan * 2.0f) : second;
+        }
+        stereo[i * 2] = std::clamp(left * volume * master, -1.0f, 1.0f);
+        stereo[i * 2 + 1] = std::clamp(right * volume * master, -1.0f, 1.0f);
+    }
+    return true;
+}
+
 bool AudioEngine::has_sound(const std::string& name) {
     std::shared_lock<std::shared_mutex> guard(rw_lock);
-    return sounds.contains(name);
+    return sounds.contains(name) || streamed_sounds.contains(name);
 }
 
 void AudioEngine::stop_sound(const std::string& name) {
+    if (is_streamed_sound(name)) {
+        stop_music_stream(name);
+        return;
+    }
     std::shared_lock<std::shared_mutex> guard(rw_lock);
     auto it = sounds.find(name);
     if (it != sounds.end()) {
@@ -1725,6 +1956,13 @@ void AudioEngine::stop_sound(const std::string& name) {
 }
 
 void AudioEngine::set_sound_loop(const std::string& name, bool loop) {
+    if (is_streamed_sound(name)) {
+        std::unique_lock<std::shared_mutex> guard(rw_lock);
+        if (auto it = music_streams.find(name); it != music_streams.end()) {
+            it->second.loop = loop;
+        }
+        return;
+    }
     std::shared_lock<std::shared_mutex> guard(rw_lock);
     auto it = sounds.find(name);
     if (it != sounds.end()) {
@@ -1737,6 +1975,9 @@ void AudioEngine::set_sound_loop(const std::string& name, bool loop) {
 }
 
 bool AudioEngine::is_sound_playing(const std::string& name) {
+    if (is_streamed_sound(name)) {
+        return is_music_stream_playing(name);
+    }
     std::shared_lock<std::shared_mutex> guard(rw_lock);
     auto it = sounds.find(name);
     if (it != sounds.end()) {
@@ -1749,6 +1990,10 @@ bool AudioEngine::is_sound_playing(const std::string& name) {
 }
 
 void AudioEngine::set_sound_volume(const std::string& name, float volume) {
+    if (is_streamed_sound(name)) {
+        set_music_volume(name, volume);
+        return;
+    }
     std::shared_lock<std::shared_mutex> guard(rw_lock);
     auto it = sounds.find(name);
     if (it != sounds.end()) {
@@ -1763,15 +2008,20 @@ void AudioEngine::set_sound_volume(const std::string& name, float volume) {
 }
 
 void AudioEngine::set_sound_pitch(const std::string& name, float pitch) {
+    pitch = std::isfinite(pitch) ? std::clamp(pitch, 0.01f, 16.0f) : 1.0f;
+    if (is_streamed_sound(name)) {
+        std::shared_lock<std::shared_mutex> guard(rw_lock);
+        if (auto it = music_streams.find(name); it != music_streams.end()) {
+            yd::atomic_ref<float>(it->second.pitch).store(pitch, std::memory_order_relaxed);
+        }
+        return;
+    }
     std::shared_lock<std::shared_mutex> guard(rw_lock);
     auto it = sounds.find(name);
     if (it != sounds.end()) {
-        if (!std::isfinite(pitch)) {
-            pitch = 1.0f;
-        }
         for (auto* voice : sound_playbacks(it->second, name)) {
             if (voice) {
-                yd::atomic_ref<float>(voice->pitch).store(std::clamp(pitch, 0.01f, 16.0f), std::memory_order_relaxed);
+                yd::atomic_ref<float>(voice->pitch).store(pitch, std::memory_order_relaxed);
             }
         }
     } else {
@@ -1779,7 +2029,21 @@ void AudioEngine::set_sound_pitch(const std::string& name, float pitch) {
     }
 }
 
+float AudioEngine::get_sound_pitch(const std::string& name) const {
+    std::shared_lock<std::shared_mutex> guard(rw_lock);
+    if (auto it = music_streams.find(name); it != music_streams.end()) {
+        return yd::atomic_ref<float>(const_cast<float&>(it->second.pitch)).load(std::memory_order_relaxed);
+    }
+    if (auto it = sounds.find(name); it != sounds.end()) {
+        return yd::atomic_ref<float>(const_cast<float&>(it->second.pitch)).load(std::memory_order_relaxed);
+    }
+    return 1.0f;
+}
+
 float AudioEngine::get_sound_time_played(const std::string& name) const {
+    if (is_streamed_sound(name)) {
+        return get_music_time_played(name);
+    }
     std::shared_lock<std::shared_mutex> guard(rw_lock);
     auto it = sounds.find(name);
     if (it != sounds.end()) {
@@ -1795,6 +2059,9 @@ float AudioEngine::get_sound_time_played(const std::string& name) const {
 }
 
 float AudioEngine::get_sound_time_length(const std::string& name) const {
+    if (is_streamed_sound(name)) {
+        return get_music_time_length(name);
+    }
     std::shared_lock<std::shared_mutex> guard(rw_lock);
     auto it = sounds.find(name);
     if (it != sounds.end()) {
@@ -1805,6 +2072,10 @@ float AudioEngine::get_sound_time_length(const std::string& name) const {
 }
 
 void AudioEngine::seek_sound(const std::string& name, float position) {
+    if (is_streamed_sound(name)) {
+        seek_music_stream(name, position);
+        return;
+    }
     std::unique_lock<std::shared_mutex> guard(rw_lock);
     auto it = sounds.find(name);
     if (it != sounds.end()) {
@@ -1855,7 +2126,7 @@ bool AudioEngine::prepare_nus3bank_pcm(const fs::path& file_path, PreparedPCM& o
 }
 
 bool AudioEngine::prepare_music_pcm(const fs::path& file_path, PreparedPCM& out, const std::atomic<bool>& cancelled) {
-#ifdef __EMSCRIPTEN__
+#ifndef YATAIDON_HAS_FFMPEG
     (void)file_path;
     (void)out;
     (void)cancelled;
@@ -1928,13 +2199,17 @@ SNDFILE* AudioEngine::open_with_sndfile(const fs::path& file_path, SF_INFO& info
     return file;
 }
 
-bool AudioEngine::can_stream(const fs::path& file_path) const {
+bool AudioEngine::can_stream([[maybe_unused]] const fs::path& file_path) const {
+#ifndef YATAIDON_HAS_FFMPEG
+    return STREAMS_EVERYTHING;
+#else
     SF_INFO info;
     SNDFILE* file = open_with_sndfile(file_path, info);
     if (file) {
         sf_close(file);
     }
     return file != nullptr;
+#endif
 }
 
 std::string AudioEngine::load_music_stream(const fs::path& file_path, const std::string& name) {
@@ -1952,7 +2227,7 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
         SF_INFO file_info;
         SNDFILE* file = open_with_sndfile(file_path, file_info);
         if (!file) {
-#ifndef __EMSCRIPTEN__ // FFmpeg decodes what libsndfile cannot
+#ifdef YATAIDON_HAS_FFMPEG // FFmpeg decodes what libsndfile cannot
             float* ff_data = nullptr;
             sf_count_t ff_frames = 0;
             unsigned int ff_rate = 0, ff_ch = 0;
@@ -2030,7 +2305,7 @@ std::string AudioEngine::load_music_stream(const fs::path& file_path, const std:
     }
 }
 
-#ifndef __EMSCRIPTEN__
+#ifdef YATAIDON_HAS_FFMPEG
 std::string AudioEngine::load_music_stream_memory(const av::AVAudioStream& audio_stream, const std::string& name) {
     try {
         std::vector<uint8_t> encoded = audio_stream.encoded_bytes();
@@ -2048,7 +2323,9 @@ std::string AudioEngine::load_music_stream_memory(const av::AVAudioStream& audio
         mus.buffer_size = STREAM_BUFFER_FRAMES;
 
         std::unique_lock<std::shared_mutex> guard(rw_lock);
-        unload_music_stream_from_map(music_streams, name);    // release any previous entry (handle/buffers/resampler)
+        if (auto previous = music_streams.extract(name)) {
+            free_music_stream(previous.mapped()); // handle/buffers/resampler
+        }
         music& stored = music_streams[name] = std::move(mus); // reference into the map â€“ stable address
 
         // vio_cursor now lives inside the map entry and will never move again.
@@ -2100,7 +2377,7 @@ std::string AudioEngine::load_music_stream_memory(const av::AVAudioStream& audio
         return "";
     }
 }
-#endif // __EMSCRIPTEN__
+#endif // YATAIDON_HAS_FFMPEG
 
 void AudioEngine::play_music_stream(const std::string& name, VolumePreset volume_preset) {
     std::unique_lock<std::shared_mutex> guard(rw_lock);
@@ -2181,6 +2458,7 @@ void AudioEngine::stop_music_stream(const std::string& name) {
         music& mus = it->second;
         mus.is_playing = false;
         mus.current_frame = 0;
+        mus.frame_frac = 0.0f;
         mus.buffer_position = 0;
         mus.frames_in_buffer = 0;
 
@@ -2196,8 +2474,17 @@ void AudioEngine::stop_music_stream(const std::string& name) {
 }
 
 void AudioEngine::unload_music_stream(const std::string& name) {
-    std::unique_lock<std::shared_mutex> guard(rw_lock);
-    unload_music_stream_from_map(music_streams, name);
+    decltype(music_streams)::node_type unloaded;
+    {
+        std::unique_lock<std::shared_mutex> guard(rw_lock);
+        unloaded = music_streams.extract(name);
+        streamed_sounds.erase(name);
+    }
+    // Closing the file can take a while, and the mixer waits for whoever holds the lock.
+    if (unloaded) {
+        free_music_stream(unloaded.mapped());
+        spdlog::debug("Unloaded music stream: {}", name);
+    }
 }
 
 void AudioEngine::unload_all_music() {
@@ -2238,6 +2525,7 @@ void AudioEngine::seek_music_stream(const std::string& name, float position) {
 
             mus.buffer_position = 0;
             mus.frames_in_buffer = 0;
+            mus.frame_frac = 0.0f;
             mus.current_frame =
                 static_cast<unsigned long long>(std::max(position, 0.0f) * static_cast<float>(target_sample_rate));
         } else if (mus.pcm_data) {

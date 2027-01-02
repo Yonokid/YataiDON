@@ -9,9 +9,22 @@
 #include "../gfx/texture.h"
 #include "../profiler.h"
 
+static bool is_still_picture(const fs::path& path) {
+    return path.extension() == ".png" || path.extension() == ".jpg";
+}
+
+bool VideoPlayer::can_play(const fs::path& path) {
+#ifdef YATAIDON_HAS_FFMPEG
+    (void)path;
+    return true;
+#else
+    return is_still_picture(path);
+#endif
+}
+
 VideoPlayer::VideoPlayer(const fs::path& path, bool with_sound) : is_finished_arr{false, false} {
     source_path = path;
-    if (path.extension() == ".png" || path.extension() == ".jpg") {
+    if (is_still_picture(path)) {
         texture = load_texture(path.string().c_str());
         is_static = true;
         if (!is_texture_valid(texture.value())) {
@@ -23,7 +36,7 @@ VideoPlayer::VideoPlayer(const fs::path& path, bool with_sound) : is_finished_ar
         return;
     }
 
-#ifndef __EMSCRIPTEN__
+#ifdef YATAIDON_HAS_FFMPEG
     is_finished_arr = {true, true};
     try {
         container = av::AVContainer::open(path);
@@ -98,7 +111,7 @@ void VideoPlayer::audio_manager() {
 
 void VideoPlayer::decode_loop() {
     PROFILE_THREAD_NAME("video decode");
-#ifndef __EMSCRIPTEN__
+#ifdef YATAIDON_HAS_FFMPEG
     SwsContext* sws = nullptr; // reused for every frame of this run
     try {
         container->seek(0);

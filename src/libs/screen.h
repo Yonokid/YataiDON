@@ -138,9 +138,20 @@ public:
 
     virtual void on_screen_start() {
         audio.set_two_player_mode(two_player_audio());
+        const bool side_by_side = platform_song_cache_use() != SongCacheUse::SCAN;
+        if (side_by_side) {
+            audio.load_meanwhile([this] { audio.load_screen_sounds(screen_name, skipped_sound_subsets()); });
+        }
         tex.load_screen_textures(screen_name, skipped_texture_subsets());
-        audio.load_screen_sounds(screen_name, skipped_sound_subsets());
+        if (!side_by_side) {
+            audio.load_screen_sounds(screen_name, skipped_sound_subsets());
+        } else if (start_needs_sounds()) {
+            audio.finish_loading();
+        }
     }
+
+    // If false, the sounds may still be loading in on_screen_start(); they are there before the first update.
+    virtual bool start_needs_sounds() const { return true; }
 
     virtual Screens on_screen_end(Screens next_screen) {
         screen_init = false;
@@ -209,6 +220,8 @@ protected:
             take_touch_tap();
             try {
                 on_screen_start();
+                audio.finish_loading();
+                platform_collect_input();
                 clear_input_buffers();
                 g_frame_ms = get_current_ms();
                 spdlog::info("{} initialized", screen_name);

@@ -6,7 +6,6 @@
 #include "../libs/gfx/text.h"
 #include "../libs/global_data.h"
 #include "../libs/input/input.h"
-#include "../libs/network/online_songs.h"
 #include "../libs/network/updater.h"
 
 namespace {
@@ -24,29 +23,6 @@ namespace {
         {"YataiDONRed", "https://ese.tjadataba.se/Yonokid/YataiDONRed", "PyTaikoGreen"},
     };
     constexpr int kSkinCount = static_cast<int>(std::size(kSkins));
-
-    constexpr const char* kSongManifest = "https://yataidon-hiroba.tjadataba.se/song_manifest";
-
-    bool has_song_manifest(const Config& cfg) {
-        return std::ranges::contains(cfg.paths.song_manifests, kSongManifest,
-                                     &online_songs::Manifests::value_type::first);
-    }
-
-    // true when the root was added
-    bool set_song_manifest(Config& cfg, bool on) {
-        if (on == has_song_manifest(cfg)) {
-            return false;
-        }
-        const fs::path dir = online_songs::mirror_dir(kSongManifest);
-        if (on) {
-            cfg.paths.song_manifests.emplace_back(kSongManifest, dir);
-            cfg.paths.tja_path.push_back(dir);
-        } else {
-            std::erase_if(cfg.paths.song_manifests, [](const auto& m) { return m.first == kSongManifest; });
-            std::erase(cfg.paths.tja_path, dir);
-        }
-        return on;
-    }
 
     struct LanguageEntry {
         const char* code;
@@ -102,7 +78,7 @@ void OnboardingScreen::on_screen_start() {
         toggle_skin(current);
     }
     online = global_data.config->network.online_play;
-    online_songs = has_song_manifest(*global_data.config);
+    online_songs = has_online_songs(*global_data.config);
     language = global_data.config->general.language;
     row = 0;
     downloading = download_started = false;
@@ -181,7 +157,7 @@ bool OnboardingScreen::apply() {
     }
     cfg.network.online_play = online;
     cfg.general.language = language;
-    songs_added = set_song_manifest(cfg, online && online_songs);
+    songs_added = set_online_songs(cfg, online && online_songs) && online_songs;
     if (active >= 0) {
         cfg.paths.skin = kSkins[active].name;
     }

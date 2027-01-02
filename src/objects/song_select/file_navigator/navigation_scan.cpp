@@ -1,6 +1,10 @@
 #include "navigation_scan.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cwchar>
+#include <map>
+#include <mutex>
 #include <vector>
 
 #include "../../../libs/file/filesystem.h"
@@ -73,21 +77,91 @@ namespace navigation_scan {
 #endif
     }
 
-    bool is_osu_song_folder(const fs::path& path) {
-        if (!fs::is_directory(path)) {
-            return false;
+    fs::path first_osu_chart(const fs::path& folder) {
+        if (!fs::is_directory(folder)) {
+            return {};
         }
 
         try {
-            for (const auto& entry : fs::directory_iterator(path)) {
-                if (fs::is_regular_file(entry.path()) && entry.path().extension() == ".osu") {
-                    return true;
+            for (const auto& entry : fs::directory_iterator(folder)) {
+                if (entry.path().extension() == ".osu" && entry.is_regular_file()) {
+                    return entry.path();
                 }
             }
         } catch (...) {
         }
 
-        return false;
+        return {};
+    }
+
+    bool is_osu_song_folder(const fs::path& path) {
+        return !first_osu_chart(path).empty();
+    }
+
+    namespace {
+        constexpr size_t LOOKED_INTO = 4;
+
+        std::mutex new_folders_mutex;
+        std::map<std::string, NewFolder> new_folders;
+
+        struct Listing {
+            bool has_definition = false;
+            bool has_osu = false;
+            int charts = 0;
+            std::vector<fs::path> folders;
+        };
+
+        Listing list_folder(const fs::path& path) {
+            Listing listing;
+            std::error_code ec;
+            for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
+                std::error_code type_ec;
+                if (it->is_directory(type_ec)) {
+                    listing.folders.push_back(it->path());
+                    continue;
+                }
+                const auto extension = it->path().extension();
+                listing.has_osu |= extension == ".osu";
+                listing.charts += extension == ".tja" || extension == ".osu";
+                auto name = it->path().filename().string();
+                std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
+                listing.has_definition |= name == "box.def";
+            }
+            return listing;
+        }
+    } // namespace
+
+    NewFolder look_into(const fs::path& folder) {
+        if (auto known = looked_into(folder)) {
+            return *known;
+        }
+
+        const Listing own = list_folder(folder);
+        NewFolder result;
+        result.has_definition = own.has_definition;
+        bool charts_below = false;
+        for (size_t i = 0; i < std::min(own.folders.size(), LOOKED_INTO) && !result.has_children; i++) {
+            const Listing inner = list_folder(own.folders[i]);
+            result.has_definition |= inner.has_definition;
+            result.has_children = inner.has_definition || inner.has_osu;
+            charts_below |= inner.charts > 0;
+        }
+        result.is_pack = own.charts == 0 && charts_below;
+        result.songs = own.charts + (result.has_children || !charts_below ? 0 : static_cast<int>(own.folders.size()));
+
+        std::scoped_lock lock(new_folders_mutex);
+        return new_folders[folder.string()] = result;
+    }
+
+    std::optional<NewFolder> looked_into(const fs::path& folder) {
+        std::scoped_lock lock(new_folders_mutex);
+        const auto found = new_folders.find(folder.string());
+        return found != new_folders.end() ? std::optional(found->second) : std::nullopt;
+    }
+
+    void forget_new_folders() {
+        std::scoped_lock lock(new_folders_mutex);
+        new_folders.clear();
     }
 
     bool FolderScanner::has_def_file(const std::filesystem::path& path) {
@@ -110,6 +184,9 @@ namespace navigation_scan {
 #ifndef SUPPORT_FUMEN
         if (auto scanned = get_scanned_folder_state(path)) {
             return remember(scanned->has_definition);
+        }
+        if (is_unknown_song_folder(path)) {
+            return remember(look_into(path).has_definition);
         }
 #endif
 
@@ -159,6 +236,9 @@ namespace navigation_scan {
 #ifndef SUPPORT_FUMEN
         if (auto scanned = get_scanned_folder_state(path)) {
             return scanned->has_children;
+        }
+        if (is_unknown_song_folder(path)) {
+            return look_into(path).has_children;
         }
 #endif
 #ifdef SUPPORT_FUMEN

@@ -3,10 +3,15 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
+#include <functional>
+#include <future>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <sqlite3.h>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "../gfx/color_utils.h"
 #include "../global_data.h"
@@ -98,11 +103,12 @@ struct SongCacheEntry {
     std::vector<std::pair<std::string, std::string>> titles;
     std::vector<std::pair<std::string, std::string>> subtitles;
     std::array<int, 5> levels = {-1, -1, -1, -1, -1};
+    std::string browse;
 };
 
 // Bump when get_diff_hash / the parsers produce different hashes or metadata for the same file,
 // so every chart is parsed again.
-constexpr int SONG_CACHE_VERSION = 6;
+constexpr int SONG_CACHE_VERSION = 7;
 
 struct RecordCounts {
     std::array<int, 7> ranks{};  // Rank::_WHITE.._RAINBOW
@@ -116,14 +122,27 @@ class ScoresManager {
 private:
     sqlite3* db_fsd;
     mutable std::mutex maps_mutex;
+    std::shared_ptr<const std::unordered_map<std::string, SongCacheEntry>> kept_song_cache; // under maps_mutex
     std::unordered_map<fs::path, std::array<std::string, 5>> path_to_hashes;
-    std::unordered_map<std::string, fs::path> single_hash_to_path;
-    std::unordered_map<std::string, fs::path> diff_hash_to_path;
+    // These point to the keys of path_to_hashes, which only grows.
+    std::unordered_map<std::string, const fs::path*> single_hash_to_path;
+    std::unordered_map<std::string, const fs::path*> diff_hash_to_path;
     std::map<std::tuple<std::string, int, std::string>, Score, std::less<>> score_cache;
     std::map<std::pair<std::string, std::string>, int> play_count_cache; // (diff hash, player_id) -> plays
     void load_score_cache();
+    // Saves run one after the other. Whatever reads them back or begins a transaction calls finish_saves first.
+    std::mutex saves_mutex;
+    std::shared_future<void> saves;
+    void save(std::function<void()> write);
+    int64_t insert_score(const std::string& hash, int difficulty, const std::string& player_id, const Score& score,
+                         int64_t played_at, const std::string& modifiers_json);
+    void write_ai_section_wins(const std::string& hash, int difficulty, const std::string& player_id, int won,
+                               int total);
     void recover_access_code(const std::string& access_code);
-    std::optional<fs::path> find_existing_path(const std::unordered_map<std::string, fs::path>& paths,
+    std::mutex players_mutex;
+    std::unordered_map<std::string, std::pair<int, PlayerData>> kept_players;
+    static inline std::atomic<bool> song_files_changed = false;
+    std::optional<fs::path> find_existing_path(const std::unordered_map<std::string, const fs::path*>& paths,
                                                const std::string& hash);
     // guest seats (is_guest_id): player data lives here for the credit, scores.db is never touched
     std::unordered_map<std::string, PlayerData> guest_data;
@@ -138,6 +157,7 @@ public:
     ~ScoresManager();
     ScoresManager(const ScoresManager&) = delete;
     ScoresManager& operator=(const ScoresManager&) = delete;
+    void finish_saves();
     void export_to_hiroba(const std::string& access_code, const std::string& player_id);
 
     int apply_remote_scores(const std::vector<RemoteScore>& scores, const std::string& player_id);
@@ -153,11 +173,15 @@ public:
     void add_path_binding(const fs::path& path, const std::array<std::string, 5>& hashes);
     std::array<std::string, 5> get_hashes(const fs::path& path);
     std::string get_single_hash(const fs::path& path);
+    static void note_song_files_changed() { song_files_changed = true; }
     std::optional<fs::path> get_path_by_hash(const std::string& single_hash);
     std::optional<fs::path> get_path_by_diff_hash(const std::string& diff_hash);
     std::vector<std::string> diff_hashes();
+    std::vector<fs::path> some_paths_with(const std::unordered_set<std::string>& hashes, size_t most);
     // song_cache: path -> entry, current SONG_CACHE_VERSION only
     std::unordered_map<std::string, SongCacheEntry> load_song_cache();
+    void keep_song_cache(std::unordered_map<std::string, SongCacheEntry> cache);
+    std::shared_ptr<const SongCacheEntry> cached_song(const std::string& path) const;
     void store_song_cache(const std::string& path, const SongCacheEntry& entry);
     void remove_song_cache(const std::string& path);
     // Best-of view over dan_scores for one course (course_id from dan_course_id).

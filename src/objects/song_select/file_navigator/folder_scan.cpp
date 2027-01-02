@@ -93,6 +93,8 @@ FolderSummary scan_folder(const fs::path& path, const std::string& player_1_id, 
             }
             add_entry(file);
         }
+    } else if (is_unknown_song_folder(path)) {
+        tja_count = navigation_scan::look_into(path).songs;
     } else {
         // A folder outside the completed library scan still needs a disk walk.
         std::error_code scan_ec;

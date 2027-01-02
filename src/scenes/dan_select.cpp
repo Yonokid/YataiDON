@@ -9,6 +9,7 @@
 #include "../libs/input/input.h"
 #include "../libs/network/online_songs.h"
 #include "../libs/notify.h"
+#include "../libs/run_async.h"
 #include "../objects/song_select/player.h"
 #include "../objects/song_select/song_select_script.h"
 
@@ -161,7 +162,7 @@ void DanSelectScreen::start_dan_download() {
         }
     }
     download_stop = std::stop_source{};
-    dan_download = std::async(std::launch::async, [songs = std::move(songs), stop = download_stop.get_token()] {
+    dan_download = run_async([songs = std::move(songs), stop = download_stop.get_token()] {
         bool complete = true;
         for (const fs::path& song : songs) {
             complete &= online_songs::fetch_song(song, stop);

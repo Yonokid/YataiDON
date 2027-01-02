@@ -16,8 +16,8 @@
 static constexpr int TTF_GLYPH_PADDING = 4; // raylib FONT_TTF_DEFAULT_CHARS_PADDING
 static constexpr int TEXT_LINE_SPACING = 2; // raylib's default textLineSpacing
 
-std::vector<GlyphInfo> load_font_data(std::span<const unsigned char> data, int font_size,
-                                      std::span<const int> codepoints) {
+static std::vector<GlyphInfo> load_glyphs(std::span<const unsigned char> data, int font_size,
+                                          std::span<const int> codepoints, bool bitmaps) {
     std::vector<GlyphInfo> glyphs;
     stbtt_fontinfo info{};
     if (data.empty() || !stbtt_InitFont(&info, data.data(), 0)) {
@@ -36,13 +36,30 @@ std::vector<GlyphInfo> load_font_data(std::span<const unsigned char> data, int f
         stbtt_GetCodepointHMetrics(&info, cp, &g.advanceX, nullptr);
         g.advanceX = static_cast<int>(g.advanceX * scale);
         // Blank glyphs (spaces) get no bitmap: width/height stay 0, only advanceX matters.
-        g.image.data =
-            stbtt_GetCodepointBitmap(&info, scale, scale, cp, &g.image.width, &g.image.height, &g.offsetX, &g.offsetY);
+        if (bitmaps) {
+            g.image.data = stbtt_GetCodepointBitmap(&info, scale, scale, cp, &g.image.width, &g.image.height,
+                                                    &g.offsetX, &g.offsetY);
+        } else {
+            int right = 0, bottom = 0;
+            stbtt_GetCodepointBitmapBox(&info, cp, scale, scale, &g.offsetX, &g.offsetY, &right, &bottom);
+            g.image.width = right - g.offsetX;
+            g.image.height = bottom - g.offsetY;
+        }
         g.image.mipmaps = 1;
         g.image.format = pixel_format::GRAYSCALE;
         g.offsetY += static_cast<int>(ascent * scale);
     }
     return glyphs;
+}
+
+std::vector<GlyphInfo> load_font_data(std::span<const unsigned char> data, int font_size,
+                                      std::span<const int> codepoints) {
+    return load_glyphs(data, font_size, codepoints, true);
+}
+
+std::vector<GlyphInfo> load_font_metrics(std::span<const unsigned char> data, int font_size,
+                                         std::span<const int> codepoints) {
+    return load_glyphs(data, font_size, codepoints, false);
 }
 
 // raylib's basic (packMethod 0) row packer.

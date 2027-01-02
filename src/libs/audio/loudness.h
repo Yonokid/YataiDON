@@ -30,6 +30,7 @@ namespace song_loudness {
 
         void enqueue(const std::filesystem::path& path, bool priority = false);
         float gain_for(const std::filesystem::path& path);
+        void look_up(const std::filesystem::path& path);
 
     private:
         struct Impl;

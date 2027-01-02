@@ -6,8 +6,10 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <ebur128.h>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <list>
 #include <locale>
@@ -20,6 +22,8 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+
+#include "../../platform/platform.h"
 
 #ifdef SUPPORT_FUMEN
 #include "../optional/nub.h"
@@ -53,7 +57,7 @@ namespace song_loudness {
     }
 
     bool mixed_by_ffmpeg([[maybe_unused]] int channels, [[maybe_unused]] int format) {
-#ifdef __EMSCRIPTEN__
+#ifndef YATAIDON_HAS_FFMPEG
         return false;
 #else
         if (channels <= 2 || channels > 8) {
@@ -257,7 +261,14 @@ namespace song_loudness {
             }
         };
 
-        std::optional<Measurement> measure(const std::filesystem::path& path, const std::atomic<bool>& stopping) {
+        void wait_while_held(const std::atomic<bool>& stopping) {
+            while (!stopping && platform_hold_background_work()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+        }
+
+        std::optional<Measurement> measure(const std::filesystem::path& path, const std::atomic<bool>& stopping,
+                                           const std::function<void()>& between) {
 #ifdef SUPPORT_FUMEN
             if (path.extension() == ".nus3bank" || path.extension() == ".nub") {
                 gen4::DecodedAudio decoded;
@@ -311,6 +322,8 @@ namespace song_loudness {
                     return std::nullopt;
                 }
                 total += frames;
+                between();
+                wait_while_held(stopping);
             }
 
             if (stopping || total != info.frames || sf_error(file.get()) != SF_ERR_NO_ERROR) {
@@ -438,6 +451,31 @@ namespace song_loudness {
             }
         }
 
+        void look_up(const std::filesystem::path& path) {
+            try {
+                const auto key = path_key(path);
+                const auto source = fingerprint(path);
+                {
+                    std::scoped_lock guard(mutex);
+                    if (entries.contains(key)) {
+                        return;
+                    }
+                }
+                // Without the lock: request() must not wait for the storage behind this.
+                const auto measurement = load(key, source);
+                std::scoped_lock guard(mutex);
+                entries.try_emplace(key, Entry{source, measurement, measurement.has_value(), false, {}});
+            } catch (const std::exception& error) {
+                spdlog::debug("Cannot look up the loudness of {}: {}", path.string(), error.what());
+            }
+        }
+
+        struct Unsaved {
+            std::string key;
+            Fingerprint source;
+            Measurement measured;
+        };
+
         void run() {
 #ifdef _WIN32
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
@@ -446,12 +484,34 @@ namespace song_loudness {
 #elif defined(__APPLE__)
             pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0);
 #endif
+            platform_background_thread();
+            std::deque<Unsaved> unsaved;
+            const auto save_one = [&] {
+                if (unsaved.empty() || platform_hold_background_writes()) {
+                    return;
+                }
+                const Unsaved done = std::move(unsaved.front());
+                unsaved.pop_front();
+                try {
+                    save(done.key, done.source, done.measured);
+                } catch (const std::exception& error) {
+                    spdlog::warn("Cannot save loudness cache for {}: {}", done.key, error.what());
+                }
+            };
             while (!stopping) {
+                save_one();
+
                 std::string key;
                 Fingerprint source{};
+                wait_while_held(stopping);
                 {
                     std::unique_lock lock(mutex);
-                    wake.wait(lock, [this] { return stopping || !jobs.empty(); });
+                    const auto due = [this] { return stopping || !jobs.empty(); };
+                    if (unsaved.empty()) {
+                        wake.wait(lock, due);
+                    } else if (!wake.wait_for(lock, std::chrono::seconds(3), due)) {
+                        continue;
+                    }
                     if (stopping) {
                         return;
                     }
@@ -467,7 +527,7 @@ namespace song_loudness {
 
                 try {
                     const auto path = std::filesystem::path(std::u8string(key.begin(), key.end()));
-                    measured = measure(path, stopping);
+                    measured = measure(path, stopping, save_one);
                     if (stopping) {
                         return;
                     }
@@ -478,12 +538,7 @@ namespace song_loudness {
                     }
 
                     if (measured) {
-                        try {
-                            save(key, source, *measured);
-                        } catch (const std::exception& error) {
-                            spdlog::warn("Cannot save loudness cache for {}: {}", key, error.what());
-                        }
-
+                        unsaved.push_back({key, source, *measured});
                         spdlog::debug("Song loudness {}: {:.1f} LUFS, {:.1f} dBTP", key, measured->integrated_lufs,
                                       measured->true_peak_dbtp);
                     } else {
@@ -514,5 +569,9 @@ namespace song_loudness {
 
     float Scanner::gain_for(const std::filesystem::path& path) {
         return impl->request(path, true);
+    }
+
+    void Scanner::look_up(const std::filesystem::path& path) {
+        impl->look_up(path);
     }
 } // namespace song_loudness

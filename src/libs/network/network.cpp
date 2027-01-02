@@ -19,6 +19,7 @@
 #include <sstream>
 #include <type_traits>
 
+#include "../../platform/platform.h"
 #include "../file/scores.h"
 #include "../gfx/color_utils.h"
 #include "../gfx/texture.h"
@@ -45,7 +46,7 @@ std::string modifiers_to_json(const Modifiers& m) {
     doc.AddMember("inverse", m.inverse, allocator);
     doc.AddMember("random", m.random, allocator);
     doc.AddMember("subdiff", m.subdiff, allocator);
-    doc.AddMember("seed", m.seed, allocator);
+    doc.AddMember("seed", static_cast<unsigned>(m.seed), allocator);
 
     rapidjson::StringBuffer buffer;
     rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
@@ -298,7 +299,7 @@ namespace {
     std::string current_timestamp() {
         auto secs =
             std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch());
-        return std::to_string(secs.count());
+        return std::to_string(secs.count() + platform_clock_to_utc());
     }
 
     cpr::Header signed_headers(const std::string& method, const std::string& path,
@@ -798,7 +799,7 @@ void NetworkClient::submit_score(const std::string& hash, int difficulty, const 
         {"drumroll", std::to_string(score.drumroll)},
         {"max_combo", std::to_string(score.max_combo)},
         {"input_log", input_log_to_json(input_log)},
-        {"played_at", played_at > 0 ? std::to_string(played_at) : ""},
+        {"played_at", played_at > 0 ? std::to_string(played_at + platform_clock_to_utc()) : ""},
         {"modifiers", modifiers_json},
         {"chara_is_costume", chara_is_costume ? "true" : "false"},
         {"chara_cos_index", std::to_string(chara_cos_index)},
@@ -881,7 +882,7 @@ void NetworkClient::submit_dan(const std::string& access_code, const std::string
         {"gauge_length", std::format("{}", rd.gauge_length)},
         {"arrival", std::to_string(arrival)},
         {"songs", buffer.GetString()},
-        {"played_at", std::to_string(unix_now())},
+        {"played_at", std::to_string(unix_now() + platform_clock_to_utc())},
     };
     pending_dan.push_back(cpr::PostAsync(cpr::Url{network_url("/submit_dan")},
                                          signed_headers("POST", "/submit_dan", params),

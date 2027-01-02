@@ -13,6 +13,8 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <samplerate.h>
@@ -86,9 +88,17 @@ struct sound : SoundPlayback {
     unsigned int channels = 0;            // Number of channels (1 = mono, 2 = stereo)
 
     float normalization_gain = 1.0f;
+    unsigned int serial = 0;
     // Independent cursors over the same immutable PCM, so simultaneous hits
     // from both players neither restart each other nor copy sample buffers.
     std::array<SoundPlayback, 2> player_playback;
+};
+
+struct RenderedSound {
+    unsigned int serial = 0;
+    int side = -1;
+    float pan = 0.0f, volume = 0.0f, master = 0.0f;
+    bool operator==(const RenderedSound&) const = default;
 };
 
 struct music {
@@ -102,6 +112,9 @@ struct music {
 
     bool is_playing = false;              // Whether the music is currently playing
     unsigned long long current_frame = 0; // Current playback position in frames
+    float frame_frac = 0.0f;              // Fractional part of playback position (for pitch != 1.0)
+    bool loop = false;                    // Whether to loop: a sound played from disk
+    float pitch = 1.0f;
 
     float normalization_gain = 1.0f;
     float volume = 1.0f; // Volume multiplier (0.0 to 1.0+)
@@ -140,8 +153,13 @@ public:
     float get_master_volume();
 
     void queue_song_loudness(const fs::path& file_path, bool priority = false);
+    void look_up_song_loudness(const fs::path& file_path);
 
     void load_screen_sounds(const std::string& screen_name, std::span<const std::string> skipped = {});
+
+    // Main thread. finish_loading() waits for all of them; a name asked for before that counts as unknown.
+    void load_meanwhile(std::function<void()> work);
+    void finish_loading();
 
     std::string load_sound(const fs::path& file_path, const std::string& name);
     std::string load_sound_file(const fs::path& file_path, const std::string& name);
@@ -153,6 +171,11 @@ public:
     void play_sound(const std::string& name, VolumePreset volume_preset = VolumePreset::NONE, float gain = 1.0f);
     void play_player_sound(const std::string& name, PlayerNum player, VolumePreset preset = VolumePreset::NONE,
                            float gain = 1.0f);
+    // `name` as the mixer would play it now, whole: stereo, at the output's rate, volumes applied. `room` is asked once
+    // for space for that many frames and may refuse. `held` is the caller's last result: if still valid, `room` is not
+    // asked.
+    bool render_player_sound(const std::string& name, PlayerNum player, VolumePreset preset, RenderedSound& held,
+                             const std::function<float*(size_t frames)>& room);
     void set_two_player_mode(bool enabled);
     // sounds played for this player (PlayerSoundScope) are dropped; 0 mutes nobody
     void mute_player_sounds(int player) { muted_player.store(player, std::memory_order_relaxed); }
@@ -165,6 +188,7 @@ public:
     uint64_t sound_play_count(const std::string& name);
     void set_sound_volume(const std::string& name, float volume);
     void set_sound_pitch(const std::string& name, float pitch);
+    float get_sound_pitch(const std::string& name) const;
     float get_sound_time_played(const std::string& name) const;
     float get_sound_time_length(const std::string& name) const;
     void seek_sound(const std::string& name, float position);
@@ -182,9 +206,14 @@ public:
     bool prepare_music_pcm(const fs::path& file_path, PreparedPCM& out, const std::atomic<bool>& cancelled);
     std::string load_music_stream_prepared(PreparedPCM&& pcm, const std::string& name);
 
+#ifdef YATAIDON_HAS_FFMPEG
+    static constexpr bool STREAMS_EVERYTHING = false;
+#else
+    static constexpr bool STREAMS_EVERYTHING = true;
+#endif
     bool can_stream(const fs::path& file_path) const;
     std::string load_music_stream(const fs::path& file_path, const std::string& name);
-#ifndef __EMSCRIPTEN__
+#ifdef YATAIDON_HAS_FFMPEG
     std::string load_music_stream_memory(const av::AVAudioStream& audio_stream, const std::string& name);
 #endif
     void play_music_stream(const std::string& name, VolumePreset volume_preset = VolumePreset::NONE);
@@ -202,7 +231,8 @@ public:
     void seek_music_stream(const std::string& name, float position);
 
 private:
-    std::unique_ptr<song_loudness::Scanner> loudness_scanner;
+    std::shared_ptr<song_loudness::Scanner> loudness_scanner;
+    std::mutex loudness_scanner_lock;
 
     double target_sample_rate;
     unsigned long buffer_size;
@@ -238,6 +268,11 @@ private:
     std::array<SoundPlayback*, 3> sound_playbacks(sound& sample, const std::string& name);
     std::unordered_map<std::string, sound> sounds;
     std::unordered_map<std::string, music> music_streams;
+    std::vector<std::future<void>> loading;
+    // Value: whether the sound has a "_start" lead-in. Protected by rw_lock.
+    std::unordered_map<std::string, bool> streamed_sounds;
+    bool stream_sound(const fs::path& file_path, const std::string& name);
+    bool is_streamed_sound(const std::string& name) const;
 
     std::string path_to_string(const fs::path& path) const;
     SNDFILE* open_with_sndfile(const fs::path& file_path, SF_INFO& info) const;

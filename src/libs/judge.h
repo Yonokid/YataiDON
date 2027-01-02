@@ -125,6 +125,7 @@ public:
 
     JudgeResult result() const;
     double judge_end_ms() const { return chart_end_ms; }
+    bool has_kusudama() const;
 
 protected:
     // What the frame's judging did, for Player to draw. All no-ops here.

@@ -111,6 +111,7 @@ private:
 
     void navigate(int delta, bool snap);
     void set_positions(bool init, float duration);
+    bool on_screen(float place) const;
     std::pair<float, float> row_pitch() const; // vertical gallery: row spacing, gap around the open row
 
     void setup_back_box(const fs::path& path, bool has_children, const BaseBox* from = nullptr);
@@ -134,9 +135,23 @@ private:
     void update_genre_edges();
     void enter_wrapped_boxes(float center);
 
+    std::vector<GradientTextures> coming;
+    double wheel_held_since = 0.0;
+    int names_ready = 0;
+    const BaseBox* ahead_of = nullptr; // the open box and the number of boxes that `ahead_ready` speaks of;
+    int ahead_count = 0;               // the box is only compared, never used
+    bool ahead_ready = false;
+    void prepare_coming(const std::deque<LoadResult>& results);
+    void prepare_pictures();
+    void hold_folder_files();
+    bool hold_wheel();
+    void forget_prepared();
+
 public:
     Navigator();
     ~Navigator();
+    // When the game closes: not every platform destroys global objects.
+    void stop_loading() { loader.shutdown(); }
 
     std::atomic<bool> is_processing{false};
     bool hide_dan = false;
@@ -158,6 +173,7 @@ public:
     void cancel_loading();
     void preload(std::vector<fs::path> songs_paths);
     void init(std::vector<fs::path> songs_paths);
+    void prepare_first_frame();
     // Drops every box's labels and images (they reload on screen), keeping the list and cursor.
     void release_text();
 

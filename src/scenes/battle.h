@@ -84,6 +84,7 @@ protected:
     Screens select_screen() const override { return Screens::BATTLE_SELECT; }
     Screens result_screen() const override { return Screens::BATTLE_RESULT; }
     Modifiers get_player_modifiers(PlayerNum pn) override;
+    bool has_own_stage() const override;
 
 public:
     void initialize_chart(const fs::path& song) override;

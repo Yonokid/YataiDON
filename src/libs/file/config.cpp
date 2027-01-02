@@ -374,6 +374,7 @@ Config get_config() {
             path = config.paths.song_manifests.back().second;
         }
     }
+    config.network.online_songs = has_online_songs(config);
     config.paths.start_path = fs::path(config_file["paths"]["start_path"].value_or(""));
     config.paths.skin = fs::path(config_file["paths"]["skin"].value_or(""));
 
@@ -425,6 +426,26 @@ static std::string getKeyStringSafe(int key_code) {
         spdlog::warn("{} -- saving escaped key code {}", e.what(), key_code);
         return "code:" + std::to_string(key_code);
     }
+}
+
+bool has_online_songs(const Config& config) {
+    return std::ranges::contains(config.paths.song_manifests, HIROBA_SONGS,
+                                 &online_songs::Manifests::value_type::first);
+}
+
+bool set_online_songs(Config& config, bool on) {
+    if (on == has_online_songs(config)) {
+        return false;
+    }
+    const fs::path dir = online_songs::mirror_dir(HIROBA_SONGS);
+    if (on) {
+        config.paths.song_manifests.emplace_back(HIROBA_SONGS, dir);
+        config.paths.tja_path.push_back(dir);
+    } else {
+        std::erase_if(config.paths.song_manifests, [](const auto& m) { return m.first == HIROBA_SONGS; });
+        std::erase(config.paths.tja_path, dir);
+    }
+    return true;
 }
 
 void save_config(const Config& config) {

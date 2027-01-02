@@ -927,13 +927,19 @@ static int game_main(int argc, char* argv[]) {
     delete g_loop;
     g_loop = nullptr;
     get_song_library_loader().stop();
+    navigator.stop_loading();
+    stop_song_list_writing();
+    scores_manager.finish_saves();
     // Cleanup needs a live SDL/OpenGL context and config.
     webcam.close();
     unload_skin();
+    stop_text_building();
+    GradientTextures::stop_preparing();
     delete global_data.config;
     global_data.config = nullptr;
     platform_close_window();
     spdlog::info("Game closed");
+    stop_logging_thread();
 #endif
     return 0;
 }

@@ -1,0 +1,10 @@
+# Large, rarely shown picture groups whose pages are read at their first draw instead of when the screen loads.
+# One pattern per line, matched against "<top folder>/<group folder>" (shell wildcards).
+entry/practice_help
+song_select/battle_story
+song_select/ai_intro
+song_select/ai_rank
+song_select/enso_battle
+# Drawn only in a song with a kusudama and only in practice: both ask for their pages while they load.
+game/kusudama
+global/practice_timer

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 
 #include "../../../libs/gfx/color_utils.h"
 #include "../../../libs/gfx/text.h"
@@ -32,6 +33,15 @@ inline size_t utf8_char_count(const std::string& s) {
 
 class BaseBox {
 public:
+    // Changes whenever a closed box's picture does, apart from its place and fade; never the number of another box.
+    uint32_t picture_number() {
+        if (const uint64_t now = look(); now != numbered_look) {
+            numbered_look = now;
+            number = next_number++;
+        }
+        return number;
+    }
+
     bool text_loaded = false;
     GenreIndex genre_index;
     std::string genre_label;
@@ -80,6 +90,7 @@ public:
     BaseBox(fs::path path, const BoxDef& box_def);
     virtual ~BaseBox();
 
+    virtual void preregister_text();
     virtual void load_text();
     // Drops the labels and images load_text() built; the next on-screen frame rebuilds them.
     virtual void unload_text();
@@ -89,6 +100,9 @@ public:
     virtual void reset();
 
     void set_position(float target_position);
+    void skip_move();
+    void move_unseen(float target_position, float duration);
+    float move_target() const { return target_position; }
     virtual void expand_box();
     virtual void close_box();
 
@@ -142,7 +156,15 @@ public:
         return horizontal_name_cache.get();
     }
 
+private:
+    static inline uint32_t next_number = 1; // main thread only
+    uint32_t number = 0;
+    uint64_t numbered_look = ~uint64_t{0};
+
 protected:
+    // A hash of everything in a closed box's picture that may change while it is on screen, except labels.
+    virtual uint64_t look() const { return shader_loaded; }
+
     std::unique_ptr<MoveAnimation> move;
 
     Shader shader;
@@ -162,6 +184,7 @@ protected:
     float folder_texture_right_width = 0.0f;
 
     float target_position;
+    float unseen_duration = 0.0f;
     bool resting = false;
     double bar_open_started_at = 0.0;
 };

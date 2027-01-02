@@ -8,6 +8,7 @@ private:
     sol::protected_function fn_update, fn_draw_bg, fn_draw_info, fn_state, fn_start;
     double cur_rainbow = 0, cur_fade = 0, cur_fade_out = 0;
     bool finished = false;
+    double last_update_ms = 0.0, held_ms = 0.0;
 
     int dan_color = -1;
     bool rainbow_only = false;

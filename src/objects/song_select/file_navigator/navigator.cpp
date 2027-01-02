@@ -10,7 +10,9 @@
 #include "../../../libs/gfx/text.h"
 #include "../../../libs/network/network.h"
 #include "../../../libs/notify.h"
+#include "../../../libs/profiler.h"
 #include "../../../libs/song_library_loader.h"
+#include "../../../platform/platform.h"
 #include "../song_select_script.h"
 #include "box_back.h"
 #include "box_song_osu.h"
@@ -23,6 +25,7 @@
 #include <chrono>
 #include <cmath>
 #include <ranges>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -179,10 +182,15 @@ void Navigator::load_start_folder() {
 void Navigator::release_text() {
     for (auto& box : items) {
         box->unload_text();
+        if (auto* folder = dynamic_cast<FolderBox*>(box.get())) {
+            folder->release_files();
+        }
     }
     if (inline_state && inline_state->saved_folder_box) {
         inline_state->saved_folder_box->unload_text();
+        inline_state->saved_folder_box->release_files();
     }
+    forget_prepared();
 }
 
 void Navigator::reset_for_skin_reload() {
@@ -192,6 +200,7 @@ void Navigator::reset_for_skin_reload() {
     pending_inline_path.reset();
     genre_bg.reset();
     items.clear();
+    forget_prepared();
 
     script = nullptr;
     is_inline = false;
@@ -210,6 +219,7 @@ void Navigator::reset_library() {
     favorite_folder_path.reset();
     folder_scanner.clear();
     box_def_cache.clear();
+    forget_song_folders();
     invalidate_folder_summaries();
     get_song_library_loader().stop();
     get_song_library().reset();
@@ -487,7 +497,9 @@ LoadRequest Navigator::make_load_request(LoadRequest::Kind kind, const fs::path&
     request.waiwai_box = !tex.options[SCO::DISABLE_WAIWAI];
     request.is_2p = is_2p;
     request.ai_assigned = ai_assigned;
-    request.online_shared = online_shared;
+    if (kind != LoadRequest::Kind::SUMMARIES) {
+        request.online_shared = online_shared;
+    }
     request.difficulty = diff_sort_filter;
     request.recent_folder = recent_folder_path;
     return request;
@@ -501,6 +513,7 @@ void Navigator::submit_load(LoadRequest request) {
     interrupted_directory_load.reset();
     load_results.reset(request_id);
     loading_complete = false;
+    wheel_held_since = 0.0;
     summary_loading = request.kind == LoadRequest::Kind::SUMMARIES;
     active_summary_paths = request.summary_paths;
     active_summary_revision = request.score_revision;
@@ -741,7 +754,9 @@ void Navigator::flush_pending_boxes() {
         invalidate_folder_summaries();
     }
 
-    load_results.append(loader.take_results());
+    std::deque<LoadResult> results = loader.take_results();
+    prepare_coming(results);
+    load_results.append(std::move(results));
 
     if (pending_inline_path) {
         return;
@@ -752,7 +767,9 @@ void Navigator::flush_pending_boxes() {
     size_t budget = synchronous_load ? std::numeric_limits<size_t>::max() : 16;
     std::optional<LoadResult> terminal;
     do {
-        terminal = load_results.apply(budget, score_revision, [&](PreparedEntry entry) {
+        const double left_ms =
+            synchronous_load ? std::numeric_limits<double>::infinity() : APPLY_MS - (get_current_ms() - started_ms);
+        terminal = load_results.apply(budget, left_ms, score_revision, [&](PreparedEntry entry) {
             try {
                 apply_entry(std::move(entry), inline_state.has_value());
             } catch (const std::exception& e) {
@@ -799,7 +816,7 @@ void Navigator::flush_pending_boxes() {
         }
         if (inline_state.has_value()) {
             sort_items(items, genre_bg_start, genre_bg_end);
-        } else if (items.size() > 1) {
+        } else if (items.size() > 1 && wheel_held_since == 0.0) {
             std::vector<int> sortable_indices;
             std::vector<std::unique_ptr<BaseBox>> sortable;
             int first_sortable = dynamic_cast<BackBox*>(items[0].get()) ? 1 : 0;
@@ -842,6 +859,10 @@ void Navigator::flush_pending_boxes() {
             reopen_song_path.reset();
         }
 
+        if (hold_wheel()) {
+            return;
+        }
+        hold_folder_files();
         set_positions(false, 800);
         if (!items.empty()) {
             items[open_index]->expand_box();
@@ -1064,7 +1085,8 @@ void Navigator::begin_inline_load() {
 void Navigator::load_current_directory(const fs::path path) {
     close_open_song();
     BoxDef box_def = parse_box_def(path);
-    bool has_children = folder_scanner.has_child_folders(path);
+    const bool kept_root = platform_song_cache_use() != SongCacheUse::SCAN && std::ranges::contains(root_paths, path);
+    bool has_children = kept_root || folder_scanner.has_child_folders(path);
 
 #ifdef SUPPORT_FUMEN
     bool own_path_is_arcade_root = !gen4::find_data_root(path).empty() || !gen3::find_data_root(path).empty();
@@ -1141,6 +1163,9 @@ void Navigator::load_current_directory(const fs::path path) {
     open_index = 0;
     folder_scanner.clear();
     box_def_cache.clear();
+    if (platform_song_cache_use() != SongCacheUse::SCAN) {
+        box_def_cache.emplace(path.string(), box_def);
+    }
     setup_back_box(path, true);
     cancel_loading();
     is_processing = true;
@@ -1184,6 +1209,7 @@ void Navigator::show_remote(std::vector<std::unique_ptr<BaseBox>> boxes, int cur
                             int first, int count) {
     const bool already_open = folder && inline_state && !inline_state->fading_out && genre_bg;
     const bool popping_out = !folder && genre_bg && genre_bg->phase() == GenreBG::Phase::POP_OUT;
+    close_open_song();
     clear_directory_state(popping_out);
     remote = true;
     items = std::move(boxes);
@@ -1219,6 +1245,7 @@ void Navigator::end_remote() {
     if (!remote) {
         return;
     }
+    close_open_song();
     clear_directory_state();
     is_processing = false;
     remote = false;
@@ -1511,8 +1538,17 @@ BaseBox* Navigator::get_current_item() {
     return items[open_index].get();
 }
 
+bool Navigator::on_screen(float place) const {
+    return place > -100 && place < (vertical_gallery ? tex.screen_height : tex.screen_width) + 100;
+}
+
 void Navigator::set_positions(bool init, float duration) {
     float num_boxes = items.size();
+    const auto unseen = [this](int i, float target) {
+        const BaseBox& box = *items[i];
+        const float ride = vertical_gallery ? 0.0f : box.ride;
+        return i != open_index && !on_screen(box.position + ride) && !on_screen(target + ride);
+    };
     for (int i = 0; i < num_boxes; i++) {
         float offset = i - open_index;
         if (offset > num_boxes / 2) {
@@ -1543,13 +1579,19 @@ void Navigator::set_positions(bool init, float duration) {
                 items[i]->snap_cross(new_cross);
             } else {
                 items[i]->glide_cross(new_cross);
-                items[i]->move_box(position, duration);
+                if (unseen(i, position)) {
+                    items[i]->move_unseen(position, duration);
+                } else {
+                    items[i]->move_box(position, duration);
+                }
             }
         } else {
             position = slot_x(offset);
             items[i]->vertical = false;
             if (init || std::abs(position - items[i]->position) >= tex.screen_width) {
                 items[i]->set_position(position);
+            } else if (unseen(i, position)) {
+                items[i]->move_unseen(position, duration);
             } else {
                 items[i]->move_box(position, duration);
             }
@@ -1801,15 +1843,23 @@ void Navigator::update(double current_ms) {
 
     for (int i = 0; i < std::ssize(items); i++) {
         BaseBox& box = *items[i];
-        bool on_screen = vertical_gallery ? (box.position > -100 && box.position < tex.screen_height + 100)
-                                          : (box.box_x() > -100 && box.box_x() < tex.screen_width + 100);
-        if (on_screen && !box.text_loaded) {
+        const bool seen = on_screen(vertical_gallery ? box.position : box.box_x());
+        if (!seen && i != open_index) {
+            if (!on_screen(vertical_gallery ? box.move_target() : box.move_target() + box.ride)) {
+                box.skip_move();
+            }
+            if (inline_streaming && std::isinf(box.position)) {
+                continue;
+            }
+        }
+        if (seen && !box.text_loaded) {
             box.load_text();
-        } else if (!on_screen && i != open_index && box.text_loaded) {
+        } else if (!seen && i != open_index && box.text_loaded) {
             box.unload_text();
         }
         box.update(current_ms);
     }
+    prepare_pictures();
     update_genre_edges();
 }
 
@@ -1943,11 +1993,23 @@ void Navigator::draw() {
     if (!vertical_gallery && genre_bg.has_value() && script) {
         script->draw_genre_bg(&genre_bg.value());
     }
+    const auto closed = [](const BaseBox& box) { return std::string_view(box.draw_state()) == "closed"; };
+    // Scripts tell the open box by its path. Another one with that path (a folder's list repeats its back box) is drawn
+    // in every frame, as what its drawing does to their notes counts.
+    const BaseBox* const open = open_index >= 0 && open_index < std::ssize(items) && !closed(*items[open_index])
+                                    ? items[open_index].get()
+                                    : nullptr;
     for (auto& box : items) {
-        bool on_screen = vertical_gallery ? (box->position > -100 && box->position < tex.screen_height + 100)
-                                          : (box->box_x() > -100 && box->box_x() < tex.screen_width + 100);
-        if (on_screen && script) {
-            script->draw_box(box.get());
+        if (script && on_screen(vertical_gallery ? box->position : box->box_x())) {
+            if (!closed(*box) || (open != nullptr && box->path.native() == open->path.native())) {
+                PROFILE_SCOPE_N("box, open");
+                script->draw_box(box.get());
+            } else if (platform_begin_moving_part(box->picture_number(), box->box_x(), box->box_y(),
+                                                  box->fade->attribute)) {
+                PROFILE_SCOPE_N("box, closed");
+                script->draw_box(box.get());
+                platform_end_part();
+            }
         }
     }
 }

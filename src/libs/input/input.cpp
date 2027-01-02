@@ -320,6 +320,13 @@ static bool player_input_pressed(const std::vector<int>& keys, const std::vector
     return is_input_key_pressed(keys, buttons, strength);
 }
 
+static const DrumBindings& pad_bindings(PlayerNum player) {
+    if (const DrumBindings* own = platform_pad_bindings(player)) {
+        return *own;
+    }
+    return player == PlayerNum::P2 ? global_data.config->gamepad_2p : global_data.config->gamepad_1p;
+}
+
 static bool keys_held(const std::vector<int>& keys, const std::vector<int>& pad, PlayerNum player) {
     for (int k : keys) {
         if (k >= 0 && k < std::ssize(previous_key_states) && previous_key_states[k]) {
@@ -368,8 +375,8 @@ bool is_kat_held(bool left, PlayerNum player_num) {
                (p1 && keys_held(c.keys_1p.*kat, {}, PlayerNum::P1)) ||
                (p2 && keys_held(c.keys_2p.*kat, {}, PlayerNum::P2));
     }
-    return (p1 && keys_held(c.keys_1p.*kat, c.gamepad_1p.*kat, PlayerNum::P1)) ||
-           (p2 && keys_held(c.keys_2p.*kat, c.gamepad_2p.*kat, PlayerNum::P2));
+    return (p1 && keys_held(c.keys_1p.*kat, pad_bindings(PlayerNum::P1).*kat, PlayerNum::P1)) ||
+           (p2 && keys_held(c.keys_2p.*kat, pad_bindings(PlayerNum::P2).*kat, PlayerNum::P2));
 }
 
 struct DrumInput {
@@ -409,20 +416,20 @@ static bool drum_input_pressed(const DrumInput& input, PlayerNum player_num, flo
     const auto member = input.member;
 
     if (player_num == PlayerNum::P1) {
-        return player_input_pressed(c.keys_1p.*member, c.gamepad_1p.*member, PlayerNum::P1, strength) ||
+        return player_input_pressed(c.keys_1p.*member, pad_bindings(PlayerNum::P1).*member, PlayerNum::P1, strength) ||
                check_key_pressed(input.touch_key, strength);
     }
 
     if (player_num == PlayerNum::P2) {
-        return player_input_pressed(c.keys_2p.*member, c.gamepad_2p.*member, PlayerNum::P2, strength);
+        return player_input_pressed(c.keys_2p.*member, pad_bindings(PlayerNum::P2).*member, PlayerNum::P2, strength);
     }
 
     std::vector<int> keys = c.keys_1p.*member;
     const auto& keys_2p = c.keys_2p.*member;
     keys.insert(keys.end(), keys_2p.begin(), keys_2p.end());
 
-    std::vector<int> gamepad_buttons = c.gamepad_1p.*member;
-    const auto& gp2 = c.gamepad_2p.*member;
+    std::vector<int> gamepad_buttons = pad_bindings(PlayerNum::P1).*member;
+    const auto& gp2 = pad_bindings(PlayerNum::P2).*member;
     gamepad_buttons.insert(gamepad_buttons.end(), gp2.begin(), gp2.end());
 
     return is_input_key_pressed(keys, gamepad_buttons, strength) || check_key_pressed(input.touch_key, strength);
@@ -534,6 +541,34 @@ void push_second_screen_touch(bool down, int id, float x, float y, int w, int h)
     } else if (touch_drum_accepts()) {
         press_touch(key, second_screen_vkey({x, y}, w, h));
     }
+}
+
+std::optional<bool> gamepad_button_is_don(PlayerNum player_num, int button) {
+    if (!global_data.config || uses_menu_layout() || separate_players()) {
+        return std::nullopt;
+    }
+    const bool p1 = player_num == PlayerNum::P1 || player_num == PlayerNum::ALL;
+    const bool p2 = player_num == PlayerNum::P2 || player_num == PlayerNum::ALL;
+    const auto bound = [&](std::vector<int> DrumBindings::* member) {
+        return (p1 && std::ranges::contains(pad_bindings(PlayerNum::P1).*member, button)) ||
+               (p2 && std::ranges::contains(pad_bindings(PlayerNum::P2).*member, button));
+    };
+    // In the order Player::handle_input asks for them.
+    if (bound(&DrumBindings::left_don) || bound(&DrumBindings::right_don)) {
+        return true;
+    }
+    if (bound(&DrumBindings::left_kat) || bound(&DrumBindings::right_kat)) {
+        return false;
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> second_screen_touch_is_don(float x, float y, int w, int h) {
+    if (!touch_drum_accepts()) {
+        return std::nullopt;
+    }
+    const int vkey = second_screen_vkey({x, y}, w, h);
+    return vkey == TOUCH_L_DON || vkey == TOUCH_R_DON;
 }
 
 static bool touch_watch_registered = false;
@@ -741,7 +776,9 @@ void draw_touch_drum(Camera2D camera) {
     const bool second = begin_second_screen();
     drum_on_second_screen.store(second, std::memory_order_relaxed);
     if (!second) {
-        draw_drum_texture(touch_drum_size(), 0.5);
+        if (!platform_traits().drum_only_on_second_screen) {
+            draw_drum_texture(touch_drum_size(), 0.5);
+        }
         return;
     }
     const auto sw = static_cast<float>(get_render_width());

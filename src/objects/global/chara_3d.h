@@ -240,27 +240,35 @@ private:
     void apply_pose();
     bool use_render_textures = true;
 
-    RenderTarget scene_target;
-    int scene_target_w = 0;
-    int scene_target_h = 0;
+    // Rerendered only when the pose, face, texture or place changes. The balloon's Don has a picture of its own:
+    // sharing one would render it twice a frame.
+    struct Picture {
+        RenderTarget scene_target;
+        int scene_target_w = 0;
+        int scene_target_h = 0;
 
-    // Cached-render invalidation: RT passes rerun only when pose/face/texture
-    // or draw position changes
-    bool render_dirty = true;
-    float last_draw_x = std::numeric_limits<float>::lowest();
-    float last_draw_y = std::numeric_limits<float>::lowest();
+        bool render_dirty = true;
+        float last_draw_x = std::numeric_limits<float>::lowest();
+        float last_draw_y = std::numeric_limits<float>::lowest();
+        float last_scale = 0.0f;
+        float last_rot_x = 0.0f;
+        float last_rot_y = 0.0f;
+        float last_rot_z = 0.0f;
 
-    // Region rendering: scene_target covers only the character's screen rectangle (at 2x),
-    // placed at region_x/y (render pixels). full_target = scene_target is the whole screen.
-    bool full_target = false;
-    Camera2D full_cam;
-    int region_x = 0;
-    int region_y = 0;
-    float last_zoom = 0.0f;
-    float last_cam_x = 0.0f;
-    float last_cam_y = 0.0f;
-    int last_rw = 0;
-    int last_rh = 0;
+        // Region rendering: scene_target covers only the character's screen rectangle (at 2x),
+        // placed at region_x/y (render pixels). full_target = scene_target is the whole screen.
+        bool full_target = false;
+        Camera2D full_cam;
+        int region_x = 0;
+        int region_y = 0;
+        float last_zoom = 0.0f;
+        float last_cam_x = 0.0f;
+        float last_cam_y = 0.0f;
+        int last_rw = 0;
+        int last_rh = 0;
+    };
+    Picture pictures[2];
+    void look_changed();
 
     Shader face_shader;
     std::shared_ptr<Shader> cutout_shader;
@@ -277,10 +285,10 @@ private:
     void load_face_textures(const fs::path& sheet_path);
     void draw_outline(float x, float y, int rt_w, int rt_h, float full_h);
     void draw_3d(float x, float y);
-    void draw_full_target(float x, float y, int rw, int rh, const Camera2D& cam2d);
+    void draw_full_target(Picture& picture, float x, float y, int rw, int rh, const Camera2D& cam2d);
     bool screen_bounds(float x, float y, const Camera3D& cam3d, float zoom, int rw, int rh, float& x0, float& y0,
                        float& x1, float& y1);
-    void draw_body(float x, float y);
+    void draw_body(Picture& picture, float x, float y);
     void draw_puchi(float x, float y);
 
     Texture puchi_tex;
@@ -317,7 +325,7 @@ public:
 
     void update(double current_ms);
 
-    void draw(float x, float y, float scale_mul = 1.0f);
+    void draw(float x, float y, float scale_mul = 1.0f, bool at_balloon = false);
 
     AnimIndex get_animindex();
 };

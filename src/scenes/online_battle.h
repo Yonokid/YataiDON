@@ -23,6 +23,7 @@ class OnlineSongSelectScreen : public SongSelectScreen {
     int sent_cursor = -1;
     std::optional<int> sent_diff;
     bool sent_folder_open = false;
+    bool view_left_out = false;
 
     void search();
     void pass_pick();

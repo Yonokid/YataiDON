@@ -2,8 +2,12 @@
 
 #include "../../libs/audio/audio.h"
 #include "../../libs/file/script.h"
+#include "../../libs/gfx/camera_utils.h"
+#include "../../libs/gfx/texture.h"
+#include "../../platform/platform.h"
 
-Background::Background(PlayerNum player_num, float bpm, const std::string& scene_preset) {
+Background::Background(PlayerNum player_num, float bpm, const std::string& scene_preset)
+    : interval(std::max(1, platform_traits().background_interval)) {
     if (!script_manager.lua) {
         spdlog::error("Background: Lua state is not available");
         return;
@@ -64,6 +68,9 @@ Background::Background(PlayerNum player_num, float bpm, const std::string& scene
 }
 
 Background::~Background() {
+    if (cache) {
+        unload_render_texture(*cache);
+    }
     if (!lua_object.valid() || !script_manager.lua) {
         return;
     }
@@ -83,6 +90,15 @@ void Background::update(double current_ms, float bpm) {
     }
     PROFILE_SCOPE_N("lua");
     PROFILE_ZONE_NAME(std::string_view("Background:update"));
+    if (interval > 1) {
+        const unsigned phase = frame++ % static_cast<unsigned>(interval);
+        if (phase == static_cast<unsigned>(interval) - 1) {
+            redraw = true;
+        }
+        if (phase != 0) {
+            return;
+        }
+    }
     auto result = fn_update(lua_object, current_ms, bpm);
     if (!result.valid()) {
         sol::error err = result;
@@ -266,6 +282,39 @@ void Background::draw_back() {
     if (!fn_draw_back.valid()) {
         return;
     }
+    if (interval <= 1) {
+        call_draw_back();
+        return;
+    }
+    const int width = get_render_width(), height = get_render_height();
+    if (!cache || cache->texture.width != width || cache->texture.height != height) {
+        if (cache) {
+            unload_render_texture(*cache);
+        }
+        cache = load_render_texture(width, height);
+        redraw = true;
+    }
+    if (cache->id == 0) {
+        cache.reset();
+        interval = 1;
+        call_draw_back();
+        return;
+    }
+    if (redraw) {
+        begin_texture_mode(*cache);
+        call_draw_back();
+        end_texture_mode();
+        redraw = false;
+    }
+    end_mode_2d();
+    const Rect whole{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)};
+    Rect source = whole;
+    source.height = -source.height; // a render target's picture is stored bottom up
+    draw_texture_pro(cache->texture, source, whole, {0.0f, 0.0f}, 0.0f, Color::WHITE);
+    begin_mode_2d(compute_camera2d(tex.screen_width, tex.screen_height));
+}
+
+void Background::call_draw_back() {
     PROFILE_SCOPE_N("lua");
     PROFILE_ZONE_NAME(std::string_view("Background:draw_back"));
     auto result = fn_draw_back(lua_object);

@@ -14,6 +14,8 @@
 #include "../../../libs/file/filesystem.h"
 #include "../../../libs/file/scores.h"
 #include "../../../libs/gfx/text.h"
+#include "../../../libs/network/online_songs.h"
+#include "../../../libs/notify.h"
 #include "../../../libs/song_library.h"
 #include "../../../libs/song_library_loader.h"
 #include "color_utils.h"
@@ -32,26 +34,77 @@ static std::unique_ptr<PreparedSong> make_song_box(const fs::path& path, const B
     return std::make_unique<PreparedSong>(path, box_def, std::move(parser));
 }
 
+static std::unique_ptr<SongParser> parse_song(const fs::path& path) {
+    try {
+        if (platform_song_cache_use() != SongCacheUse::SCAN) {
+            if (const auto cached = scores_manager.cached_song(path.string())) {
+                if (auto parser =
+                        SongParser::from_browse_data(path, cached->titles, cached->subtitles, cached->browse)) {
+                    return std::make_unique<SongParser>(std::move(*parser));
+                }
+            }
+        }
+        auto parsed = std::make_unique<SongParser>(path);
+        parsed->release_chart();
+        return parsed;
+    } catch (const std::exception& e) {
+        spdlog::warn("Failed to parse {}: {}", path.string(), e.what());
+        return nullptr;
+    }
+}
+
+static std::string osu_title(const fs::path& chart, const std::string& language) {
+    std::map<std::string, std::string> titles;
+    if (platform_song_cache_use() != SongCacheUse::SCAN) {
+        if (const auto cached = scores_manager.cached_song(chart.string())) {
+            titles = {cached->titles.begin(), cached->titles.end()};
+        }
+    }
+    if (titles.empty()) {
+        titles = OsuParser(chart).metadata.title;
+    }
+    for (const std::string& wanted : {language, std::string("en")}) {
+        if (std::string title = localized_text(titles, wanted, LocalizedTextFallback::ENGLISH_OR_FIRST);
+            !title.empty()) {
+            return title;
+        }
+    }
+    return chart.parent_path().filename().string();
+}
+
+static std::vector<std::jthread> start_parse_threads(size_t songs, const std::function<void()>& work) {
+    const unsigned workers = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
+    std::vector<std::jthread> pool;
+    for (unsigned t = 0; t < workers && t < songs; t++) {
+        try {
+            const OptionalThreads fewer_will_do;
+            pool.emplace_back([&work] {
+                const PlayerWaitsForThisThread hurry;
+                work();
+            });
+        } catch (const std::system_error& e) {
+            spdlog::warn("Song parsing with {} threads: {}", pool.size(), e.what());
+            break;
+        }
+    }
+    return pool;
+}
+
 static std::unordered_map<std::string, std::unique_ptr<SongParser>>
 parse_songs_parallel(const std::vector<fs::path>& paths, std::stop_token stop) {
     std::vector<std::unique_ptr<SongParser>> parsed(paths.size());
-    unsigned workers = std::clamp(std::thread::hardware_concurrency(), 2u, 8u);
     std::atomic<size_t> next{0};
-    std::vector<std::jthread> pool;
-    for (unsigned t = 0; t < workers && t < paths.size(); t++) {
-        pool.emplace_back([&] {
-            for (size_t i; (i = next.fetch_add(1)) < paths.size();) {
-                if (stop.stop_requested()) {
-                    break;
-                }
-
-                try {
-                    parsed[i] = std::make_unique<SongParser>(paths[i]);
-                } catch (const std::exception& e) {
-                    spdlog::warn("Failed to parse {}: {}", paths[i].string(), e.what());
-                }
+    const std::function<void()> work = [&] {
+        for (size_t i; (i = next.fetch_add(1)) < paths.size();) {
+            if (stop.stop_requested()) {
+                break;
             }
-        });
+            parsed[i] = parse_song(paths[i]);
+        }
+    };
+    std::vector<std::jthread> pool = start_parse_threads(paths.size(), work);
+    if (pool.empty()) {
+        work();
     }
     for (auto& th : pool) {
         th.join();
@@ -77,10 +130,164 @@ static SongParser take_parser(std::unordered_map<std::string, std::unique_ptr<So
     return SongParser(path);
 }
 
+struct FolderPlan {
+    struct Entry {
+        bool is_osu;
+        size_t song;
+        fs::path osu_folder;
+    };
+    std::vector<fs::path> songs;
+    std::unordered_map<std::string, size_t> loose;
+    std::unordered_map<std::string, std::vector<Entry>> folders;
+    bool from_scan = false;
+
+    void add_loose(const fs::path& chart) {
+        loose.emplace(chart.string(), songs.size());
+        songs.push_back(chart);
+    }
+    void add_song(std::vector<Entry>& folder, fs::path chart) {
+        folder.push_back({false, songs.size(), {}});
+        songs.push_back(std::move(chart));
+    }
+};
+
+// Where the scan is trusted only the game itself changes song folders. The names stay in the listing's order, which the
+// wheel depends on.
+struct ListedName {
+    fs::path::string_type name;
+    bool is_directory;
+};
+static std::mutex kept_listings_mutex;
+static std::map<std::string, std::shared_ptr<const std::vector<ListedName>>> kept_listings;
+static std::set<std::string> folders_without_songs;
+
+void forget_song_folders() {
+    {
+        std::scoped_lock lock(kept_listings_mutex);
+        kept_listings.clear();
+        folders_without_songs.clear();
+    }
+    navigation_scan::forget_new_folders();
+}
+
+static void keep_listing(const fs::path& path, std::vector<ListedName> names) {
+    constexpr size_t MOST = 24;
+    std::scoped_lock lock(kept_listings_mutex);
+    if (kept_listings.size() >= MOST) {
+        kept_listings.clear();
+    }
+    kept_listings[path.string()] = std::make_shared<const std::vector<ListedName>>(std::move(names));
+}
+
+// Adds what the plan has and the listing does not. Sorted, so that a download does not move a song.
+static void add_planned_names(const FolderPlan& plan, std::vector<ListedName>& names) {
+    std::map<fs::path::string_type, bool> all;
+    for (ListedName& entry : names) {
+        all.emplace(std::move(entry.name), entry.is_directory);
+    }
+    for (const auto& folder : plan.folders) {
+        all.emplace(fs::path(folder.first).filename().native(), true);
+    }
+    for (const auto& chart : plan.loose) {
+        all.emplace(fs::path(chart.first).filename().native(), false);
+    }
+    names.clear();
+    for (const auto& [name, is_directory] : all) {
+        names.push_back({name, is_directory});
+    }
+}
+
+static std::shared_ptr<const std::vector<ListedName>> kept_listing(const fs::path& path, const FolderPlan& plan) {
+    std::shared_ptr<const std::vector<ListedName>> names;
+    {
+        std::scoped_lock lock(kept_listings_mutex);
+        const auto found = kept_listings.find(path.string());
+        if (!plan.from_scan || found == kept_listings.end()) {
+            return nullptr;
+        }
+        names = found->second;
+    }
+    size_t planned = 0;
+    bool has_song_list = false;
+    for (const ListedName& entry : *names) {
+        const fs::path full = path / entry.name;
+        planned += entry.is_directory ? plan.folders.count(full.string()) : plan.loose.count(full.string());
+        has_song_list |= !entry.is_directory && is_song_list_file(full);
+    }
+    std::error_code ec;
+    return planned == plan.folders.size() + plan.loose.size() && has_song_list == fs::exists(song_list_file(path), ec)
+               ? names
+               : nullptr;
+}
+
+class FolderSongs {
+public:
+    FolderSongs(const std::vector<fs::path>& paths, std::stop_token stop)
+        : paths(paths), stop(std::move(stop)), parsed(paths.size()), taken(paths.size()), done(paths.size(), 0) {
+        pool = start_parse_threads(paths.size(), work);
+    }
+    ~FolderSongs() {
+        leaving = true;
+        pool.clear();
+    }
+    FolderSongs(const FolderSongs&) = delete;
+    FolderSongs& operator=(const FolderSongs&) = delete;
+
+    SongParser take(size_t i) {
+        if (!taken[i].test_and_set()) {
+            prepare(i);
+        } else {
+            std::unique_lock lock(mutex);
+            wake.wait(lock, [&] { return done[i] != 0; });
+        }
+        if (!parsed[i]) {
+            return SongParser(paths[i]);
+        }
+        SongParser parser = std::move(*parsed[i]);
+        parsed[i].reset();
+        return parser;
+    }
+
+private:
+    const std::vector<fs::path>& paths;
+    const std::stop_token stop;
+    std::vector<std::unique_ptr<SongParser>> parsed;
+    std::vector<std::atomic_flag> taken;
+    std::vector<char> done; // under mutex
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::atomic<size_t> next{0};
+    std::atomic<bool> leaving{false};
+    const std::function<void()> work = [this] {
+        for (size_t i; !leaving && !stop.stop_requested() && (i = next.fetch_add(1)) < paths.size();) {
+            if (!taken[i].test_and_set()) {
+                prepare(i);
+            }
+        }
+    };
+    std::vector<std::jthread> pool; // last: ends before what it uses
+
+    void prepare(size_t i) {
+        parsed[i] = parse_song(paths[i]);
+        {
+            std::scoped_lock lock(mutex);
+            done[i] = 1;
+        }
+        wake.notify_all();
+    }
+};
+
 static std::unique_ptr<PreparedBack> make_back_box(const fs::path& path, const BoxDef* folder = nullptr) {
     BoxDef def{};
     def.genre_index = folder ? folder->genre_index : GenreIndex::NAMCO;
     return std::make_unique<PreparedBack>(path, def);
+}
+
+static void tell_about_new_songs() {
+    static std::atomic<bool> told{false};
+    if (const std::string_view hint = platform_traits().new_songs_hint; !hint.empty() && !told.exchange(true)) {
+        notify(std::string(hint));
+    }
 }
 
 static void apply_song_genre(PreparedSong* song, const BoxDef& box_def) {
@@ -112,6 +319,7 @@ class NavigationLoad {
     std::optional<std::array<int, 3>> diff_sort_filter;
     navigation_scan::FolderScanner folder_scanner;
     std::unordered_map<std::string, BoxDef> box_def_cache;
+    size_t boxes = 0;
 
     bool ensure_index() {
         if (abort_loading) {
@@ -151,6 +359,7 @@ class NavigationLoad {
         auto last_write = fs::last_write_time(entry->path, ec);
         entry->is_new = !ec && last_write >= fs::file_time_type::clock::now() - ch::weeks(2);
         emit(std::move(*entry));
+        boxes++;
     }
 
     template<class Entry>
@@ -186,6 +395,7 @@ class NavigationLoad {
     void load_from_song_list(const fs::path& path, const fs::path& list_folder, const BoxDef& box_def,
                              bool mark_favorite, const std::optional<std::set<fs::path>>& scope = std::nullopt,
                              int max_songs = INT_MAX);
+    std::unique_ptr<PreparedSong> make_collection_song(const fs::path& song_path, const BoxDef& box_def);
     fs::path resolve_song_entry(const SongListEntry& entry) const { return ::resolve_song_entry(*index, entry); }
     std::optional<std::set<fs::path>> surrounding_songs(const fs::path& path) {
         return ::surrounding_songs(path, root_paths, *index, folder_scanner, abort_loading);
@@ -195,8 +405,8 @@ class NavigationLoad {
     void load_collection_online_shared(const fs::path& path, const BoxDef& box_def);
     void load_collection_search(const fs::path& path, const BoxDef& box_def);
     void load_collection_play_count(const fs::path& path, const BoxDef& box_def);
-    void scan_song_tree(const fs::path& path, std::vector<fs::path>& song_paths,
-                        std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>>& plan);
+    void scan_song_tree(const fs::path& path, FolderPlan& plan);
+    void list_charts(std::vector<std::pair<fs::path, std::string>> work, FolderPlan& plan);
     void load_songs_inline_async(const fs::path& path, const BoxDef& box_def);
     BoxDef parse_box_def(const fs::path& path);
 
@@ -457,7 +667,7 @@ void NavigationLoad::load_current_directory_async(const fs::path& path) {
             if (abort_loading) {
                 break;
             }
-            if (!fs::is_directory(entry.path()) && is_song_file(entry.path())) {
+            if (is_song_file(entry.path())) {
                 song_paths.push_back(entry.path());
             }
         }
@@ -472,7 +682,7 @@ void NavigationLoad::load_current_directory_async(const fs::path& path) {
             }
             const fs::path& curr_path = entry.path();
             try {
-                if (!fs::is_directory(curr_path)) {
+                if (!entry.is_directory()) {
                     if (is_song_list_file(curr_path)) {
                         if (!ensure_index()) {
                             break;
@@ -518,7 +728,10 @@ void NavigationLoad::load_current_directory_async(const fs::path& path) {
                     enqueue_box(make_song_box(curr_path, box_def, SongParser(curr_path)));
                     continue;
                 }
-                if (folder_scanner.has_def_file(curr_path)) {
+                const size_t boxes_before = boxes;
+                const bool has_definition = folder_scanner.has_def_file(curr_path);
+                const auto new_folder = navigation_scan::looked_into(curr_path);
+                if (has_definition || (new_folder && new_folder->is_pack)) {
                     BoxDef entry_box_def = parse_box_def(curr_path);
                     if (hide_dan && entry_box_def.genre_index == GenreIndex::DAN) {
                         continue;
@@ -531,26 +744,9 @@ void NavigationLoad::load_current_directory_async(const fs::path& path) {
                         folder->tja_count = 10;
                     }
                     enqueue_box(std::move(folder));
-                } else if (navigation_scan::is_osu_song_folder(curr_path)) {
+                } else if (const fs::path chart = navigation_scan::first_osu_chart(curr_path); !chart.empty()) {
                     BoxDef osu_box_def = box_def;
-                    auto it = fs::directory_iterator(curr_path);
-                    auto end = fs::end(it);
-                    while (it != end && it->path().extension() != ".osu") {
-                        ++it;
-                    }
-                    if (it == end) {
-                        continue;
-                    }
-                    OsuParser title_parser = OsuParser(it->path());
-                    title_parser.get_metadata();
-                    const auto& titles = title_parser.metadata.title;
-                    osu_box_def.name = localized_text(titles, language, LocalizedTextFallback::ENGLISH_OR_FIRST);
-                    if (osu_box_def.name.empty()) {
-                        osu_box_def.name = localized_text(titles, "en", LocalizedTextFallback::ENGLISH_OR_FIRST);
-                    }
-                    if (osu_box_def.name.empty()) {
-                        osu_box_def.name = curr_path.filename().string();
-                    }
+                    osu_box_def.name = osu_title(chart, language);
                     std::unique_ptr<PreparedFolder> osu_folder =
                         std::make_unique<PreparedFolder>(curr_path, osu_box_def);
                     osu_folder->is_osu_folder = true;
@@ -579,6 +775,9 @@ void NavigationLoad::load_current_directory_async(const fs::path& path) {
                             ec.clear();
                         }
                     }
+                }
+                if (new_folder && boxes > boxes_before) {
+                    tell_about_new_songs();
                 }
             } catch (const std::exception& e) {
                 spdlog::warn("Skipping entry: {}", e.what());
@@ -761,6 +960,33 @@ std::optional<std::set<fs::path>> surrounding_songs(const fs::path& path, const 
     return songs;
 }
 
+std::unique_ptr<PreparedSong> NavigationLoad::make_collection_song(const fs::path& song_path, const BoxDef& box_def) {
+    try {
+        // The song cache answers for charts that were deleted since the last full scan, too.
+        std::error_code ec;
+        if (platform_song_cache_use() != SongCacheUse::SCAN && !online_songs::listed_version(song_path) &&
+            !fs::exists(song_path, ec)) {
+            spdlog::warn("Skipping song: {} is not there any more", song_path.string());
+            return nullptr;
+        }
+        auto parser = parse_song(song_path);
+        if (!parser) {
+            return nullptr;
+        }
+        auto song = make_song_box(song_path, box_def, std::move(*parser));
+        song->preserve_order = true;
+        fs::path genre_folder = navigation_scan::find_box_def_folder(song_path);
+        if (!genre_folder.empty()) {
+            apply_song_genre(song.get(), parse_box_def(genre_folder));
+        }
+        song->fade_in(266);
+        return song;
+    } catch (const std::exception& e) {
+        spdlog::warn("Skipping song: {}: {}", song_path.string(), e.what());
+        return nullptr;
+    }
+}
+
 void NavigationLoad::load_from_song_list(const fs::path& path, const fs::path& list_folder, const BoxDef& box_def,
                                          bool mark_favorite, const std::optional<std::set<fs::path>>& scope,
                                          int max_songs) {
@@ -782,19 +1008,16 @@ void NavigationLoad::load_from_song_list(const fs::path& path, const fs::path& l
         if (song_path.empty() || (scope && !scope->contains(song_path))) {
             continue;
         }
-        if (songs_added > 0 && songs_added % 10 == 0) {
-            enqueue_inline_box(make_back_box(path.parent_path(), &inline_back_def));
+        auto song = make_collection_song(song_path, box_def);
+        if (!song) {
+            continue;
         }
-        auto song = make_song_box(song_path, box_def, SongParser(song_path));
-        song->preserve_order = true;
         if (mark_favorite) {
             song->is_favorite = true;
         }
-        fs::path genre_folder = navigation_scan::find_box_def_folder(song_path);
-        if (!genre_folder.empty()) {
-            apply_song_genre(song.get(), parse_box_def(genre_folder));
+        if (songs_added > 0 && songs_added % 10 == 0) {
+            enqueue_inline_box(make_back_box(path.parent_path(), &inline_back_def));
         }
-        song->fade_in(266);
         enqueue_inline_box(std::move(song));
         songs_added++;
     }
@@ -807,20 +1030,15 @@ void NavigationLoad::load_collection_recommended(const fs::path& path, const Box
 
     std::mt19937 rng(std::random_device{}());
     std::shuffle(all_songs.begin(), all_songs.end(), rng);
-    int count = std::min(static_cast<int>(all_songs.size()), 10);
-    for (int i = 0; i < count; i++) {
-        if (abort_loading) {
+    int songs_added = 0;
+    for (const fs::path& song_path : all_songs) {
+        if (abort_loading || songs_added >= 10) {
             break;
         }
-        const fs::path& song_path = all_songs[i];
-        auto song = make_song_box(song_path, box_def, SongParser(song_path));
-        song->preserve_order = true;
-        fs::path genre_folder = navigation_scan::find_box_def_folder(song_path);
-        if (!genre_folder.empty()) {
-            apply_song_genre(song.get(), parse_box_def(genre_folder));
+        if (auto song = make_collection_song(song_path, box_def)) {
+            enqueue_inline_box(std::move(song));
+            songs_added++;
         }
-        song->fade_in(266);
-        enqueue_inline_box(std::move(song));
     }
 }
 
@@ -831,24 +1049,22 @@ void NavigationLoad::load_collection_ai_assigned(const fs::path& path, const Box
     auto charts = index->filter_difficulty(static_cast<int>(Difficulty::ONI), 10, &abort_loading);
     std::mt19937 rng(std::random_device{}());
     std::ranges::shuffle(charts, rng);
-    charts.resize(std::min<size_t>(charts.size(), 10));
+    int songs_added = 0;
     for (const fs::path& song_path : charts) {
-        if (abort_loading) {
+        if (abort_loading || songs_added >= 10) {
             break;
         }
-        auto song = make_song_box(song_path, box_def, SongParser(song_path));
-        song->preserve_order = true;
-        fs::path genre_folder = navigation_scan::find_box_def_folder(song_path);
-        if (!genre_folder.empty()) {
-            apply_song_genre(song.get(), parse_box_def(genre_folder));
+        if (auto song = make_collection_song(song_path, box_def)) {
+            enqueue_inline_box(std::move(song));
+            songs_added++;
         }
-        song->fade_in(266);
-        enqueue_inline_box(std::move(song));
     }
 }
 
 void NavigationLoad::load_collection_online_shared(const fs::path& path, const BoxDef& box_def) {
     auto preparsed = parse_songs_parallel(online_shared, cancellation_token);
+    const bool trusts_cache = platform_song_cache_use() == SongCacheUse::TRUST;
+    std::unordered_map<std::string, std::optional<BoxDef>> genres;
     int songs_added = 0;
     for (const fs::path& song_path : online_shared) {
         if (abort_loading) {
@@ -858,9 +1074,19 @@ void NavigationLoad::load_collection_online_shared(const fs::path& path, const B
             enqueue_inline_box(make_back_box(path.parent_path(), &inline_back_def));
         }
         auto song = make_song_box(song_path, box_def, take_parser(preparsed, song_path));
-        fs::path genre_folder = navigation_scan::find_box_def_folder(song_path);
-        if (!genre_folder.empty()) {
-            apply_song_genre(song.get(), parse_box_def(genre_folder));
+        // One look for all songs of a genre folder: a look for each took 14 s for 600 on a slow card.
+        const std::string genre_key =
+            (trusts_cache ? song_path.parent_path().parent_path() : song_path.parent_path()).generic_string();
+        auto genre = genres.find(genre_key);
+        if (genre == genres.end()) {
+            const fs::path genre_folder = navigation_scan::find_box_def_folder(song_path);
+            genre = genres
+                        .emplace(genre_key,
+                                 genre_folder.empty() ? std::nullopt : std::optional(parse_box_def(genre_folder)))
+                        .first;
+        }
+        if (genre->second) {
+            apply_song_genre(song.get(), *genre->second);
         }
         song->fade_in(266);
         enqueue_inline_box(std::move(song));
@@ -930,10 +1156,109 @@ void NavigationLoad::load_collection_play_count(const fs::path& path, const BoxD
     }
 }
 
-void NavigationLoad::scan_song_tree(const fs::path& path, std::vector<fs::path>& song_paths,
-                                    std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>>& plan) {
+static bool plan_from_known_files(const fs::path& path, FolderPlan& plan) {
+    auto known = get_scanned_song_entries(path);
+    if (!known) {
+        return false;
+    }
+    const auto& base = path.native();
+    const auto separator = fs::path::preferred_separator;
+    if (path.has_filename() && path == path.lexically_normal() &&
+        std::ranges::none_of(*known, [](const fs::path& file) { return file.extension() == ".osu"; }) &&
+        std::ranges::all_of(*known, [&](const fs::path& file) {
+            return file.native().size() > base.size() + 1 && file.native().starts_with(base) &&
+                   file.native()[base.size()] == separator;
+        })) {
+        for (fs::path& file : *known) {
+            if (file.extension() != ".tja") {
+                continue;
+            }
+            const size_t end = file.native().find(separator, base.size() + 1);
+            if (end == fs::path::string_type::npos) {
+                plan.add_loose(file);
+            } else {
+                plan.add_song(plan.folders[fs::path(file.native().substr(0, end)).string()], std::move(file));
+            }
+        }
+        plan.from_scan = true;
+        return true;
+    }
+    std::set<fs::path> osu_dirs;
+    for (const fs::path& file : *known) {
+        if (file.extension() == ".osu") {
+            osu_dirs.insert(file.parent_path());
+        }
+    }
+    std::set<fs::path> osu_planned;
+    for (const fs::path& file : *known) {
+        const auto ext = file.extension();
+        if (ext != ".tja" && ext != ".osu") {
+            continue;
+        }
+        const fs::path relative = file.lexically_relative(path);
+        if (relative.empty() || *relative.begin() == "..") {
+            return false;
+        }
+        if (std::distance(relative.begin(), relative.end()) == 1) {
+            plan.add_loose(file);
+            continue;
+        }
+        const std::string key = (path / *relative.begin()).string();
+        auto& planned = plan.folders[key];
+        // a folder with an .osu chart is one box and is not looked into further (as scan_dir does)
+        fs::path osu_dir;
+        for (fs::path dir = file.parent_path(); dir.has_relative_path() && dir != path; dir = dir.parent_path()) {
+            if (osu_dirs.contains(dir)) {
+                osu_dir = dir;
+            }
+            if (dir == dir.parent_path()) {
+                break;
+            }
+        }
+        if (!osu_dir.empty()) {
+            if (osu_planned.insert(osu_dir).second) {
+                planned.push_back({true, 0, osu_dir});
+            }
+            continue;
+        }
+        plan.add_song(planned, file);
+    }
+    plan.from_scan = true;
+    return true;
+}
+
+void NavigationLoad::scan_song_tree(const fs::path& path, FolderPlan& plan) {
+    if (platform_song_cache_use() != SongCacheUse::SCAN) {
+        if (plan_from_known_files(path, plan)) {
+            return;
+        }
+        spdlog::info("Folder {}: not in the last full scan, listing it", path.string());
+    }
+    plan = {};
     std::error_code ec;
     std::vector<std::pair<fs::path, std::string>> work; // (dir to list, top-level key)
+    for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
+        if (abort_loading) {
+            break;
+        }
+        const fs::directory_entry& e = *it;
+        std::error_code tec;
+        if (e.is_directory(tec)) {
+            std::string key = e.path().string();
+            plan.folders[key];
+            work.emplace_back(e.path(), key);
+        } else if (e.is_regular_file(tec)) {
+            auto ext = e.path().extension();
+            if (ext == ".tja" || ext == ".osu") {
+                plan.add_loose(e.path());
+            }
+        }
+    }
+    list_charts(std::move(work), plan);
+}
+
+void NavigationLoad::list_charts(std::vector<std::pair<fs::path, std::string>> work, FolderPlan& plan) {
+    std::error_code ec;
     auto scan_dir = [&](const fs::path& dir, const std::string& key) {
         std::vector<fs::path> here, subdirs;
         bool is_osu = false;
@@ -960,35 +1285,16 @@ void NavigationLoad::scan_song_tree(const fs::path& path, std::vector<fs::path>&
         }
         ec.clear();
         if (is_osu) {
-            plan[key].emplace_back(true, dir);
+            plan.folders[key].push_back({true, 0, dir});
             return;
         } // one box per osu folder, no recursion
         for (const auto& f : here) {
-            song_paths.push_back(f);
-            plan[key].emplace_back(false, f);
+            plan.add_song(plan.folders[key], f);
         }
         for (const auto& d : subdirs) {
             work.emplace_back(d, key);
         }
     };
-    for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
-        if (abort_loading) {
-            break;
-        }
-        const fs::directory_entry& e = *it;
-        std::error_code tec;
-        if (e.is_directory(tec)) {
-            std::string key = e.path().string();
-            plan[key];
-            work.emplace_back(e.path(), key);
-        } else if (e.is_regular_file(tec)) {
-            auto ext = e.path().extension();
-            if (ext == ".tja" || ext == ".osu") {
-                song_paths.push_back(e.path());
-            }
-        }
-    }
-    ec.clear();
     for (size_t i = 0; i < work.size() && !abort_loading; i++) {
         auto [dir, key] = work[i];
         scan_dir(dir, key);
@@ -1008,7 +1314,6 @@ void NavigationLoad::load_songs_inline_async(const fs::path& path, const BoxDef&
     }
 
     int songs_added = 0;
-    std::unordered_map<std::string, std::unique_ptr<SongParser>> preparsed;
 
     if (box_def.collection == "RECOMMENDED") {
         try {
@@ -1095,64 +1400,133 @@ void NavigationLoad::load_songs_inline_async(const fs::path& path, const BoxDef&
         return;
     }
 
-    std::vector<fs::path> song_paths;
-    std::unordered_map<std::string, std::vector<std::pair<bool, fs::path>>> plan;
-    scan_song_tree(path, song_paths, plan);
-    preparsed = parse_songs_parallel(song_paths, cancellation_token);
+    FolderPlan plan;
+    scan_song_tree(path, plan);
+    FolderSongs songs(plan.songs, cancellation_token);
 
-    try {
-        for (const fs::directory_entry& entry : fs::directory_iterator(path)) {
+    const auto add_planned = [&](const FolderPlan& from, const std::vector<FolderPlan::Entry>& entries,
+                                 const std::function<SongParser(size_t)>& take) {
+        for (const FolderPlan::Entry& planned : entries) {
             if (abort_loading) {
                 break;
             }
-            const fs::path& curr_path = entry.path();
             try {
+                if (planned.is_osu) {
+                    BoxDef osu_box_def = box_def;
+                    osu_box_def.name = planned.osu_folder.filename().string();
+                    auto folder = std::make_unique<PreparedFolder>(planned.osu_folder, osu_box_def);
+                    folder->fade_in(266);
+                    enqueue_inline_box(std::move(folder));
+                } else {
+                    if (songs_added > 0 && songs_added % 10 == 0) {
+                        enqueue_inline_box(make_back_box(path.parent_path(), &inline_back_def));
+                    }
+                    auto box = make_song_box(from.songs[planned.song], box_def, take(planned.song));
+                    box->fade_in(266);
+                    enqueue_inline_box(std::move(box));
+                    songs_added++;
+                }
+            } catch (const std::exception& inner) {
+                spdlog::warn("Skipping song: {}", inner.what());
+            }
+        }
+    };
+
+    const auto add_new_folder = [&](const fs::path& folder) {
+        const std::string key = folder.string();
+        {
+            std::scoped_lock lock(kept_listings_mutex);
+            if (folders_without_songs.contains(key)) {
+                return;
+            }
+        }
+        FolderPlan found;
+        list_charts({{folder, key}}, found);
+        if (abort_loading) {
+            return;
+        }
+        const auto& entries = found.folders[key];
+        if (entries.empty()) {
+            std::scoped_lock lock(kept_listings_mutex);
+            folders_without_songs.insert(key);
+            return;
+        }
+        const int before = songs_added;
+        add_planned(found, entries, [&](size_t song) { return SongParser(found.songs[song]); });
+        spdlog::info("Folder {}: new since the last full scan, {} songs", key, songs_added - before);
+        if (songs_added > before) {
+            tell_about_new_songs();
+        }
+    };
+
+    const auto add_entry = [&](const fs::path& curr_path, bool is_directory) {
+        try {
+            if (!is_directory) {
+                if (is_song_list_file(curr_path)) {
+                    parse_song_list(curr_path, box_def, true);
+                    return;
+                }
+                if (is_song_file(curr_path)) {
+                    const auto loose = plan.loose.find(curr_path.string());
+                    enqueue_inline_box(
+                        make_song_box(curr_path, box_def,
+                                      loose != plan.loose.end() ? songs.take(loose->second) : SongParser(curr_path)));
+                }
+                return;
+            }
+            const auto pit = plan.folders.find(curr_path.string());
+            if (pit != plan.folders.end()) {
+                add_planned(plan, pit->second, [&](size_t song) { return songs.take(song); });
+            } else if (plan.from_scan && is_unknown_song_folder(curr_path)) {
+                add_new_folder(curr_path);
+            } // else nothing to show in it
+        } catch (const std::exception& e) {
+            spdlog::warn("Skipping entry: {}, {}", e.what(), curr_path.string());
+        }
+    };
+
+    // In the listing's order: songs of the same name keep it.
+    if (const auto kept = kept_listing(path, plan)) {
+        for (const ListedName& entry : *kept) {
+            if (abort_loading) {
+                break;
+            }
+            add_entry(path / entry.name, entry.is_directory);
+        }
+    } else {
+        try {
+            const bool mirrored = plan.from_scan && online_songs::is_mirrored(path.string());
+            std::vector<ListedName> names;
+            fs::directory_iterator it(path);
+            for (const fs::directory_iterator end; it != end; ++it) {
                 std::error_code tec;
-                if (!entry.is_directory(tec)) {
-                    if (is_song_list_file(curr_path)) {
-                        parse_song_list(curr_path, box_def, true);
-                        continue;
-                    }
-                    if (is_song_file(curr_path)) {
-                        enqueue_inline_box(make_song_box(curr_path, box_def, take_parser(preparsed, curr_path)));
-                    }
-                    continue;
+                const bool is_directory = it->is_directory(tec);
+                if (abort_loading) {
+                    break;
                 }
-                auto pit = plan.find(curr_path.string());
-                if (pit == plan.end()) {
-                    continue; // not seen by the scan (removed meanwhile)
+                if (plan.from_scan) {
+                    names.push_back({it->path().filename().native(), is_directory});
                 }
-                for (const auto& [is_osu, p] : pit->second) {
+                if (!mirrored) {
+                    add_entry(it->path(), is_directory);
+                }
+            }
+            if (mirrored) {
+                add_planned_names(plan, names);
+                for (const ListedName& entry : names) {
                     if (abort_loading) {
                         break;
                     }
-                    try {
-                        if (is_osu) {
-                            BoxDef osu_box_def = box_def;
-                            osu_box_def.name = p.filename().string();
-                            auto folder = std::make_unique<PreparedFolder>(p, osu_box_def);
-                            folder->fade_in(266);
-                            enqueue_inline_box(std::move(folder));
-                        } else {
-                            if (songs_added > 0 && songs_added % 10 == 0) {
-                                enqueue_inline_box(make_back_box(path.parent_path(), &inline_back_def));
-                            }
-                            auto box = make_song_box(p, box_def, take_parser(preparsed, p));
-                            box->fade_in(266);
-                            enqueue_inline_box(std::move(box));
-                            songs_added++;
-                        }
-                    } catch (const std::exception& inner) {
-                        spdlog::warn("Skipping song: {}", inner.what());
-                    }
+                    add_entry(path / entry.name, entry.is_directory);
                 }
-            } catch (const std::exception& e) {
-                spdlog::warn("Skipping entry: {}, {}", e.what(), curr_path.string());
             }
+            if (plan.from_scan && !abort_loading) {
+                keep_listing(path, std::move(names));
+            }
+        } catch (const fs::filesystem_error& e) {
+            spdlog::error("Error loading directory: {}", e.what());
+            throw;
         }
-    } catch (const fs::filesystem_error& e) {
-        spdlog::error("Error loading directory: {}", e.what());
-        throw;
     }
 }
 
@@ -1584,7 +1958,7 @@ PreparedSong::PreparedSong(const fs::path& path, BoxDef def, SongParser parser)
     hashes = scores_manager.get_hashes(path);
 
 #ifdef SUPPORT_FUMEN
-    if (std::holds_alternative<FumenParser>(this->parser.impl)) {
+    if (this->parser.is_fumen()) {
         return;
     }
 #endif
@@ -1601,10 +1975,7 @@ PreparedSong::PreparedSong(const fs::path& path, BoxDef def, SongParser parser)
     if (generated_hashes) {
         scores_manager.add_path_binding(path, hashes);
     }
-
-    if (std::holds_alternative<TJAParser>(this->parser.impl)) {
-        this->parser.impl = TJAParser{};
-    }
+    this->parser.release_chart();
 }
 
 static void prepare_folder_summaries(const LoadRequest& request, const std::stop_token& stop,

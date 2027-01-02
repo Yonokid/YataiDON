@@ -18,7 +18,7 @@
 #include <thread>
 #include <vector>
 
-#ifndef __EMSCRIPTEN__
+#ifdef YATAIDON_HAS_FFMPEG
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -617,7 +617,7 @@ namespace av {
 
 } // namespace av
 
-#else // __EMSCRIPTEN__ — minimal stubs so headers compile without FFmpeg
+#else // minimal stubs so headers compile without FFmpeg
 
 namespace av {
     struct AVDecodedFrame {};
@@ -634,4 +634,4 @@ namespace av {
     };
 } // namespace av
 
-#endif // __EMSCRIPTEN__
+#endif // YATAIDON_HAS_FFMPEG

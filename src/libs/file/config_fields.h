@@ -44,6 +44,7 @@ void visit_config_fields(ConfigType& config, Visitor&& visit) {
     section("network", config.network, [](auto field) {
         field("online_play", &NetworkConfig::online_play);
         field("sync_scores", &NetworkConfig::sync_scores);
+        field("online_songs", &NetworkConfig::online_songs);
         field("auto_login", &NetworkConfig::auto_login, false);
         field("guest_mode", &NetworkConfig::guest_mode);
     });

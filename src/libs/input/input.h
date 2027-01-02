@@ -101,6 +101,9 @@ void poll_touch_drum_taps();
 // Also draws the touch back button where platform_touch_back_button() asks for one.
 void draw_touch_drum(Camera2D camera);
 void push_second_screen_touch(bool down, int id, float x, float y, int w, int h);
+// True don, false ka, nullopt if the press is not on this player's drum.
+std::optional<bool> gamepad_button_is_don(PlayerNum player_num, int button);
+std::optional<bool> second_screen_touch_is_don(float x, float y, int w, int h);
 
 bool is_input_key_pressed(const std::vector<int>& keys, const std::vector<int>& gamepad_buttons,
                           float* strength = nullptr);

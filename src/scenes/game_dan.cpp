@@ -1,12 +1,15 @@
 #include "game_dan.h"
 
 #include <algorithm>
+#include <future>
 #include <iterator>
 
 #include "../libs/file/script.h"
 #include "../libs/gfx/text.h"
 #include "../libs/input/input.h"
+#include "../libs/run_async.h"
 #include "../libs/score_submission.h"
+#include "../platform/platform.h"
 
 void DanGameScreen::on_screen_start() {
     Screen::on_screen_start();
@@ -20,8 +23,8 @@ void DanGameScreen::on_screen_start() {
     TJAParser::jpos_field_width = (tex.screen_width - JudgePos::X) / tex.screen_scale;
 
     tex.load_folders("game", {"dan_info", "gauge_dan"});
-    init_dan();
     load_hitsounds();
+    init_dan();
 
     transition.emplace("", "", true);
     {
@@ -57,28 +60,43 @@ void DanGameScreen::init_dan() {
     song_note_counts.clear();
     song_stats.clear();
     prev_score = 0;
+    struct ReadSong {
+        int notes = 0;
+        fs::path wave;
+    };
+    std::vector<std::future<ReadSong>> reading;
     for (const auto& entry : sd.dan.songs) {
-        int count = 0;
-        try {
-            SongParser sp(entry.song_path);
-            auto [notes, bm, be, bn] = sp.notes_to_position(entry.difficulty);
-            for (const Note& n : notes.notes) {
-                if (n.type >= NoteType::DON && n.type <= NoteType::KAT_L) {
-                    count++;
-                }
-            }
-            for (auto& sec : bm) {
-                for (const Note& n : sec.notes) {
+        reading.push_back(run_async([entry] {
+            const PlayerWaitsForThisThread hurry;
+            ReadSong song;
+            try {
+                SongParser sp(entry.song_path);
+                song.wave = sp.metadata.wave;
+                auto [notes, bm, be, bn] = sp.notes_to_position(entry.difficulty);
+                for (const Note& n : notes.notes) {
                     if (n.type >= NoteType::DON && n.type <= NoteType::KAT_L) {
-                        count++;
+                        song.notes++;
                     }
                 }
+                for (auto& sec : bm) {
+                    for (const Note& n : sec.notes) {
+                        if (n.type >= NoteType::DON && n.type <= NoteType::KAT_L) {
+                            song.notes++;
+                        }
+                    }
+                }
+            } catch (const std::exception& e) {
+                spdlog::warn("DanGameScreen::init_dan: failed to parse '{}': {}", entry.song_path.string(), e.what());
             }
-        } catch (const std::exception& e) {
-            spdlog::warn("DanGameScreen::init_dan: failed to parse '{}': {}", entry.song_path.string(), e.what());
-        }
-        song_note_counts.push_back(count);
-        total_notes += count;
+            return song;
+        }));
+    }
+    std::vector<fs::path> waves;
+    for (auto& song : reading) {
+        ReadSong read = song.get();
+        song_note_counts.push_back(read.notes);
+        total_notes += read.notes;
+        waves.push_back(std::move(read.wave));
     }
     if (total_notes == 0) {
         total_notes = 1;
@@ -102,16 +120,20 @@ void DanGameScreen::init_dan() {
 
     unload_dan_music();
     dan_music.assign(sd.dan.songs.size(), "");
-    for (size_t i = 1; i < sd.dan.songs.size(); i++) {
-        try {
-            SongParser sp(sd.dan.songs[i].song_path);
-            if (fs::exists(sp.metadata.wave)) {
-                dan_music[i] = audio.load_sound(sp.metadata.wave, "song_dan_" + std::to_string(i));
+    auto later_songs = run_async([waves = std::move(waves)] {
+        const PlayerWaitsForThisThread hurry;
+        std::vector<std::string> names(waves.size());
+        for (size_t i = 1; i < waves.size(); i++) {
+            try {
+                if (!waves[i].empty() && fs::exists(waves[i])) {
+                    names[i] = audio.load_sound(waves[i], "song_dan_" + std::to_string(i));
+                }
+            } catch (const std::exception& e) {
+                spdlog::warn("Dan: failed to preload audio for song {}: {}", i + 1, e.what());
             }
-        } catch (const std::exception& e) {
-            spdlog::warn("Dan: failed to preload audio for song {}: {}", i + 1, e.what());
         }
-    }
+        return names;
+    });
 
     players.clear();
     players.push_back(std::make_unique<Player>(
@@ -129,6 +151,8 @@ void DanGameScreen::init_dan() {
 
     std::string title = sd.song_title;
     draw_seq.emplace(title);
+
+    dan_music = later_songs.get();
 
     begin_song_presentation(first, 1);
 }

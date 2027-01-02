@@ -1,6 +1,8 @@
 #include <chrono>
 #include <utility>
 
+#include "../../../libs/time.h"
+#include "../../../platform/platform.h"
 #include "navigation_load.h"
 
 NavigationLoader::NavigationLoader() {
@@ -64,6 +66,8 @@ void NavigationLoader::publish(LoadResult result) {
 }
 
 void NavigationLoader::perform(const Job& job, const std::function<void(LoadResult)>& publish) {
+    constexpr size_t BATCH = 32;
+    const PlayerWaitsForThisThread hurry(job.request.kind != LoadRequest::Kind::SUMMARIES);
     const auto stop = job.cancellation.get_token();
     LoadResult batch{job.request.id, LoadResult::Status::ENTRIES, {}, {}};
     LoadResult terminal{job.request.id, LoadResult::Status::SUCCESS, {}, {}};
@@ -74,9 +78,12 @@ void NavigationLoader::perform(const Job& job, const std::function<void(LoadResu
                 return;
             }
 
+            if (batch.entries.empty()) {
+                batch.entries.reserve(BATCH);
+            }
             batch.entries.push_back(std::move(entry));
 
-            if (batch.entries.size() == 32) {
+            if (batch.entries.size() == BATCH) {
                 publish(std::move(batch));
                 batch = {job.request.id, LoadResult::Status::ENTRIES, {}, {}};
             }
@@ -146,6 +153,7 @@ std::deque<LoadResult> NavigationLoader::execute(const LoadRequest& request) {
 void NavigationResults::reset(uint64_t id) {
     request_id = id;
     pending.clear();
+    applied = 0;
 }
 
 void NavigationResults::append(std::deque<LoadResult> results) {
@@ -156,8 +164,9 @@ void NavigationResults::append(std::deque<LoadResult> results) {
     }
 }
 
-std::optional<LoadResult> NavigationResults::apply(size_t budget, uint64_t score_revision,
+std::optional<LoadResult> NavigationResults::apply(size_t budget, double budget_ms, uint64_t score_revision,
                                                    const std::function<void(PreparedEntry)>& apply_entry) {
+    const double deadline = get_current_ms() + budget_ms;
     while (!pending.empty()) {
         auto& result = pending.front();
 
@@ -167,9 +176,8 @@ std::optional<LoadResult> NavigationResults::apply(size_t budget, uint64_t score
             return terminal;
         }
 
-        while (!result.entries.empty() && budget > 0) {
-            auto entry = std::move(result.entries.front());
-            result.entries.erase(result.entries.begin());
+        while (applied < result.entries.size() && budget > 0) {
+            auto entry = std::move(result.entries[applied++]);
             const auto* summary = std::get_if<PreparedFolderSummary>(&entry);
 
             const auto* failure = std::get_if<PreparedFolderSummaryFailure>(&entry);
@@ -180,13 +188,17 @@ std::optional<LoadResult> NavigationResults::apply(size_t budget, uint64_t score
             }
 
             --budget;
+            if (get_current_ms() >= deadline) {
+                budget = 0;
+            }
         }
 
-        if (!result.entries.empty()) {
+        if (applied < result.entries.size()) {
             return std::nullopt;
         }
 
         pending.pop_front();
+        applied = 0;
     }
 
     return std::nullopt;

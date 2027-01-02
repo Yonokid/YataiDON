@@ -148,7 +148,8 @@ SettingsBox::SettingsBox(std::string name, const std::string& label_text, const 
 #endif
 #ifndef NETWORK_ENABLED
             if (opt.IsObject() && opt.HasMember("path") &&
-                (opt["path"] == "network/online_play" || opt["path"] == "network/sync_scores")) {
+                (opt["path"] == "network/online_play" || opt["path"] == "network/sync_scores" ||
+                 opt["path"] == "network/online_songs")) {
                 continue;
             }
 #endif

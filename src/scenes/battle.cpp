@@ -245,6 +245,10 @@ void BattleGameScreen::apply_overlay_layout() {
     player.place_chara_on_stage(0.0f, 0.0f);
 }
 
+bool BattleGameScreen::has_own_stage() const {
+    return script_manager.has_lua_script("enso_battle");
+}
+
 void BattleGameScreen::on_screen_start() {
     if (global_data.mode_switch) {
         load_battle_status();
@@ -252,6 +256,9 @@ void BattleGameScreen::on_screen_start() {
     GameScreen::on_screen_start();
     tex.load_folders("game", {"enso_battle", "battle_stage"});
     overlay.emplace();
+    if (!overlay->loaded() && has_own_stage()) {
+        initialize_background();
+    }
     announce_battle();
     apply_overlay_layout();
     restart_lead_in();

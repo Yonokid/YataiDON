@@ -134,7 +134,7 @@ void PracticeGameScreen::create_players() {
 void PracticeGameScreen::initialize_practice_chart() {
     int difficulty = global_data.session_data[static_cast<int>(global_data.player_num)].selected_difficulty;
     auto [notes, bm, be, bn] = parser->notes_to_position(difficulty);
-    if (auto* tja = std::get_if<TJAParser>(&parser->impl)) {
+    if (auto* tja = parser->tja()) {
         tja->scroll_disabled = true;
     }
     const Modifiers& practice_modifiers = practice_player->get_modifiers();

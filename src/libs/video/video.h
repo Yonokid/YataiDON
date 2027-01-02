@@ -69,6 +69,8 @@ public:
     VideoPlayer(const fs::path& path, bool with_sound = true);
     ~VideoPlayer();
 
+    static bool can_play(const fs::path& path);
+
     void start(double current_ms);
     bool is_playable() const;
     bool is_finished() const;

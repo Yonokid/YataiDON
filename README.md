@@ -10,7 +10,7 @@ A TJA player and Taiko simulator written in C++ using the [raylib](https://www.r
 
 ## Features
 
-- Cross-platform compatibility (Windows, Linux, macOS, Android, iOS, PS5, Switch 1)
+- Cross-platform compatibility (Windows, Linux, macOS, Android, iOS, PS5, Switch 1, New 3DS)
 - Controller Support
 - Low latency audio via ASIO or WDM-KS
 - Recursive and Dynamic Song Select Menu
@@ -75,6 +75,7 @@ Download the latest release for your operating system from the [releases page](h
 - [iOS](platform/ios/README.md)
 - [PS5 homebrew (experimental)](platform/ps5/README.md)
 - [Switch homebrew (experimental)](platform/switch/README.md)
+- [New 3DS homebrew (experimental)](platform/3ds/README.md)
 
 ### Formatting
 

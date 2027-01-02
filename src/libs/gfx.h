@@ -122,6 +122,8 @@ void unload_font(Font font);
 // caller's to free with unload_image.
 std::vector<GlyphInfo> load_font_data(std::span<const unsigned char> data, int font_size,
                                       std::span<const int> codepoints);
+std::vector<GlyphInfo> load_font_metrics(std::span<const unsigned char> data, int font_size,
+                                         std::span<const int> codepoints);
 // Packs glyph images into an atlas; *recs receives a malloc'd array of glyph_count rects.
 Image gen_image_font_atlas(const GlyphInfo* glyphs, Rect** recs, int glyph_count, int font_size, int padding);
 Font get_font_default();

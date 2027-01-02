@@ -252,6 +252,27 @@ static ModelAnimation* reindexed_animations(const Model& model, const AnimSource
     return out;
 }
 
+static bool in_file_order(const AnimSource& src, const std::vector<int>& glb_bones) {
+    if (glb_bones.empty()) {
+        return true;
+    }
+    const auto file_bones = src.bone_names.size();
+    if (glb_bones.size() < file_bones) {
+        return false;
+    }
+    for (int a = 0; a < src.count; a++) {
+        if (src.anims[a].boneCount != file_bones) {
+            return false;
+        }
+    }
+    for (size_t b = 0; b < glb_bones.size(); b++) {
+        if (glb_bones[b] != (b < file_bones ? static_cast<int>(b) : -1)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Models with the same bones share one copy for as long as any of them is alive.
 static std::shared_ptr<ModelAnimation[]> model_animations(const Model& model, const fs::path& path,
                                                           const AnimSource& src) {
@@ -277,6 +298,10 @@ static std::shared_ptr<ModelAnimation[]> model_animations(const Model& model, co
         }
     }
     if (glb_bones.empty() || (file_order && glb_bones.size() == src.anims[0].boneCount)) {
+        return src.anims;
+    }
+
+    if (platform_traits().borrow_animation_poses && in_file_order(src, glb_bones)) {
         return src.anims;
     }
 
@@ -604,6 +629,7 @@ void Chara3D::spin_rotors(double current_ms) {
     }
     constexpr double TURNS_PER_MS = 2.0 / 1000.0;
     const double angle = std::fmod(current_ms * TURNS_PER_MS, 1.0) * 2.0 * std::numbers::pi;
+    platform_finish_character_poses();
     const float c = static_cast<float>(std::cos(angle));
     const float s = static_cast<float>(std::sin(angle));
     for (const Rotor& rotor : rotors) {
@@ -720,8 +746,10 @@ Chara3D::~Chara3D() {
     }
     unload_shader(face_shader);
     unload_shader(outline_fxaa_shader);
-    if (scene_target.id != 0) {
-        unload_render_texture(scene_target);
+    for (Picture& picture : pictures) {
+        if (picture.scene_target.id != 0) {
+            unload_render_texture(picture.scene_target);
+        }
     }
     for (auto& tex : face_textures) {
         unload_texture(tex);
@@ -828,7 +856,7 @@ void Chara3D::apply_face(int face_index) {
         parts[p].materials[part_face_material_index[p]].maps[material_map::DIFFUSE].texture = face_textures[face_index];
     }
     current_face_index = face_index;
-    render_dirty = true;
+    look_changed();
 }
 
 static Texture recolor_texture(Image& source, Color body, Color face, Color rim) {
@@ -890,7 +918,7 @@ void Chara3D::set_don_colors(Color body, Color face, Color rim) {
             apply_don_colors(parts[p], idx, body, face, rim);
         }
     }
-    render_dirty = true;
+    look_changed();
 }
 
 static constexpr int MIRROR_OFFSET = static_cast<int>(AnimIndex::DON_BALLOON_FAILURE_MIRROR);
@@ -999,7 +1027,7 @@ void Chara3D::set_anim(AnimIndex idx) {
         anim_frame = 0;
         holding = false;
         last_frame_ms = 0;
-        render_dirty = true;
+        look_changed();
         apply_anim_face();
     }
 }
@@ -1046,7 +1074,7 @@ void Chara3D::apply_pose() {
     apply_anim_face();
     applied_anim = ai;
     applied_frame = anim_frame;
-    render_dirty = true;
+    look_changed();
 }
 
 void Chara3D::set_rotation(float x, float y, float z) {
@@ -1056,7 +1084,6 @@ void Chara3D::set_rotation(float x, float y, float z) {
     rot_x = x;
     rot_y = y;
     rot_z = z;
-    render_dirty = true;
 }
 
 void Chara3D::set_mirror(bool value) {
@@ -1079,7 +1106,7 @@ void Chara3D::use_default_pose(bool new_mirror) {
     rot_z = cfg.rot_z;
     mirror = new_mirror;
     set_anim(requested_anim);
-    render_dirty = true;
+    look_changed();
 }
 
 void Chara3D::set_bpm(float bpm) {
@@ -1250,20 +1277,25 @@ bool Chara3D::screen_bounds(float x, float y, const Camera3D& cam3d, float zoom,
     return any;
 }
 
-void Chara3D::draw(float x, float y, float scale_mul) {
+void Chara3D::look_changed() {
+    for (Picture& picture : pictures) {
+        picture.render_dirty = true;
+    }
+}
+
+void Chara3D::draw(float x, float y, float scale_mul, bool at_balloon) {
     if (tex.options[SCO::DISABLE_CHARA_3D]) {
         return;
     }
     if (scale_mul != draw_scale) {
         draw_scale = scale_mul;
-        render_dirty = true;
         if (outline_fxaa_shader.id != 0) {
             const float outline_thickness = 3.0f * draw_scale;
             set_shader_value(outline_fxaa_shader, outline_fxaa_thickness_loc, &outline_thickness,
                              shader_uniform::FLOAT);
         }
     }
-    draw_body(x, y);
+    draw_body(pictures[at_balloon ? 1 : 0], x, y);
     draw_puchi(x, y);
 }
 
@@ -1301,7 +1333,15 @@ void Chara3D::draw_puchi(float x, float y) {
     }
 }
 
-void Chara3D::draw_body(float x, float y) {
+void Chara3D::draw_body(Picture& picture, float x, float y) {
+    if (picture.last_scale != draw_scale || picture.last_rot_x != rot_x || picture.last_rot_y != rot_y ||
+        picture.last_rot_z != rot_z) {
+        picture.last_scale = draw_scale;
+        picture.last_rot_x = rot_x;
+        picture.last_rot_y = rot_y;
+        picture.last_rot_z = rot_z;
+        picture.render_dirty = true;
+    }
 
     int rw = get_render_width();
     int rh = get_render_height();
@@ -1309,28 +1349,30 @@ void Chara3D::draw_body(float x, float y) {
 
     // A rotated camera (and no render textures) keep the full-screen path
     if (!use_render_textures || cam2d.rotation != 0.0f) {
-        draw_full_target(x, y, rw, rh, cam2d);
+        draw_full_target(picture, x, y, rw, rh, cam2d);
         return;
     }
 
     Camera3D cam3d = camera2d_to_3d(cam2d);
     const float zoom = std::max(cam2d.zoom, 0.0001f);
-    if (x != last_draw_x || y != last_draw_y || zoom != last_zoom || cam3d.position.x != last_cam_x ||
-        cam3d.position.y != last_cam_y || rw != last_rw || rh != last_rh) {
-        last_draw_x = x;
-        last_draw_y = y;
-        last_zoom = zoom;
-        last_cam_x = cam3d.position.x;
-        last_cam_y = cam3d.position.y;
-        last_rw = rw;
-        last_rh = rh;
-        render_dirty = true;
+    if (x != picture.last_draw_x || y != picture.last_draw_y || zoom != picture.last_zoom ||
+        cam3d.position.x != picture.last_cam_x || cam3d.position.y != picture.last_cam_y || rw != picture.last_rw ||
+        rh != picture.last_rh) {
+        picture.last_draw_x = x;
+        picture.last_draw_y = y;
+        picture.last_zoom = zoom;
+        picture.last_cam_x = cam3d.position.x;
+        picture.last_cam_y = cam3d.position.y;
+        picture.last_rw = rw;
+        picture.last_rh = rh;
+        picture.render_dirty = true;
     }
 
-    if (render_dirty || full_target) {
+    const bool pose_complete = !picture.render_dirty || platform_character_pose_complete();
+    if (picture.render_dirty || picture.full_target) {
         float bx0, by0, bx1, by1;
         if (!screen_bounds(x, y, cam3d, zoom, rw, rh, bx0, by0, bx1, by1)) {
-            draw_full_target(x, y, rw, rh, cam2d);
+            draw_full_target(picture, x, y, rw, rh, cam2d);
             return;
         }
         // room for the outline hull (2.5 px at 720 lines, scaled by the vertex colour) and the
@@ -1340,60 +1382,59 @@ void Chara3D::draw_body(float x, float y) {
         const int need_h = static_cast<int>(std::ceil((by1 - by0) + 2.0f * margin));
         // A chart may zoom in without limit: past the size of the screen, use the screen-sized target. Leave it
         // only for a clearly smaller character, so that a moving pose does not switch back and forth.
-        const float limit = full_target ? 0.5f : 1.0f;
+        const float limit = picture.full_target ? 0.5f : 1.0f;
         if (need_w > rw * limit || need_h > rh * limit) {
-            draw_full_target(x, y, rw, rh, cam2d);
+            draw_full_target(picture, x, y, rw, rh, cam2d);
             return;
         }
         // grow-only target, in 128-texel steps, so a changing pose rarely reallocates it
         auto round_up = [](int v) { return std::max(128, (v + 127) / 128 * 128); };
         const int aw = round_up(static_cast<int>(need_w * SUPERSAMPLE));
         const int ah = round_up(static_cast<int>(need_h * SUPERSAMPLE));
-        if (scene_target.id == 0 || full_target || aw > scene_target_w || ah > scene_target_h) {
-            const int nw = full_target ? aw : std::max(aw, scene_target_w);
-            const int nh = full_target ? ah : std::max(ah, scene_target_h);
-            if (scene_target.id != 0) {
-                unload_render_texture(scene_target);
+        if (picture.scene_target.id == 0 || picture.full_target || aw > picture.scene_target_w ||
+            ah > picture.scene_target_h) {
+            const int nw = picture.full_target ? aw : std::max(aw, picture.scene_target_w);
+            const int nh = picture.full_target ? ah : std::max(ah, picture.scene_target_h);
+            if (picture.scene_target.id != 0) {
+                unload_render_texture(picture.scene_target);
             }
-            scene_target = load_render_texture(nw, nh);
-            full_target = false;
-            if (scene_target.id == 0) {
+            picture.scene_target = load_render_texture(nw, nh);
+            picture.full_target = false;
+            if (picture.scene_target.id == 0) {
                 spdlog::warn("Chara3D: render texture unavailable, using direct render");
                 use_render_textures = false;
-                draw_full_target(x, y, rw, rh, cam2d);
+                draw_full_target(picture, x, y, rw, rh, cam2d);
                 return;
             }
-            set_texture_filter(scene_target.texture, texture_filter::BILINEAR);
-            scene_target_w = nw;
-            scene_target_h = nh;
-            float ts[2] = {static_cast<float>(nw), static_cast<float>(nh)};
-            set_shader_value(outline_fxaa_shader, outline_fxaa_size_loc, ts, shader_uniform::VEC2);
+            set_texture_filter(picture.scene_target.texture, texture_filter::BILINEAR);
+            picture.scene_target_w = nw;
+            picture.scene_target_h = nh;
         }
         // the target's area, centred on the model, on whole render pixels (the supersampled
         // grid then lines up with the full-screen one)
-        const int region_w = static_cast<int>(scene_target_w / SUPERSAMPLE);
-        const int region_h = static_cast<int>(scene_target_h / SUPERSAMPLE);
-        region_x = static_cast<int>(std::floor((bx0 + bx1) * 0.5f - region_w * 0.5f));
-        region_y = static_cast<int>(std::floor((by0 + by1) * 0.5f - region_h * 0.5f));
+        const int region_w = static_cast<int>(picture.scene_target_w / SUPERSAMPLE);
+        const int region_h = static_cast<int>(picture.scene_target_h / SUPERSAMPLE);
+        picture.region_x = static_cast<int>(std::floor((bx0 + bx1) * 0.5f - region_w * 0.5f));
+        picture.region_y = static_cast<int>(std::floor((by0 + by1) * 0.5f - region_h * 0.5f));
 
         // the full-screen camera narrowed to that rectangle: same centre offset and pixel scale
         Camera3D rc = cam3d;
-        const float wcx = cam3d.position.x + (region_x + region_w * 0.5f - rw * 0.5f) / zoom;
-        const float wcy = cam3d.position.y + (region_y + region_h * 0.5f - rh * 0.5f) / zoom;
+        const float wcx = cam3d.position.x + (picture.region_x + region_w * 0.5f - rw * 0.5f) / zoom;
+        const float wcy = cam3d.position.y + (picture.region_y + region_h * 0.5f - rh * 0.5f) / zoom;
         rc.position.x = rc.target.x = wcx;
         rc.position.y = rc.target.y = wcy;
         rc.fovy = region_h / zoom;
 
         end_mode_2d();
         end_blend_mode();
-        render_dirty = false;
-        begin_texture_mode(scene_target);
+        picture.render_dirty = !pose_complete;
+        begin_texture_mode(picture.scene_target);
         clear_background(Color::BLANK);
         begin_blend_mode(blend_mode::CUSTOM_SEPARATE); // not BLEND_ALPHA: it blends dst alpha as a*a+dst*(1-a),
                                                        // making opaque pixels under a translucent sheet see-through
         begin_mode_3d(rc);
         draw_3d(x, y);
-        draw_outline(x, y, scene_target_w, scene_target_h, rh * SUPERSAMPLE);
+        draw_outline(x, y, picture.scene_target_w, picture.scene_target_h, rh * SUPERSAMPLE);
         end_mode_3d();
         end_blend_mode();
         end_texture_mode();
@@ -1403,13 +1444,16 @@ void Chara3D::draw_body(float x, float y) {
     }
 
     {
-        const float region_w = scene_target_w / SUPERSAMPLE;
-        const float region_h = scene_target_h / SUPERSAMPLE;
+        const float region_w = picture.scene_target_w / SUPERSAMPLE;
+        const float region_h = picture.scene_target_h / SUPERSAMPLE;
+        const float size[2] = {static_cast<float>(picture.scene_target_w), static_cast<float>(picture.scene_target_h)};
+        set_shader_value(outline_fxaa_shader, outline_fxaa_size_loc, size, shader_uniform::VEC2);
         begin_shader_mode(outline_fxaa_shader);
-        draw_texture_pro(scene_target.texture,
-                         {0, 0, static_cast<float>(scene_target_w), -static_cast<float>(scene_target_h)},
-                         {static_cast<float>(region_x), static_cast<float>(region_y), region_w, region_h}, {0, 0}, 0.0f,
-                         Color::WHITE);
+        draw_texture_pro(
+            picture.scene_target.texture,
+            {0, 0, static_cast<float>(picture.scene_target_w), -static_cast<float>(picture.scene_target_h)},
+            {static_cast<float>(picture.region_x), static_cast<float>(picture.region_y), region_w, region_h}, {0, 0},
+            0.0f, Color::WHITE);
         end_shader_mode();
     }
 
@@ -1418,32 +1462,31 @@ void Chara3D::draw_body(float x, float y) {
 }
 
 // The whole screen at 2x: kept for a rotated camera and as the fallback.
-void Chara3D::draw_full_target(float x, float y, int rw, int rh, const Camera2D& cam2d) {
+void Chara3D::draw_full_target(Picture& picture, float x, float y, int rw, int rh, const Camera2D& cam2d) {
     int ssw = static_cast<int>(rw * SUPERSAMPLE);
     int ssh = static_cast<int>(rh * SUPERSAMPLE);
 
-    if (use_render_textures &&
-        (scene_target.id == 0 || !full_target || scene_target_w != ssw || scene_target_h != ssh)) {
-        if (scene_target.id != 0) {
-            unload_render_texture(scene_target);
+    if (use_render_textures && (picture.scene_target.id == 0 || !picture.full_target || picture.scene_target_w != ssw ||
+                                picture.scene_target_h != ssh)) {
+        if (picture.scene_target.id != 0) {
+            unload_render_texture(picture.scene_target);
         }
-        scene_target = load_render_texture(ssw, ssh);
-        if (scene_target.id == 0) {
+        picture.scene_target = load_render_texture(ssw, ssh);
+        if (picture.scene_target.id == 0) {
             spdlog::warn("Chara3D: render texture unavailable, using direct render");
             use_render_textures = false;
         } else {
-            set_texture_filter(scene_target.texture, texture_filter::BILINEAR);
+            set_texture_filter(picture.scene_target.texture, texture_filter::BILINEAR);
         }
-        scene_target_w = ssw;
-        scene_target_h = ssh;
-        full_target = true;
-        float ts[2] = {static_cast<float>(ssw), static_cast<float>(ssh)};
-        set_shader_value(outline_fxaa_shader, outline_fxaa_size_loc, ts, shader_uniform::VEC2);
-        render_dirty = true;
+        picture.scene_target_w = ssw;
+        picture.scene_target_h = ssh;
+        picture.full_target = true;
+        picture.render_dirty = true;
     }
 
     if (!use_render_textures) {
         Camera3D cam3d = camera2d_to_3d(cam2d);
+        platform_character_pose_complete();
         end_mode_2d();
         end_blend_mode();
         begin_mode_3d(cam3d);
@@ -1454,22 +1497,23 @@ void Chara3D::draw_full_target(float x, float y, int rw, int rh, const Camera2D&
         return;
     }
 
-    if (x != last_draw_x || y != last_draw_y || cam2d.zoom != full_cam.zoom || cam2d.rotation != full_cam.rotation ||
-        cam2d.offset.x != full_cam.offset.x || cam2d.offset.y != full_cam.offset.y) {
-        last_draw_x = x;
-        last_draw_y = y;
-        full_cam = cam2d;
-        render_dirty = true;
+    if (x != picture.last_draw_x || y != picture.last_draw_y || cam2d.zoom != picture.full_cam.zoom ||
+        cam2d.rotation != picture.full_cam.rotation || cam2d.offset.x != picture.full_cam.offset.x ||
+        cam2d.offset.y != picture.full_cam.offset.y) {
+        picture.last_draw_x = x;
+        picture.last_draw_y = y;
+        picture.full_cam = cam2d;
+        picture.render_dirty = true;
     }
 
     end_mode_2d();
     end_blend_mode();
 
-    if (render_dirty) {
-        render_dirty = false;
+    if (picture.render_dirty) {
+        picture.render_dirty = !platform_character_pose_complete();
         Camera3D cam3d = camera2d_to_3d(cam2d);
 
-        begin_texture_mode(scene_target);
+        begin_texture_mode(picture.scene_target);
         clear_background(Color::BLANK);
         begin_blend_mode(blend_mode::CUSTOM_SEPARATE);
         begin_mode_3d(cam3d);
@@ -1481,8 +1525,10 @@ void Chara3D::draw_full_target(float x, float y, int rw, int rh, const Camera2D&
     }
 
     {
+        const float size[2] = {static_cast<float>(picture.scene_target_w), static_cast<float>(picture.scene_target_h)};
+        set_shader_value(outline_fxaa_shader, outline_fxaa_size_loc, size, shader_uniform::VEC2);
         begin_shader_mode(outline_fxaa_shader);
-        draw_texture_pro(scene_target.texture, {0, 0, static_cast<float>(ssw), -static_cast<float>(ssh)},
+        draw_texture_pro(picture.scene_target.texture, {0, 0, static_cast<float>(ssw), -static_cast<float>(ssh)},
                          {0, 0, static_cast<float>(rw), static_cast<float>(rh)}, {0, 0}, 0.0f, Color::WHITE);
         end_shader_mode();
     }

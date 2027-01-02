@@ -2,6 +2,7 @@
 
 #include <iterator>
 #include <thread>
+#include <utility>
 
 #include "../../../libs/audio/audio.h"
 #include "../../../libs/gfx/text.h"
@@ -80,14 +81,23 @@ void SongBox::refresh_scores() {
     }
 
     score_history.reset();
+    score_history_from = 0.0;
 }
 
-std::string SongBox::hash_for(int difficulty) {
+std::string SongBox::hash_for(int difficulty, bool release) {
     if (difficulty < 0 || difficulty >= std::ssize(hashes)) {
         return "";
     }
-    if (hashes[difficulty].empty()) {
-        hashes[difficulty] = parser.get_diff_hash(difficulty);
+    if (hashes[difficulty].empty() && !hash_tried[difficulty]) {
+        hash_tried[difficulty] = true;
+        try {
+            hashes[difficulty] = parser.get_diff_hash(difficulty);
+        } catch (const std::exception& error) { // the text is read again after release_chart; the file may be gone
+            spdlog::warn("No hash for {}: {}", path.string(), error.what());
+        }
+        if (release) {
+            parser.release_chart();
+        }
         if (!hashes[difficulty].empty()) {
             scores_manager.add_path_binding(path, hashes);
         }
@@ -107,8 +117,10 @@ void SongBox::reset() {
     music_playing = false;
     preview_load.reset();
     preview_attempted = false;
+    preview_prepared = false;
     release_preview_slot();
     score_history.reset();
+    score_history_from = 0.0;
     box_opened_at = 0.0;
 }
 
@@ -121,15 +133,32 @@ std::vector<Difficulty> SongBox::get_diffs() {
     return diffs;
 }
 
+void SongBox::preregister_text() {
+    BaseBox::preregister_text();
+    float base_sub_font = tex.get_skin_config(SC::SONG_SELECT_BOX_SUBTITLE)->font_size;
+    float sub_font = utf8_char_count(text_subtitle) >= 30 ? base_sub_font - 10.0f * tex.screen_scale : base_sub_font;
+    font_manager.register_text(text_subtitle, static_cast<int>(sub_font));
+    float base_name_font = tex.get_skin_config(SC::SONG_SELECT_BOX_NAME)->font_size;
+    float name_font = utf8_char_count(text_name) >= 30 ? base_name_font - 10.0f * tex.screen_scale : base_name_font;
+    font_manager.register_text(text_name, static_cast<int>(name_font));
+    font_manager.register_text("BPM\n0123456789", tex.get_skin_config(SC::SONG_SELECT_BOX_BPM)->font_size);
+}
+
+OutlinedText* SongBox::bpm_label() {
+    if (!bpm_text) {
+        bpm_text = make_unique<OutlinedText>("BPM\n" + std::to_string(int_within(parser.metadata.bpm)),
+                                             tex.get_skin_config(SC::SONG_SELECT_BOX_BPM)->font_size, Color::WHITE,
+                                             Color::BLACK, false);
+    }
+    return bpm_text.get();
+}
+
 void SongBox::load_text() {
     BaseBox::load_text();
-    bpm_text = make_unique<OutlinedText>("BPM\n" + std::to_string(int_within(parser.metadata.bpm)),
-                                         tex.get_skin_config(SC::SONG_SELECT_BOX_BPM)->font_size, Color::WHITE,
-                                         Color::BLACK, false);
-    if (exists(parser.metadata.preimage)) {
-        if (preimage.has_value()) {
-            unload_texture(preimage.value());
-        }
+    if (global_data.config->general.display_bpm) {
+        bpm_label();
+    }
+    if (platform_traits().song_preview_images && !preimage.has_value() && fs::exists(parser.metadata.preimage)) {
         preimage = load_texture_mipmapped(parser.metadata.preimage.string().c_str());
     }
     text_loaded = true;
@@ -145,6 +174,7 @@ void SongBox::unload_text() {
         preimage.reset();
     }
     score_history.reset();
+    score_history_from = 0.0;
 }
 
 void SongBox::update(double current_time) {
@@ -169,14 +199,29 @@ void SongBox::update(double current_time) {
     diff_fade_in->update(current_time);
 
     // update() runs every frame for every box of the list: the audio file is looked at once,
-    // when this box is first opened, instead of building paths / stat-ing it every frame
-    if (yellow_box_active && wave_kind == WaveKind::UNKNOWN) {
+    // when this box is first opened, instead of building paths / stat-ing it every frame. The platform gets the
+    // file ready meanwhile (slow storage), so the look waits until just before the preview needs it.
+    if (yellow_box_active && !preview_prepared) {
+        preview_prepared = true;
+        platform_prepare_song_preview(parser.metadata.wave);
+    }
+    const auto no_preview = [this] {
+        release_preview_slot();
+        if (bgm_resume_at <= 0.0 && !audio.is_sound_playing("bgm")) {
+            bgm_resume_at = get_current_ms() + 130.0;
+        }
+    };
+    if (yellow_box_active && wave_kind == WaveKind::UNKNOWN && get_current_ms() - bar_open_started_at > 200 &&
+        platform_song_preview_ready(parser.metadata.wave)) {
         audio.queue_song_loudness(parser.metadata.wave, true);
         const auto wave_ext = parser.metadata.wave.extension();
         const bool bank = wave_ext == ".nus3bank" || wave_ext == ".nub";
         std::error_code ec;
         const bool exists = !parser.metadata.wave.empty() && fs::exists(parser.metadata.wave, ec);
         wave_kind = !exists ? WaveKind::MISSING : bank ? WaveKind::BANK : WaveKind::STREAM;
+        if (wave_kind == WaveKind::MISSING) {
+            no_preview();
+        }
     }
     const bool is_bank = wave_kind == WaveKind::BANK;
     const bool is_stream = wave_kind == WaveKind::STREAM;
@@ -188,7 +233,7 @@ void SongBox::update(double current_time) {
         get_current_ms() - bar_open_started_at > 250) {
         preview_attempted = true;
         preview_load = std::make_shared<PreviewLoad>();
-        preview_worker().submit([state = preview_load, wave = parser.metadata.wave, is_bank] {
+        auto prepare = [state = preview_load, wave = parser.metadata.wave, is_bank] {
             try {
                 if (!state->cancelled.load(std::memory_order_relaxed)) {
                     state->stream = !is_bank && !platform_preload_song_previews() && audio.can_stream(wave);
@@ -203,7 +248,12 @@ void SongBox::update(double current_time) {
                 spdlog::warn("Preview decode failed: {}", error.what());
             }
             state->done.store(true, std::memory_order_release);
-        });
+        };
+        if (AudioEngine::STREAMS_EVERYTHING && !is_bank && !platform_preload_song_previews()) {
+            prepare();
+        } else {
+            preview_worker().submit(std::move(prepare));
+        }
     }
 
     if (preview_load && preview_load->done.load(std::memory_order_acquire) && yellow_box_active && box_opened &&
@@ -224,13 +274,24 @@ void SongBox::update(double current_time) {
                 audio.seek_music_stream("preview", demo_start);
             }
         }
+        if (!music_playing) {
+            no_preview();
+        }
     }
 
+    // Shows after 3 s and takes several milliseconds to make: not while the boxes move. Its clock still starts when the
+    // box begins to open.
     if (!score_history) {
-        for (Difficulty d : get_diffs()) {
-            hash_for(static_cast<int>(d));
+        if (score_history_from == 0.0) {
+            score_history_from = current_time;
         }
-        score_history = std::make_unique<ScoreHistory>(scores, hashes, current_time);
+        if (get_current_ms() - bar_open_started_at >= 400.0) {
+            for (Difficulty d : get_diffs()) {
+                hash_for(static_cast<int>(d), false);
+            }
+            parser.release_chart();
+            score_history = std::make_unique<ScoreHistory>(scores, hashes, score_history_from);
+        }
     }
 
     if (score_history) {
@@ -241,7 +302,9 @@ void SongBox::update(double current_time) {
 void SongBox::expand_box() {
     BaseBox::expand_box();
     box_opened_at = get_current_ms();
-    if (!holds_preview_slot && fs::exists(parser.metadata.wave)) {
+    // the file itself is looked at later in update() (a slow card stalled the frame here); a missing one gives the
+    // slot back there
+    if (!holds_preview_slot && !parser.metadata.wave.empty() && wave_kind != WaveKind::MISSING) {
         holds_preview_slot = true;
         preview_holders++;
     }
@@ -265,6 +328,7 @@ void SongBox::close_box() {
     box_opened_at = 0.0;
     preview_load.reset();
     preview_attempted = false;
+    preview_prepared = false;
     const bool bgm_waiting = holds_preview_slot && bgm_resume_at > 0.0;
     release_preview_slot();
     if (music_playing) {

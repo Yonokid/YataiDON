@@ -62,3 +62,10 @@ YataiDON.wasm
 /platform/__pycache__/
 
 /platform/switch2/build/
+
+/platform/3ds/vendor/
+/venv/
+/platform/3ds/build/
+/platform/3ds/dist/
+/platform/3ds/skins-src
+/platform/3ds/**/__pycache__/

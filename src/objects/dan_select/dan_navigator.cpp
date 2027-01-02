@@ -1,7 +1,9 @@
 #include "dan_navigator.h"
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
+#include <system_error>
 #include <tuple>
 
 #include "../../libs/gfx/text.h"
@@ -20,6 +22,7 @@
 #include "../../libs/input/input.h"
 #include "../../libs/parsers/song_parser.h"
 #include "../../libs/song_library.h"
+#include "../../platform/platform.h"
 #include "../song_select/file_navigator/navigator.h"
 
 int DanNavigator::total_notes_for(const std::vector<DanSongEntry>& songs) {
@@ -37,7 +40,17 @@ std::shared_ptr<const TJAMetadata> DanNavigator::song_metadata(const fs::path& p
             return it->second;
         }
     }
-    auto meta = std::make_shared<const TJAMetadata>(SongParser(path).metadata);
+    std::shared_ptr<const TJAMetadata> meta;
+    if (platform_song_cache_use() != SongCacheUse::SCAN) {
+        if (const auto cached = scores_manager.cached_song(path.string())) {
+            if (auto parser = SongParser::from_browse_data(path, cached->titles, cached->subtitles, cached->browse)) {
+                meta = std::make_shared<const TJAMetadata>(std::move(parser->metadata));
+            }
+        }
+    }
+    if (!meta) {
+        meta = std::make_shared<const TJAMetadata>(SongParser(path).metadata);
+    }
     if (memo_) {
         std::scoped_lock lock(memo_->mutex);
         memo_->metadata.emplace(path, meta);
@@ -366,7 +379,7 @@ std::optional<DanBoxData> DanNavigator::load_dan_box_data(const fs::path& json_p
     d.songs = songs;
     d.song_titles = std::move(song_titles);
     d.exams = std::move(exams);
-    d.total_notes = total_notes_for(songs);
+    d.total_notes = platform_song_cache_use() != SongCacheUse::SCAN ? NOT_COUNTED : total_notes_for(songs);
     d.gaiden = doc.HasMember("gaiden") && doc["gaiden"].IsBool() && doc["gaiden"].GetBool();
     d.gen3 = doc.HasMember("gen3") && doc["gen3"].IsBool() && doc["gen3"].GetBool();
     return d;
@@ -435,6 +448,7 @@ std::vector<DanBoxData> DanNavigator::load_dan_jsons(const std::vector<fs::path>
     std::vector<std::thread> pool;
     pool.reserve(pool_size);
     const auto load_courses = [&] {
+        const PlayerWaitsForThisThread hurry;
         for (;;) {
             size_t i = cursor.fetch_add(1);
             if (i >= jsons.size() || scan_abort.load()) {
@@ -449,6 +463,7 @@ std::vector<DanBoxData> DanNavigator::load_dan_jsons(const std::vector<fs::path>
     };
     for (unsigned t = 0; t < pool_size; t++) {
         try {
+            const OptionalThreads fewer_will_do;
             pool.emplace_back(load_courses);
         } catch (const std::system_error& e) {
             spdlog::warn("DanNavigator: only {} of {} threads started: {}", t, pool_size, e.what());
@@ -486,6 +501,23 @@ std::vector<DanBoxData> DanNavigator::scan_roots(const std::vector<fs::path>& ro
     static std::mutex cache_mutex;
     static std::map<std::vector<fs::path>, Cached> cache;
 
+    const std::shared_ptr<const SongIndex> library = get_song_library().snapshot();
+    const std::string language = global_data.config ? global_data.config->general.language : std::string();
+    const auto find_cached = [&](const auto& matches) -> std::optional<std::vector<DanBoxData>> {
+        std::scoped_lock lock(cache_mutex);
+        if (auto it = cache.find(roots); it != cache.end() && it->second.library.lock() == library &&
+                                         it->second.language == language && matches(it->second)) {
+            return it->second.data;
+        }
+        return std::nullopt;
+    };
+    const bool files_stay = platform_traits().only_game_removes_songs;
+    if (files_stay) {
+        if (auto data = find_cached([](const Cached&) { return true; })) {
+            return *data;
+        }
+    }
+
     std::vector<fs::path> jsons;
     for (const fs::path& root_path : roots) {
         if (scan_abort.load()) {
@@ -497,17 +529,10 @@ std::vector<DanBoxData> DanNavigator::scan_roots(const std::vector<fs::path>& ro
     signature.reserve(jsons.size());
     for (const fs::path& json : jsons) {
         std::error_code ec;
-        signature.emplace_back(json, fs::last_write_time(json, ec));
+        signature.emplace_back(json, files_stay ? fs::file_time_type{} : fs::last_write_time(json, ec));
     }
-    const std::shared_ptr<const SongIndex> library = get_song_library().snapshot();
-    const std::string language = global_data.config ? global_data.config->general.language : std::string();
-
-    {
-        std::scoped_lock lock(cache_mutex);
-        if (auto it = cache.find(roots); it != cache.end() && it->second.signature == signature &&
-                                         it->second.library.lock() == library && it->second.language == language) {
-            return it->second.data;
-        }
+    if (auto data = find_cached([&](const Cached& cached) { return cached.signature == signature; })) {
+        return *data;
     }
 
     std::vector<DanBoxData> data = load_dan_jsons(jsons);
@@ -611,6 +636,46 @@ void DanNavigator::begin_init(const std::vector<fs::path>& song_paths) {
     abort_init();
     boxes.clear();
     selected_index = 0;
+    start_scan(song_paths, take_early_scan(song_paths));
+}
+
+static std::unique_ptr<DanNavigator>& early_scan() {
+    static std::unique_ptr<DanNavigator> scan;
+    return scan;
+}
+
+void DanNavigator::scan_early(const fs::path& folder) {
+    if (platform_song_cache_use() == SongCacheUse::SCAN || folder.empty()) {
+        return;
+    }
+    auto scan = std::make_unique<DanNavigator>();
+    try {
+        scan->start_scan({folder}, nullptr);
+    } catch (const std::system_error& e) {
+        spdlog::warn("DanNavigator: no early scan: {}", e.what());
+        return;
+    }
+    early_scan() = std::move(scan);
+}
+
+std::unique_ptr<DanNavigator> DanNavigator::take_early_scan(const std::vector<fs::path>& song_paths) {
+    auto scan = std::move(early_scan());
+    return scan && scan->scan_paths == song_paths ? std::move(scan) : nullptr;
+}
+
+std::vector<DanBoxData> DanNavigator::wait_for(DanNavigator& early) {
+    while (!early.scan_done) {
+        if (scan_abort) {
+            early.scan_abort = true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(4));
+    }
+    std::scoped_lock lock(early.scan_mutex);
+    return std::move(early.scan_result);
+}
+
+void DanNavigator::start_scan(const std::vector<fs::path>& song_paths, std::unique_ptr<DanNavigator> early) {
+    scan_paths = song_paths;
     scan_done.store(false);
     scan_abort.store(false);
     scan_published = false;
@@ -619,10 +684,11 @@ void DanNavigator::begin_init(const std::vector<fs::path>& song_paths) {
         scan_result.clear();
     }
 
-    scan_thread = std::thread([this, song_paths] {
+    scan_thread = std::thread([this, song_paths, early = std::move(early)] {
+        const PlayerWaitsForThisThread hurry;
         std::vector<DanBoxData> data;
         try {
-            data = scan_all_data(song_paths);
+            data = early ? wait_for(*early) : scan_all_data(song_paths);
         } catch (const std::exception& ex) {
             spdlog::error("DanNavigator: course scan threw: {}", ex.what());
         } catch (...) {
@@ -655,10 +721,75 @@ bool DanNavigator::poll_init() {
     }
     publish(std::move(data));
     scan_published = true;
+    start_counting();
     return true;
 }
 
+void DanNavigator::start_counting() {
+    stop_counting();
+    std::vector<std::pair<size_t, std::vector<DanSongEntry>>> courses;
+    for (size_t i = 0; i < boxes.size(); i++) {
+        if (!boxes[i]->is_back && boxes[i]->total_notes == NOT_COUNTED) {
+            boxes[i]->total_notes = 0;
+            courses.emplace_back(i, boxes[i]->songs);
+        }
+    }
+    if (courses.empty()) {
+        return;
+    }
+    count_first = selected_index;
+    auto count = [this, courses = std::move(courses)]() mutable {
+        static std::map<std::pair<fs::path, int>, int> known;
+        while (!courses.empty() && !count_abort) {
+            const int first = count_first;
+            const auto next = std::ranges::min_element(
+                courses, {}, [first](const auto& course) { return std::abs(static_cast<int>(course.first) - first); });
+            int total = 0;
+            for (const DanSongEntry& song : next->second) {
+                const auto key = std::make_pair(song.song_path, song.difficulty);
+                auto it = known.find(key);
+                if (it == known.end()) {
+                    if (count_abort) {
+                        return;
+                    }
+                    it = known.emplace(key, song_note_count(song.song_path, song.difficulty)).first;
+                }
+                total += it->second;
+            }
+            {
+                std::scoped_lock lock(count_mutex);
+                counted.emplace_back(next->first, total);
+            }
+            courses.erase(next);
+        }
+    };
+    try {
+        count_thread = std::thread(std::move(count));
+    } catch (const std::system_error& e) {
+        spdlog::warn("DanNavigator: the courses' notes are not counted: {}", e.what());
+    }
+}
+
+void DanNavigator::take_counted() {
+    count_first = selected_index;
+    std::scoped_lock lock(count_mutex);
+    for (const auto& [box, notes] : counted) {
+        boxes[box]->total_notes = notes;
+    }
+    counted.clear();
+}
+
+void DanNavigator::stop_counting() {
+    count_abort = true;
+    if (count_thread.joinable()) {
+        count_thread.join();
+    }
+    count_abort = false;
+    counted.clear();
+}
+
 void DanNavigator::abort_init() {
+    stop_counting();
     scan_abort.store(true);
     if (scan_thread.joinable()) {
         scan_thread.join();
@@ -767,6 +898,7 @@ DanBox* DanNavigator::get_current() {
 }
 
 void DanNavigator::update(double current_ms) {
+    take_counted();
     if (!paint_tried) {
         load_paint_surface();
     }

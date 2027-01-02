@@ -4,9 +4,12 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
+#include "../libs/file/scores.h"
 #include "../libs/screen.h"
 #include "../objects/global/allnet_indicator.h"
 
@@ -39,6 +42,7 @@ private:
 
     void init_visuals();
 
+    void cache_online_songs(std::unordered_map<std::string, SongCacheEntry>& cache);
     void load_song_hashes(bool populate_library);
 
     void load_navigator();

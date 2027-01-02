@@ -1,16 +1,21 @@
 #include "scores.h"
 
+#include <algorithm>
 #include <format>
 #include <iterator>
 #include <numeric>
+#include <random>
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 
+#include "../../platform/platform.h"
 #include "../gfx/color_utils.h"
 #include "../math/sha256.h"
 #include "../network/network.h"
+#include "../network/online_songs.h"
 #include "../parsers/song_parser.h"
+#include "../run_async.h"
 
 static void ensure_dan_table(sqlite3* db);
 static bool update_tables(sqlite3* db_fsd, int version);
@@ -327,8 +332,34 @@ static bool update_tables(sqlite3* db_fsd, int version) {
 }
 
 ScoresManager::~ScoresManager() {
+    finish_saves();
     if (db_fsd) {
         sqlite3_close(db_fsd);
+    }
+}
+
+void ScoresManager::save(std::function<void()> write) {
+    if (!platform_traits().save_scores_in_background) {
+        write();
+        return;
+    }
+    std::scoped_lock lock(saves_mutex);
+    saves = run_async([before = saves, write = std::move(write)] {
+                if (before.valid()) {
+                    before.wait();
+                }
+                write();
+            }).share();
+}
+
+void ScoresManager::finish_saves() {
+    std::shared_future<void> last;
+    {
+        std::scoped_lock lock(saves_mutex);
+        last = saves;
+    }
+    if (last.valid()) {
+        last.wait();
     }
 }
 
@@ -375,6 +406,7 @@ void ScoresManager::load_score_cache() {
 }
 
 void ScoresManager::export_to_hiroba(const std::string& access_code, const std::string& player_id) {
+    finish_saves();
     sqlite3_stmt* stmt;
     const char* query =
         "SELECT hash, difficulty, crown, rank, score, good, ok, bad, drumroll, max_combo, played_at, modifiers "
@@ -404,7 +436,8 @@ void ScoresManager::export_to_hiroba(const std::string& access_code, const std::
         row.AddMember("bad", sqlite3_column_int(stmt, 7), alloc);
         row.AddMember("drumroll", sqlite3_column_int(stmt, 8), alloc);
         row.AddMember("max_combo", sqlite3_column_int(stmt, 9), alloc);
-        row.AddMember("played_at", static_cast<int64_t>(sqlite3_column_int64(stmt, 10)), alloc);
+        const int64_t played_at = sqlite3_column_int64(stmt, 10);
+        row.AddMember("played_at", played_at > 0 ? played_at + platform_clock_to_utc() : played_at, alloc);
         row.AddMember("modifiers", text(11), alloc);
         doc.PushBack(row, alloc);
     }
@@ -479,14 +512,8 @@ std::unordered_map<std::string, int> ScoresManager::get_play_counts(const std::s
     return counts;
 }
 
-Score ScoresManager::save_score(const std::string& hash, int difficulty, const std::string& player_id, Score score,
-                                int64_t played_at, const std::string& modifiers_json, int64_t* out_score_id) {
-    if (out_score_id) {
-        *out_score_id = -1;
-    }
-    if (is_guest_id(player_id)) {
-        return score;
-    }
+int64_t ScoresManager::insert_score(const std::string& hash, int difficulty, const std::string& player_id,
+                                    const Score& score, int64_t played_at, const std::string& modifiers_json) {
     sqlite3_stmt* stmt;
 
     char query[512];
@@ -497,7 +524,7 @@ Score ScoresManager::save_score(const std::string& hash, int difficulty, const s
 
     if (sqlite3_prepare_v2(db_fsd, query, -1, &stmt, nullptr) != SQLITE_OK) {
         spdlog::error("save_score: failed to prepare statement: {}", sqlite3_errmsg(db_fsd));
-        return score;
+        return -1;
     }
 
     sqlite3_bind_text(stmt, 1, player_id.c_str(), -1, SQLITE_TRANSIENT);
@@ -514,13 +541,31 @@ Score ScoresManager::save_score(const std::string& hash, int difficulty, const s
     sqlite3_bind_int64(stmt, 12, played_at);
     sqlite3_bind_text(stmt, 13, modifiers_json.c_str(), -1, nullptr);
 
+    int64_t id = -1;
     if (sqlite3_step(stmt) != SQLITE_DONE) {
         spdlog::error("save_score: failed to insert score for hash {}: {}", hash, sqlite3_errmsg(db_fsd));
-    } else if (out_score_id) {
-        *out_score_id = sqlite3_last_insert_rowid(db_fsd);
+    } else {
+        id = sqlite3_last_insert_rowid(db_fsd);
     }
     sqlite3_finalize(stmt);
     spdlog::info("Saved score for hash: {} score: {} crown: {}", hash, score.score, static_cast<int>(score.crown));
+    return id;
+}
+
+Score ScoresManager::save_score(const std::string& hash, int difficulty, const std::string& player_id, Score score,
+                                int64_t played_at, const std::string& modifiers_json, int64_t* out_score_id) {
+    if (out_score_id) {
+        *out_score_id = -1;
+    }
+    if (is_guest_id(player_id)) {
+        return score;
+    }
+    if (out_score_id) {
+        finish_saves();
+        *out_score_id = insert_score(hash, difficulty, player_id, score, played_at, modifiers_json);
+    } else {
+        save([=, this] { insert_score(hash, difficulty, player_id, score, played_at, modifiers_json); });
+    }
 
     auto key = std::make_tuple(hash, difficulty, player_id);
     std::scoped_lock lock(maps_mutex);
@@ -537,19 +582,19 @@ Score ScoresManager::save_score(const std::string& hash, int difficulty, const s
 
 void ScoresManager::add_path_binding(const fs::path& path, const std::array<std::string, 5>& hashes) {
     std::scoped_lock lock(maps_mutex);
-    path_to_hashes[path] = hashes;
+    const fs::path* const kept = &path_to_hashes.insert_or_assign(path, hashes).first->first;
     std::string single = std::accumulate(hashes.begin(), hashes.end(), std::string{});
     if (!single.empty()) {
-        single_hash_to_path[single] = path;
+        single_hash_to_path[single] = kept;
     }
     for (const std::string& hash : hashes) {
         if (!hash.empty()) {
-            diff_hash_to_path[hash] = path;
+            diff_hash_to_path[hash] = kept;
         }
     }
 }
 
-std::optional<fs::path> ScoresManager::find_existing_path(const std::unordered_map<std::string, fs::path>& paths,
+std::optional<fs::path> ScoresManager::find_existing_path(const std::unordered_map<std::string, const fs::path*>& paths,
                                                           const std::string& hash) {
     fs::path path;
     {
@@ -558,10 +603,13 @@ std::optional<fs::path> ScoresManager::find_existing_path(const std::unordered_m
         if (it == paths.end()) {
             return std::nullopt;
         }
-        path = it->second;
+        path = *it->second;
+    }
+    if (platform_traits().only_game_removes_songs && !song_files_changed) {
+        return path;
     }
     std::error_code ec;
-    return fs::exists(path, ec) ? std::optional(path) : std::nullopt;
+    return online_songs::listed_version(path) || fs::exists(path, ec) ? std::optional(path) : std::nullopt;
 }
 
 std::optional<fs::path> ScoresManager::get_path_by_hash(const std::string& single_hash) {
@@ -585,6 +633,30 @@ std::vector<std::string> ScoresManager::diff_hashes() {
     return hashes;
 }
 
+std::vector<fs::path> ScoresManager::some_paths_with(const std::unordered_set<std::string>& hashes, size_t most) {
+    std::scoped_lock lock(maps_mutex);
+    std::vector<const fs::path*> found;
+    for (const auto& [path, own] : path_to_hashes) {
+        if (std::ranges::any_of(own, [&](const std::string& hash) {
+                const auto bound = hash.empty() ? diff_hash_to_path.end() : diff_hash_to_path.find(hash);
+                return bound != diff_hash_to_path.end() && bound->second == &path && hashes.contains(hash);
+            })) {
+            found.push_back(&path);
+        }
+    }
+    if (found.size() > most) {
+        std::ranges::shuffle(found, std::mt19937(std::random_device{}()));
+        std::ranges::partition(found, [](const fs::path* path) { return !online_songs::needs_download(*path); });
+        found.resize(most);
+    }
+    std::vector<fs::path> paths;
+    paths.reserve(found.size());
+    for (const fs::path* path : found) {
+        paths.push_back(*path);
+    }
+    return paths;
+}
+
 std::array<std::string, 5> ScoresManager::get_hashes(const fs::path& path) {
     std::scoped_lock lock(maps_mutex);
     auto it = path_to_hashes.find(path);
@@ -605,7 +677,7 @@ static void ensure_song_cache_table(sqlite3* db) {
                  "CREATE TABLE IF NOT EXISTS song_cache ("
                  "path TEXT PRIMARY KEY, version INTEGER NOT NULL, mtime INTEGER NOT NULL, size INTEGER NOT NULL, "
                  "hash_0 TEXT, hash_1 TEXT, hash_2 TEXT, hash_3 TEXT, hash_4 TEXT, title TEXT, subtitle TEXT, "
-                 "titles TEXT, subtitles TEXT, levels TEXT);",
+                 "titles TEXT, subtitles TEXT, levels TEXT, browse TEXT);",
                  nullptr, nullptr, nullptr);
     // tables made by version 1 lack the metadata columns (their rows are re-parsed anyway)
     static sqlite3* checked = nullptr;
@@ -613,7 +685,7 @@ static void ensure_song_cache_table(sqlite3* db) {
         return;
     }
     checked = db;
-    for (const char* col : {"titles", "subtitles", "levels"}) {
+    for (const char* col : {"titles", "subtitles", "levels", "browse"}) {
         std::string sql = std::string("ALTER TABLE song_cache ADD COLUMN ") + col + " TEXT;";
         sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr); // fails harmlessly if present
     }
@@ -681,11 +753,12 @@ static std::array<int, 5> decode_levels(const std::string& s) {
 }
 
 std::unordered_map<std::string, SongCacheEntry> ScoresManager::load_song_cache() {
+    finish_saves();
     std::unordered_map<std::string, SongCacheEntry> cache;
     ensure_song_cache_table(db_fsd);
     sqlite3_stmt* stmt;
     const char* query = "SELECT path, mtime, size, hash_0, hash_1, hash_2, hash_3, hash_4, title, subtitle, "
-                        "titles, subtitles, levels FROM song_cache WHERE version = ?;";
+                        "titles, subtitles, levels, browse FROM song_cache WHERE version = ?;";
     if (sqlite3_prepare_v2(db_fsd, query, -1, &stmt, nullptr) != SQLITE_OK) {
         spdlog::error("load_song_cache: failed to prepare statement: {}", sqlite3_errmsg(db_fsd));
         return cache;
@@ -707,10 +780,36 @@ std::unordered_map<std::string, SongCacheEntry> ScoresManager::load_song_cache()
         e.titles = decode_pairs(text(10));
         e.subtitles = decode_pairs(text(11));
         e.levels = decode_levels(text(12));
+        e.browse = text(13);
         cache.emplace(text(0), std::move(e));
     }
     sqlite3_finalize(stmt);
     return cache;
+}
+
+void ScoresManager::keep_song_cache(std::unordered_map<std::string, SongCacheEntry> cache) {
+    for (auto& [path, entry] : cache) {
+        entry.hashes = {};
+        entry.title = {};
+        entry.subtitle = {};
+    }
+    auto kept = std::make_shared<const std::unordered_map<std::string, SongCacheEntry>>(std::move(cache));
+    std::scoped_lock lock(maps_mutex);
+    kept_song_cache = std::move(kept);
+}
+
+std::shared_ptr<const SongCacheEntry> ScoresManager::cached_song(const std::string& path) const {
+    std::shared_ptr<const std::unordered_map<std::string, SongCacheEntry>> kept;
+    {
+        std::scoped_lock lock(maps_mutex);
+        kept = kept_song_cache;
+    }
+    if (kept) {
+        if (auto it = kept->find(path); it != kept->end()) {
+            return {kept, &it->second};
+        }
+    }
+    return nullptr;
 }
 
 void ScoresManager::store_song_cache(const std::string& path, const SongCacheEntry& entry) {
@@ -718,7 +817,7 @@ void ScoresManager::store_song_cache(const std::string& path, const SongCacheEnt
     sqlite3_stmt* stmt;
     const char* query = "INSERT OR REPLACE INTO song_cache "
                         "(path, version, mtime, size, hash_0, hash_1, hash_2, hash_3, hash_4, title, subtitle, "
-                        "titles, subtitles, levels) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+                        "titles, subtitles, levels, browse) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
     if (sqlite3_prepare_v2(db_fsd, query, -1, &stmt, nullptr) != SQLITE_OK) {
         spdlog::error("store_song_cache: failed to prepare statement: {}", sqlite3_errmsg(db_fsd));
         return;
@@ -737,6 +836,7 @@ void ScoresManager::store_song_cache(const std::string& path, const SongCacheEnt
     sqlite3_bind_text(stmt, 12, titles.c_str(), -1, SQLITE_STATIC);
     sqlite3_bind_text(stmt, 13, subtitles.c_str(), -1, SQLITE_STATIC);
     sqlite3_bind_text(stmt, 14, levels.c_str(), -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 15, entry.browse.c_str(), -1, SQLITE_STATIC);
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
 }
@@ -777,6 +877,7 @@ void ScoresManager::recover_access_code(const std::string& access_code) {
 }
 
 std::optional<PlayerData> ScoresManager::get_player_data(const std::string& player_id) {
+    finish_saves();
     if (is_guest_id(player_id)) {
         auto [it, fresh] = guest_data.try_emplace(player_id);
         if (fresh) {
@@ -790,6 +891,14 @@ std::optional<PlayerData> ScoresManager::get_player_data(const std::string& play
             }
         }
         return it->second;
+    }
+    const int changes = sqlite3_total_changes(db_fsd);
+    if (sqlite3_get_autocommit(db_fsd)) {
+        std::scoped_lock lock(players_mutex);
+        const auto kept = kept_players.find(player_id);
+        if (kept != kept_players.end() && kept->second.first == changes) {
+            return kept->second.second;
+        }
     }
     sqlite3_stmt* stmt;
     const char* query = "SELECT player_id, username, title, title_bg, dan, gold, rainbow,"
@@ -878,6 +987,11 @@ std::optional<PlayerData> ScoresManager::get_player_data(const std::string& play
     p.medals_max = sqlite3_column_int(stmt, 26);
 
     sqlite3_finalize(stmt);
+    // `changes` is from before the read: a write since then, also of a new player's row above, makes the next one read.
+    if (sqlite3_get_autocommit(db_fsd)) {
+        std::scoped_lock lock(players_mutex);
+        kept_players.insert_or_assign(player_id, std::pair(changes, p));
+    }
     return p;
 }
 
@@ -1050,6 +1164,7 @@ std::optional<DanRecord> ScoresManager::get_dan_record(const std::string& player
 }
 
 void ScoresManager::apply_remote_dans(const std::vector<RemoteDan>& dans, const std::string& player_id) {
+    finish_saves();
     if (is_guest_id(player_id)) {
         return;
     }
@@ -1093,6 +1208,11 @@ void ScoresManager::save_ai_section_wins(const std::string& hash, int difficulty
     if (is_guest_id(player_id)) {
         return;
     }
+    save([=, this] { write_ai_section_wins(hash, difficulty, player_id, won, total); });
+}
+
+void ScoresManager::write_ai_section_wins(const std::string& hash, int difficulty, const std::string& player_id,
+                                          int won, int total) {
     sqlite3_exec(db_fsd,
                  "CREATE TABLE IF NOT EXISTS ai_section_wins"
                  "(hash TEXT NOT NULL, difficulty INTEGER NOT NULL, player_id TEXT NOT NULL,"
@@ -1121,6 +1241,7 @@ void ScoresManager::save_ai_section_wins(const std::string& hash, int difficulty
 
 void ScoresManager::save_dan_score(const std::string& player_id, const std::string& course_id, const DanResultData& rd,
                                    int arrival) {
+    finish_saves();
     if (is_guest_id(player_id)) {
         return;
     }
@@ -1173,6 +1294,7 @@ void ScoresManager::save_dan_score(const std::string& player_id, const std::stri
 }
 
 bool ScoresManager::first_visit(const std::string& player_id, const char* seen_column) {
+    finish_saves();
     if (is_guest_id(player_id)) {
         return guest_seen.insert(player_id + seen_column).second;
     }
@@ -1188,6 +1310,7 @@ bool ScoresManager::first_visit(const std::string& player_id, const char* seen_c
 }
 
 bool ScoresManager::has_scores(const std::string& player_id) {
+    finish_saves();
     sqlite3_stmt* stmt;
     const char* query = "SELECT 1 FROM scores WHERE player_id = ?1"
                         " UNION ALL SELECT 1 FROM dan_scores WHERE player_id = ?1 LIMIT 1;";
@@ -1202,6 +1325,7 @@ bool ScoresManager::has_scores(const std::string& player_id) {
 }
 
 void ScoresManager::migrate_player_id(const std::string& old_id, const std::string& new_id) {
+    finish_saves();
     if (old_id == new_id) {
         return;
     }
@@ -1244,6 +1368,7 @@ void ScoresManager::migrate_player_id(const std::string& old_id, const std::stri
 }
 
 bool ScoresManager::begin_transaction() {
+    finish_saves();
     if (sqlite3_exec(db_fsd, "BEGIN TRANSACTION;", nullptr, nullptr, nullptr) != SQLITE_OK) {
         spdlog::error("begin_transaction failed: {}", sqlite3_errmsg(db_fsd));
         return false;
@@ -1252,6 +1377,7 @@ bool ScoresManager::begin_transaction() {
 }
 
 bool ScoresManager::commit() {
+    finish_saves(); // those made since begin_transaction belong to it
     if (sqlite3_exec(db_fsd, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
         spdlog::error("commit failed: {}", sqlite3_errmsg(db_fsd));
         rollback();
@@ -1273,6 +1399,10 @@ std::atomic<ScoresManager*> _scores_manager_ptr = nullptr;
 
 void init_scores_manager(bool gen3) {
     static std::array<ScoresManager*, 2> opened{};
+    if (ScoresManager* last = _scores_manager_ptr) {
+        last->finish_saves();
+        last->keep_song_cache({});
+    }
     if (!opened[gen3]) {
         opened[gen3] = new ScoresManager(gen3 ? "scores_gen3.db" : "scores.db");
     }
