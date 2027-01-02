@@ -12,6 +12,7 @@
 #include "../gfx/sdl_compat.h"
 #include "../global_data.h"
 #include "config_fields.h"
+#include "filesystem.h"
 
 // Key codes are SDL_Scancode values. Letters and digits are handled separately in both directions.
 static const std::vector<std::pair<std::string_view, int>> key_names = {{"space", SDL_SCANCODE_SPACE},
@@ -529,21 +530,7 @@ void save_config(const Config& config) {
     }
 
     std::error_code ec;
-    fs::rename(tmp_path, config_path, ec);
-    if (ec) {
-        // Some consoles cannot rename onto an existing file
-        fs::path old_path = config_path;
-        old_path += ".old";
-        std::error_code old_ec;
-        fs::remove(old_path, old_ec);
-        fs::rename(config_path, old_path, old_ec);
-        fs::rename(tmp_path, config_path, ec);
-        if (ec) {
-            fs::rename(old_path, config_path, old_ec);
-        } else {
-            fs::remove(old_path, old_ec);
-        }
-    }
+    replace_file(tmp_path, config_path, ec);
     if (ec) {
         spdlog::error("Failed to save config.toml: {}", ec.message());
         std::error_code rm_ec;

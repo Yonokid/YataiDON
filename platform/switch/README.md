@@ -65,6 +65,12 @@ Without `YATAIDON_MEDIA_WORKDIR`, the helper uses `platform/switch/build-o3-medi
 Only matching rebuilt archives found in `YATAIDON_MEDIA_LIBRARY_DIR` replace
 the corresponding SDK libraries; headers continue coming from the installed SDK.
 
+Set `NETWORK_URL` and `NETWORK_AUTH_KEY` in the environment when configuring to
+compile in online services. Without them the Hiroba client is left out, but skin
+downloads and song mirrors still work. Release builds use a server key of
+their own, separate from the desktop one (`NETWORK_AUTH_KEY_CONSOLE` in CI). curl, mbedTLS and cpr are fetched and built
+from pinned sources because the devkitPro packages are too old for WebSockets.
+
 SDL2 is fetched and built from its pinned devkitPro source with OpenGL disabled.
 Do not substitute the standard prebuilt Switch SDL2 archive: it pulls in an
 older Mesa/EGL stack that conflicts with the linked NVK driver.
@@ -84,6 +90,10 @@ application logging uses `latest.log` unless disabled as described below.
 Supply skins and songs separately; they are not included in the NRO.
 Launch through homebrew with full application memory (title takeover).
 
+Online services need the console clock within two minutes of the real time. Log in
+with an access code in Settings or register from the entry screen. Nintendo can ban
+consoles that go online with homebrew; use them at your own risk.
+
 The heap commits RAM on demand and restores hbloader's reservation on exit.
 
 ## Platform behavior
@@ -93,9 +103,9 @@ The heap commits RAM on demand and restores hbloader's reservation on exit.
 - Native HID feeds SDL2 virtual controllers. The libnx keyboard supplies text
   input, and SDL2 provides audio and touch services.
 - SD previews decode on a worker. Skin/audio assets use the existing bounded
-  caches between scenes. No dedicated input polling thread is enabled.
+  caches between scenes. The CA certificates are embedded in the NRO. No dedicated input polling thread is enabled.
 - FFmpeg provides software video/audio decoding. Hardware video decoding, MIDI,
-  online services, webcam, Fumen and desktop crash tracing are disabled.
+  card readers, webcam, Fumen and desktop crash tracing are disabled.
 - The bgfx adaptation uses the linked Mesa entry points and libnx's default
   `NWindow` for `VK_NN_vi_surface`; it does not use Nintendo's proprietary NVN SDK.
 

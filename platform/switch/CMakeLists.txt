@@ -60,11 +60,11 @@ target_compile_definitions(bgfx PRIVATE BGFX_CONFIG_RENDERER_VULKAN=1 BGFX_CONFI
 target_link_libraries(bgfx PRIVATE Vulkan::Vulkan)
 include(deps.cmake)
 include(sdl.cmake)
+include(network.cmake)
 
 file(GLOB_RECURSE game_sources CONFIGURE_DEPENDS "${game_root}/src/*.cpp")
 list(FILTER game_sources EXCLUDE REGEX "/src/platform/|/src/libs/optional/|/gfx_raylib\\.cpp$")
 list(FILTER game_sources EXCLUDE REGEX "/src/libs/network/http_[a-z]+\\.cpp$")
-list(APPEND game_sources "${game_root}/src/libs/network/http_none.cpp")
 add_executable(YataiDON ${game_sources} "${game_root}/src/platform/platform_switch.cpp" sqlite-vfs.c heap.c input.cpp keyboard.cpp)
 target_link_options(YataiDON PRIVATE "-Wl,--wrap=__nx_exit")
 target_include_directories(YataiDON PRIVATE
@@ -74,6 +74,7 @@ target_include_directories(YataiDON PRIVATE
   "${vendor}/spdlog/include" "${vendor}/sol2/include"
   "${vendor}/raylib/src/external")
 target_include_directories(YataiDON SYSTEM PRIVATE "${vendor}/tomlplusplus/include")
+yataidon_enable_network(YataiDON)
 target_compile_definitions(YataiDON PRIVATE YATAIDON_USE_SDL2 SDL_MAIN_HANDLED
   YATAIDON_GFX_BGFX=1 YATAIDON_SNDFILE_PCM_ONLY
   $<$<CONFIG:Debug>:SOL_ALL_SAFETIES_ON=1>)
@@ -108,4 +109,5 @@ target_sources(YataiDON PRIVATE "${font_output}")
 string(TIMESTAMP _nacp_version "%Y.%m.%d" UTC)
 nx_generate_nacp("${CMAKE_BINARY_DIR}/YataiDON.nacp"
   NAME "YataiDON" AUTHOR "Yonokid" VERSION "${_nacp_version}")
-nx_create_nro(YataiDON NACP "${CMAKE_BINARY_DIR}/YataiDON.nacp" ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg")
+nx_create_nro(YataiDON NACP "${CMAKE_BINARY_DIR}/YataiDON.nacp" ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg"
+  ROMFS "${CMAKE_BINARY_DIR}/romfs")

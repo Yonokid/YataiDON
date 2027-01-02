@@ -7,6 +7,7 @@
 #include <rapidjson/istreamwrapper.h>
 #include <stop_token>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "rapidjson/document.h"
@@ -27,6 +28,9 @@ std::vector<fs::path> get_song_files(const std::vector<fs::path>& root_path,
 rapidjson::Document read_json_file(const fs::path& file_path);
 
 // Pretty-prints doc over file_path and drops the stale read_json_file cache entry.
+// Renames `from` over `to`, which some consoles refuse while `to` exists.
+void replace_file(const fs::path& from, const fs::path& to, std::error_code& ec);
+
 bool write_json_file(const fs::path& file_path, const rapidjson::Document& doc);
 
 struct SongListEntry {

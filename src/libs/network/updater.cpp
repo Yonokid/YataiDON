@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../file/filesystem.h"
 #include "../math/sha256.h"
 #include "../notify.h"
 #include "android_ca.h"
@@ -171,7 +172,7 @@ namespace {
                 return;
             }
         }
-        fs::rename(tmp, file, ec);
+        replace_file(tmp, file, ec);
         if (ec) {
             fs::remove(tmp, ec);
         }
@@ -499,7 +500,7 @@ bool Updater::update(const Target& target) {
             return;
         }
         fs::create_directories(job.local_file.parent_path(), ec);
-        fs::rename(tmp, job.local_file, ec);
+        replace_file(tmp, job.local_file, ec);
         if (ec) {
             fs::remove(tmp, ec);
             failed(job, "write");

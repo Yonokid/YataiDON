@@ -265,19 +265,10 @@ namespace {
             fs::remove(temporary, ec);
             return false;
         }
-        fs::rename(temporary, target, ec);
+        replace_file(temporary, target, ec);
         if (ec) {
-            const fs::path aside = folder / "box.def.old";
             std::error_code ignored;
-            fs::remove(aside, ignored);
-            fs::rename(target, aside, ignored);
-            fs::rename(temporary, target, ec);
-            if (ec) {
-                fs::rename(aside, target, ignored);
-                fs::remove(temporary, ignored);
-            } else {
-                fs::remove(aside, ignored);
-            }
+            fs::remove(temporary, ignored);
         }
         return !ec;
     }

@@ -798,6 +798,24 @@ rapidjson::Document read_json_file(const fs::path& file_path) {
     return doc;
 }
 
+void replace_file(const fs::path& from, const fs::path& to, std::error_code& ec) {
+    fs::rename(from, to, ec);
+    if (!ec) {
+        return;
+    }
+    fs::path aside = to;
+    aside += ".old";
+    std::error_code ignored;
+    fs::remove(aside, ignored);
+    fs::rename(to, aside, ignored);
+    fs::rename(from, to, ec);
+    if (ec) {
+        fs::rename(aside, to, ignored);
+    } else {
+        fs::remove(aside, ignored);
+    }
+}
+
 bool write_json_file(const fs::path& file_path, const rapidjson::Document& doc) {
     rapidjson::StringBuffer buffer;
     rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);

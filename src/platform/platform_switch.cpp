@@ -19,6 +19,7 @@
 #include "../../platform/switch/controller-layout.h"
 #include "../../platform/switch/input.h"
 #include "../../platform/switch/keyboard.h"
+#include "../../platform/switch/network.h"
 #include "../../platform/switch/sqlite-vfs.h"
 #include "../libs/file/config.h"
 #include "../libs/gfx.h"
@@ -231,6 +232,7 @@ int platform_run_main(int (*game_main)(int, char**), int argc, char** argv) {
         if (switch_sqlite_initialize() != 0) {
             throw std::runtime_error("Could not initialize SQLite's SD path adapter");
         }
+        switch_network_initialize();
         SDL_SetMainReady();
         result = game_main(argc, argv);
     } catch (const std::exception& error) {

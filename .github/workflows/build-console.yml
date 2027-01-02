@@ -330,6 +330,9 @@ jobs:
           restore-keys: ccache-switch-
 
       - name: Build
+        env:
+          NETWORK_URL: ${{ secrets.NETWORK_URL }}
+          NETWORK_AUTH_KEY: ${{ secrets.NETWORK_AUTH_KEY_CONSOLE }}
         run: |
           export YATAIDON_SHADERC="$GITHUB_WORKSPACE/build-host-bgfx/cmake/bgfx/shaderc"
           export SWITCH_MESA_PREFIX="$DEPS/mesa-sdk"
@@ -459,6 +462,8 @@ jobs:
           YATAIDON_SHADERC: ${{ github.workspace }}/build-host-bgfx/cmake/bgfx/shaderc
           SWITCH_MESA_PREFIX: /opt/devkitpro/portlibs/switch2
           YATAIDON_MEDIA_LIBRARY_DIR: /opt/switch2-deps/media/lib
+          NETWORK_URL: ${{ secrets.NETWORK_URL }}
+          NETWORK_AUTH_KEY: ${{ secrets.NETWORK_AUTH_KEY_CONSOLE }}
         run: |
           source "$DEVKITPRO/switch2vars.sh"
           start=$(date +%s)

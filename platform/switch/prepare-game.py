@@ -23,7 +23,18 @@ DEPS = {
     "miniz": ("richgel999/miniz", "39f65158c7e5a830e390f3aece08de654c763981"),
     "libsamplerate": ("libsndfile/libsamplerate", "c96f5e3de9c4488f4e6c97f59f5245f22fda22f7"),
     "qrcodegen": ("nayuki/QR-Code-generator", "7ad95cedd8464a87f82221283612732ae4f3f305"),
+    "cpr": ("libcpr/cpr", "dd967cb48ea6bcbad9f1da5ada0db8ac0d532c06"),
     "libsndfile": ("libsndfile/libsndfile", "72f6af15e8f85157bd622ed45b979025828b7001"),
+}
+
+
+ARCHIVES = {
+    "curl-8.21.0": (
+        "https://github.com/curl/curl/releases/download/curl-8_21_0/curl-8.21.0.tar.xz",
+        "aa1b66a70eace83dc624508745646c08ae561de512ab403adffb93ac87fc72e6"),
+    "mbedtls-3.6.8": (
+        "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2",
+        "bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b"),
 }
 
 
@@ -51,6 +62,15 @@ def main():
             source.extractall(VENDOR, **SAFE_EXTRACT)
     subprocess.run([sys.executable, str(VENDOR.parent / "tools/patch-bgfx.py"), str(bgfx)], check=True)
     subprocess.run([sys.executable, str(VENDOR.parent / "tools/patch-sdl.py"), str(VENDOR / "SDL")], check=True)
+    for name, (url, checksum) in ARCHIVES.items():
+        if (VENDOR / name).exists():
+            continue
+        archive = VENDOR / url.rsplit("/", 1)[1]
+        urllib.request.urlretrieve(url, archive)
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != checksum:
+            raise RuntimeError(f"{name} checksum mismatch")
+        with tarfile.open(archive) as source:
+            source.extractall(VENDOR, **SAFE_EXTRACT)
     sqlite = VENDOR / "sqlite"
     if not (sqlite / "sqlite3.c").exists():
         archive = VENDOR / "sqlite-amalgamation-3500400.zip"

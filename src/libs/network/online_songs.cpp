@@ -11,6 +11,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "../file/filesystem.h"
 #include "../notify.h"
 #include "http.h"
 #include "miniz.h" // IWYU pragma: keep
@@ -80,7 +81,7 @@ namespace online_songs {
                     return false;
                 }
             }
-            fs::rename(tmp, target, ec);
+            replace_file(tmp, target, ec);
             return !ec;
         }
 
@@ -99,7 +100,7 @@ namespace online_songs {
                 }
             }
             if (ok) {
-                fs::rename(tmp, target, ec);
+                replace_file(tmp, target, ec);
                 ok = !ec;
             }
             if (!ok) {
