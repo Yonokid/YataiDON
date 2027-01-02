@@ -540,9 +540,12 @@ bool Updater::update(const Target& target) {
             }
         }
     } else {
+        constexpr int kMaxUnreachable = 32;
+        std::atomic<int> unreachable{0}; // requests in a row that got no HTTP response
         auto worker = [&] {
             PooledSession job_session;
-            for (size_t i = next_job.fetch_add(1); i < jobs.size() && !stop_; i = next_job.fetch_add(1)) {
+            for (size_t i = next_job.fetch_add(1); i < jobs.size() && !stop_ && unreachable < kMaxUnreachable;
+                 i = next_job.fetch_add(1)) {
                 const Job& job = jobs[i];
                 set_current_file(job.rel_path);
 
@@ -553,6 +556,7 @@ bool Updater::update(const Target& target) {
                         break;
                     }
                     cpr::Response resp = get_url(*job_session, base + http::url_encode(job.rel_path), 0, 5000, stop_);
+                    unreachable = resp.status_code == 0 ? unreachable + 1 : 0;
 
                     if (fetched(resp) && crypto::to_hex(crypto::sha256(resp.text)) == job.hash) {
                         body = std::move(resp.text);
@@ -576,9 +580,8 @@ bool Updater::update(const Target& target) {
                 accept(job, tmp);
             }
         };
-        constexpr size_t kConnections = 16;
         std::vector<std::thread> pool;
-        const size_t n = std::min(kConnections, jobs.size());
+        const size_t n = std::min(static_cast<size_t>(platform_download_connections()), jobs.size());
         pool.reserve(n);
         try {
             for (size_t i = 0; i < n; i++) {
@@ -592,6 +595,10 @@ bool Updater::update(const Target& target) {
         }
         for (std::thread& t : pool) {
             t.join();
+        }
+        if (unreachable >= kMaxUnreachable) {
+            spdlog::warn("Update ({}): server unreachable, giving up", target.name);
+            complete = false;
         }
     }
 

@@ -11,6 +11,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "../../platform/platform.h"
 #include "../file/filesystem.h"
 #include "../notify.h"
 #include "http.h"
@@ -172,7 +173,7 @@ namespace online_songs {
             {
                 std::vector<std::jthread> pool;
                 try {
-                    for (size_t i = 0; i < std::min<size_t>(16, jobs.size()); i++) {
+                    for (size_t i = 0; i < std::min<size_t>(platform_download_connections(), jobs.size()); i++) {
                         pool.emplace_back(worker);
                     }
                 } catch (const std::system_error& e) {

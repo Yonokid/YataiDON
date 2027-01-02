@@ -74,6 +74,10 @@ unsigned platform_window_flags(unsigned flags) {
     return flags | window_flag::RESIZABLE;
 }
 
+int platform_download_connections() {
+    return 16;
+}
+
 float platform_supersample() {
     return 2.0f;
 }

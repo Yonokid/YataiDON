@@ -251,6 +251,10 @@ bool platform_file_stamp(const std::filesystem::path&, int64_t&, int64_t&) {
 
 // 100% of the render output's pixel density: the cropped target saves unused space
 // without reducing resolution.
+int platform_download_connections() {
+    return 16;
+}
+
 float platform_supersample() {
     return 1.0f;
 }

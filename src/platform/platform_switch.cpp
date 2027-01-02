@@ -295,6 +295,10 @@ unsigned platform_window_flags(unsigned flags) {
     return (flags & ~window_flag::RESIZABLE) | window_flag::VSYNC;
 }
 
+int platform_download_connections() {
+    return 4;
+}
+
 float platform_supersample() {
     return 1.0f;
 }

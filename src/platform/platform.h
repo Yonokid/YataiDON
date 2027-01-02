@@ -48,6 +48,9 @@ unsigned platform_window_flags(unsigned flags);
 // (2 on most platforms; 1 where the GPU has no headroom at native resolution).
 float platform_supersample();
 
+// How many files to download at once. Lower where the network stack serves few sockets at a time.
+int platform_download_connections();
+
 // Creates the main window.
 void platform_init_window();
 
