@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <fstream>
@@ -485,7 +486,9 @@ bool Updater::update(const Target& target) {
         }
     };
     auto failed = [&](const Job& job, const char* what) {
-        spdlog::warn("Update ({}): could not {} {}; keeping the local file", target.name, what, job.rel_path);
+        const int error = errno;
+        spdlog::warn("Update ({}): could not {} {} (errno {}); keeping the local file", target.name, what, job.rel_path,
+                     error);
         std::scoped_lock lock(result_mutex);
         complete = false;
         note_file_done(false);
@@ -556,6 +559,9 @@ bool Updater::update(const Target& target) {
                         got = true;
                         break;
                     }
+                    spdlog::warn("Update ({}): {} from {}: HTTP {}, {} bytes, curl error {}: {}", target.name,
+                                 job.rel_path, base, resp.status_code, resp.text.size(),
+                                 static_cast<int>(resp.error.code), resp.error.message);
                 }
                 if (!got) {
                     failed(job, "download");

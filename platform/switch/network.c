@@ -12,6 +12,7 @@ void switch_network_initialize(void) {
     // Each blocking call holds a session, and skin downloads alone use 16 threads.
     SocketInitConfig config = *socketGetDefaultInitConfig();
     config.num_bsd_sessions = 8;
+    config.sb_efficiency = 8; // full-size buffers for 8 connections; the default covers 4
     if (R_SUCCEEDED(socketInitialize(&config))) {
         atexit(socketExit);
     }
