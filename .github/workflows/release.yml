@@ -85,6 +85,12 @@ jobs:
           name: YataiDON-Switch2
           path: switch2-out/
 
+      - name: Download 3DS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: YataiDON-3DS
+          path: 3ds-out/
+
       - name: Download Android artifact
         uses: actions/download-artifact@v4
         with:
@@ -145,6 +151,7 @@ jobs:
             ps5-out/YataiDON-PS5.zip
             switch-out/YataiDON-Switch.zip
             switch2-out/YataiDON-Switch2.zip
+            3ds-out/YataiDON-3DS.cia
             YataiDON-Android.apk
             YataiDON-iOS-unsigned.ipa
           name: "YataiDON [Latest Release]"

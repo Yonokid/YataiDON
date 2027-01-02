@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdlib>
 #include <format>
 #include <system_error>
 #include <utility>
@@ -190,7 +191,15 @@ SongParser::from_browse_data(const fs::path& path, const std::vector<std::pair<s
     m.title.try_emplace("en", "");
     m.subtitle.try_emplace("en", "");
     const auto number = [](std::string_view text, double& out) {
-        return std::from_chars(text.data(), text.data() + text.size(), out).ec == std::errc{};
+        // libc++ on iOS and PS5 has no floating-point std::from_chars.
+        const std::string digits(text);
+        char* end = nullptr;
+        const double value = std::strtod(digits.c_str(), &end);
+        if (end == digits.c_str()) {
+            return false;
+        }
+        out = value;
+        return true;
     };
     const auto to_path = [](std::string_view text) { return fs::path(std::u8string(text.begin(), text.end())); };
     size_t start = 0;

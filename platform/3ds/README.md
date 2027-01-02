@@ -80,8 +80,6 @@ Changes to gameplay, charts or menus in the shared code need nothing special: th
   the real repository from a computer and its screens in an emulator, not yet on a console.
 - Windows, Linux, Android, iOS, web, PS5, Switch and Switch 2 have not been built with these changes. Let CI build them
   before you merge.
-- The CI job for the 3DS (`build-3ds` in `build-console.yml`) has never run. It builds without a skin, so it only
-  shows that the code compiles. It is a commit of its own, in case you do not want it.
 
 ### If somebody reports a problem
 
@@ -145,7 +143,8 @@ platform/3ds/build-game.sh
 ```
 
 The result is `platform/3ds/dist/YataiDON.cia`, with `BUILD.txt` beside it. Every run counts one build up; the title
-installer shows the number, and so does the log.
+installer shows the number, and so does the log. CI builds (`build-3ds` in `build-console.yml`) use the commit count as
+the number.
 
 | Setting | What it does |
 |---|---|

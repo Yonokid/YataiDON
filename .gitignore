@@ -69,3 +69,4 @@ YataiDON.wasm
 /platform/3ds/dist/
 /platform/3ds/skins-src
 /platform/3ds/**/__pycache__/
+/.ccache/
