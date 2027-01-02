@@ -667,6 +667,28 @@ bool JudgeCore::check_bomb(double ms_from_start, DrumType drum_type, double wind
     return true;
 }
 
+bool JudgeCore::roll_takes_hit(double ms_from_start, DrumType drum_type, double ok_window_ms) const {
+    const auto& lane = (drum_type == DrumType::DON) ? don_notes : kat_notes;
+    if (!modifiers.auto_play && !is_drumroll && drum_type != DrumType::DON) {
+        return false;
+    }
+    if (modifiers.auto_play || lane.empty()) {
+        return true;
+    }
+    const double roll_ms = other_notes.front().hit_ms;
+    const double note_ms = lane.front().hit_ms;
+    auto between = [&](const Note& n) {
+        return n.type != NoteType::TAIL && n.hit_ms > std::min(roll_ms, note_ms) &&
+               n.hit_ms < std::max(roll_ms, note_ms);
+    };
+    const bool adjacent = std::ranges::none_of(don_notes, between) && std::ranges::none_of(kat_notes, between) &&
+                          std::ranges::none_of(other_notes, between);
+    if (note_ms < roll_ms) {
+        return adjacent && ms_from_start > note_ms + ok_window_ms;
+    }
+    return !adjacent || ms_from_start <= std::max(roll_ms + ok_window_ms, note_ms - ok_window_ms);
+}
+
 void JudgeCore::check_note(double ms_from_start, DrumType drum_type, double current_ms) {
     if (don_notes.empty() && kat_notes.empty() && other_notes.empty() && bomb_notes.empty()) {
         return;
@@ -709,12 +731,14 @@ void JudgeCore::check_note(double ms_from_start, DrumType drum_type, double curr
         }
     }
 
-    if (is_drumroll && !other_notes.empty()) {
+    const bool roll_hit =
+        (is_drumroll || is_balloon) && !other_notes.empty() && roll_takes_hit(ms_from_start, drum_type, ok_window_ms);
+    if (roll_hit && is_drumroll) {
         check_drumroll(current_ms, drum_type);
         return;
     }
 
-    if (is_balloon && !other_notes.empty()) {
+    if (roll_hit) {
         Note balloon = other_notes.front();
         if (balloon.type == NoteType::BALLOON_HEAD) {
             check_balloon(current_ms, drum_type, balloon);
